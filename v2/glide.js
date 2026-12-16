@@ -82,7 +82,8 @@ export const GLIDE = {
   FINE_SHOW: num('glidefineshow', 0),   // how the mean is read for the screen: 0 = one smooth read, 1 = the pixel's four quarter points, 2 = the sharp filter       // the mean's grid is this many times finer than the screen's (each way): moving the mean then costs less sharpness
   ADD_MAX: num('glideaddmax', 8),    // the mean so far counts as at most this many pictures (more = calmer, and softer in a move)
   ADD_TOL: num('glideaddtol', 0.02), // the same surface: the depth differs by under this share
-  STEPS: num('glidesteps', 3),       // steps of the search for where the key picture shows a screen pixel's point
+  STEPS: num('glidesteps', 4),       // steps of the search for where the key picture shows a screen pixel's point (3 until 2026-12-16:
+                                     // a fourth settles more pixels; with the fill below, 4 deg one-step test, skyline: 62 -> 33 bad patches)
   CUBIC: num('glidecubic', 1),       // 1 = the key picture is read with a sharp (Catmull-Rom) filter; 0 = plain
   // WHAT THE KEY PICTURE DID NOT SEE IS FILLED FROM BEHIND, NOT FROM THE FRONT. Where the camera has moved, a strip beside a tall
   // tower shows what was behind it, and the key picture has no point that moves there: the search does not settle. It used to
@@ -90,7 +91,11 @@ export const GLIDE = {
   // Independent, The Republic, The Austonian: seen 2026-12-16 mid-turn at 2560 x 1300, 20 to 40 px apart). Now a search that
   // has not settled within BG_MISS pixels reads the point it passed whose depth was FARTHEST: the background beside the tower,
   // stretched over the strip until the next key picture. BG = 0 is the old way.
-  BG: num('glidebg', 1), BG_MISS: num('glidebgmiss', 1.5),
+  // One-step test (key picture held at A, shown 2 and 4 deg round at B, against a fresh one at B; hero camera, 2560 x 1300):
+  // 12 x 12 px patches over 45 of 255 from the truth, skyline / whole frame: old 29 / 102 (2 deg), 62 / 142 (4 deg); this
+  // (BG_MISS 6, STEPS 4) 12 / 94 and 33 / 122. BG_MISS 1.5 with 3 steps cut near tree crowns into slices and once misplaced
+  // the whole frame at 4 deg (1170 bad patches): do not go back to it without that test.
+  BG: num('glidebg', 1), BG_MISS: num('glidebgmiss', 6),
   DEBUG: num('glidedebug', 0),       // (a test) 1 = magenta where the search did not settle; 2 = which fill a pixel took
 };
 
