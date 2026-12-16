@@ -282,8 +282,15 @@ const prevInv = readJSON(INV, { tiles: {} });
 const tileHash = (t) => sha(JSON.stringify([TILER_HASH, MASS_HASH, tiles[t].map((s) => [s, stateOf(s), sources[s].x, sources[s].z, hasMass(s), ...(APP_COPY[s] ? [appKey(s)] : []), ...(photoMaterialsKey(s, REPO) ? [photoMaterialsKey(s, REPO)] : [])])])).slice(0, 16);
 const tileInfo = {};
 let rebuilt = 0;
+// --only: rebuild only the tiles that hold one of those buildings. Every other tile stays byte for byte as it is, even
+// when its hash says it is stale (2026-12-16: on main a one-building run rebuilt unrelated campus tiles, because the
+// committed tiles were not all made by the present tiler; that also makes their far copies and the opening film stale).
+// A run without --only still rebuilds every stale tile.
+const onlyTiles = ONLY ? new Set(Object.keys(tiles).filter((t) => tiles[t].some((s) => ONLY.has(s)))) : null;
+let keptStale = 0;
 for (const t of Object.keys(tiles).sort()) {
   const h = tileHash(t); const prev = prevInv.tiles[t];
+  if (onlyTiles && !onlyTiles.has(t) && prev && fs.existsSync(path.join(OUT, `${t}.glb`)) && fs.existsSync(path.join(OUT, `${t}.far.glb`))) { if (prev.hash !== h) keptStale++; tileInfo[t] = prev; continue; }
   if (!FORCE && prev && prev.hash === h && fs.existsSync(path.join(OUT, `${t}.glb`)) && fs.existsSync(path.join(OUT, `${t}.far.glb`))) { tileInfo[t] = prev; continue; }
   const t0 = Date.now();
   const near = await buildTile(t, tiles[t], 0); const far = await buildTile(t, tiles[t], 1);
@@ -291,13 +298,15 @@ for (const t of Object.keys(tiles).sort()) {
   rebuilt++;
   console.log(`TILE ${t} ${tiles[t].length} buildings  near ${(near.bytes / 1e6).toFixed(2)} MB ${near.tris} tris ${near.draws} draws  far ${(far.bytes / 1e6).toFixed(2)} MB ${far.tris} tris ${far.draws} draws  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
+if (onlyTiles) console.log(`--only: rebuilt ${rebuilt} of ${onlyTiles.size} tile(s) holding ${[...ONLY].join(', ')}; ${keptStale} other tile(s) are stale against this tiler and were left as they are (a run without --only rebuilds them)`);
 // tiles that no longer hold any building
 for (const f of fs.readdirSync(OUT)) {
   const m = f.match(/^(t_-?\d+_-?\d+)(\.far)?\.glb$/);
-  if (m && !tiles[m[1]]) { fs.unlinkSync(path.join(OUT, f)); console.log('REMOVED', f); }
+  if (m && !tiles[m[1]] && !onlyTiles) { fs.unlinkSync(path.join(OUT, f)); console.log('REMOVED', f); }
 }
 
 // ── manifest + inventory (atomic) ────────────────────────────────────────
+const prevManifest = readJSON(path.join(OUT, 'manifest.json'), null);
 const manifest = {
   origin: ORIGIN,
   frame: 'local metres: x east, y up, z south (three.js); y = metres above ground at the building',
@@ -330,6 +339,25 @@ const inventory = {
   tiles: tileInfo,
 };
 writeAtomic(INV, JSON.stringify(inventory, null, 1));
+// --only: the manifest is the committed one with ONLY the touched tiles (and the --only buildings) replaced. Without
+// this a one-building run on a machine whose export cache does not hold every build dropped every building it could not
+// use (2026-12-16: 112 of 384 buildings and 9 tiles gone for one new tower). A touched tile that would lose a building
+// it holds today stops the run: re-export that building first.
+if (onlyTiles && prevManifest) {
+  for (const t of onlyTiles) {
+    const before = (prevManifest.tiles.find((x) => x.id === t) || { buildings: [] }).buildings.filter((b) => !ONLY.has(b));
+    const lost = before.filter((b) => !(tiles[t] || []).includes(b));
+    if (lost.length) { console.error(`STOP: tile ${t} would lose ${lost.join(', ')} (not usable in this export cache). Nothing written. Re-export them, or run without --only.`); process.exit(3); }
+  }
+  manifest.tiles = [...prevManifest.tiles.filter((x) => !onlyTiles.has(x.id)), ...manifest.tiles.filter((x) => onlyTiles.has(x.id))].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const keep = Object.entries(prevManifest.buildings).filter(([s, b]) => !ONLY.has(s) && !onlyTiles.has(b.tile));
+  manifest.buildings = Object.fromEntries([...keep, ...Object.entries(manifest.buildings).filter(([, b]) => onlyTiles.has(b.tile))].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  inventory.tiles = { ...prevInv.tiles, ...Object.fromEntries([...onlyTiles].map((t) => [t, tileInfo[t]])) };
+  if (prevInv.buildings) inventory.buildings = { ...prevInv.buildings, ...Object.fromEntries([...ONLY].filter((s) => inventory.buildings[s]).map((s) => [s, inventory.buildings[s]])) };
+  if (prevInv.totals) inventory.totals = prevInv.totals;
+  writeAtomic(INV, JSON.stringify(inventory, null, 1));
+  console.log(`--only: manifest = the committed one + ${onlyTiles.size} tile(s) replaced: ${Object.keys(manifest.buildings).length} buildings in ${manifest.tiles.length} tiles`);
+}
 writeAtomic(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 1));
 const total = Object.values(tileInfo).reduce((a, t) => a + t.near.bytes + t.far.bytes, 0);
 const big = Object.entries(tileInfo).filter(([, t]) => t.near.bytes > PHONE_TILE_LIMIT_MB * 1e6).map(([k]) => k);
