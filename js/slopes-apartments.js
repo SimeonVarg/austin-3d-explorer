@@ -3221,11 +3221,24 @@
 
   function dropGroup() {
     dropAreas();
+    retireGroup();
+  }
+  function retireGroup() {
     if (!_group) return;
     window.slopes.remove(_group);
     _group.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); });
     _group = null; // The shared slopes material belongs to the scene.
   }
+  // A NEW DENSITY IS BUILT BEHIND THE OLD ONE. The graphics probe steps a slow
+  // desktop down to Performance about 11 s after the veil, which halves this
+  // file's density. Dropping the group first put every authored building back
+  // to its plain legacy box for the whole rebuild: measured on a 2019 Intel
+  // MacBook Pro at 2560x1300, West Campus stood as boxes from 18 to 33 s after
+  // the veil, in the visitor's first flight. Now the old group stays drawn (and
+  // its filters keep the legacy prisms hidden) until the new one lands, and the
+  // two swap in one frame. A phone keeps drop-then-build: two groups at once is
+  // the memory peak its profile exists to avoid (js/mobile.js).
+  const rebuildBehind = () => !(window.LITE_PROFILE && window.LITE_PROFILE.on);
   // The build is async (time-sliced, see build()). `_building` is the one in
   // flight, so a re-apply during it neither starts a second build nor hides the
   // legacy prisms before there is a mesh to stand in for them — the filters
@@ -3240,6 +3253,7 @@
       _building = null;
       const want = !!(window.SLOPES.on && APTS.on);
       if (!want) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); return; }
+      retireGroup();   // the group it replaces (a density change) stood in until now
       _group = g; S.add(_group);
       setFilters(true); setLabels(true);
       count.collision = extendCollision(map || _map);
@@ -3255,7 +3269,10 @@
     const S = window.slopes;
     const want = !!(window.SLOPES.on && APTS.on);
     if (want && !_group && !_building) { startBuild(map); }
-    else if (want && _group && _lastDetail !== detailNow()) { dropGroup(); startBuild(map); }
+    else if (want && _group && !_building && _lastDetail !== detailNow()) {
+      if (rebuildBehind()) dropAreas(); else dropGroup();
+      startBuild(map);
+    }
     else if (!want && _group) { dropGroup(); }
     // Keep ownership while an off-state build finishes. Its completion checks
     // the latest intent and disposes when still off; an off/on toggle must not

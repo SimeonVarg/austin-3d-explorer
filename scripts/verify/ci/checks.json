@@ -568,6 +568,9 @@
     "y20-handover.mjs": {
       "timeout_s": 1800,
       "est_s": 420
+    },
+    "apartment-rebuild-behind.mjs": {
+      "est_s": 10
     }
   },
   "_quarantine": "Checks that do NOT run in CI, each with the reason. Broken on main itself, or cannot work without a GPU. Fix the check (or main), then delete its line here.",
