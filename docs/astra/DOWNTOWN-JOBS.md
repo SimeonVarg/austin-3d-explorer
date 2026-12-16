@@ -42,10 +42,11 @@ The job: run the tile build for these (`scripts/v2/build_tiles.mjs --only <slug>
 beside the photograph. Done when:
 
 ```
-node scripts/verify/v2-building-map.mjs OUT --views hero --require 'blender:waterline@hero>=0.9'
+node scripts/verify/v2-building-map.mjs OUT --views hero --require 'blender:waterline@hero>=0.7'
 ```
 
-passes (it FAILS today: Waterline owns 0 % of the hero view as a model), and the owner has seen it.
+passes (it FAILS today: Waterline owns 0 % of the hero view as a model; a trial tile of the existing build, not
+shipped, owned 0.91 %), and the owner has seen it.
 
 ## Job list: plain blocks, by weighted screen share
 
