@@ -12,12 +12,17 @@
 import * as THREE from 'three';
 import { toLocal } from './geo.js';
 
+const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+
 export const LABELS = {
   MAX: 26, MAX_PHONE: 12,              // names on screen at once
   NEAR_M: 60, FAR_M: 2600,             // camera distance range a name shows in
   FAR_LANDMARK_M: 4200,                // tall landmarks (over LANDMARK_TOP_M) show further out
   LANDMARK_TOP_M: 60,
   PAD_PX: 6,                           // free space kept round each name
+  // On a phone (taste, 2026-12-16): the second line under a name (a UT code such as "UNB", or an apartment's address) and the
+  // free space round each name. ?labelsub=0|1 and ?labelgap=<px> override both, for side-by-side pictures.
+  SUB_PHONE: false, PAD_PX_PHONE: 6,
   CHAR_PX: 7.2, LINE_PX: 16,           // size estimate of a name, before it is measured
   LAYOUT_MS: 120,                      // which names show is decided again at most this often while the camera moves
   FADE_MS: 220,                        // a name fades in or out over this (v2.css .v2-label transition: keep them equal)
@@ -185,6 +190,9 @@ export class Labels {
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.layer = document.createElement('div'); this.layer.id = 'labels'; container.append(this.layer);
     this.card = document.getElementById('card');
+    const sub = Q.get('labelsub'), gap = Q.get('labelgap');
+    this.showSub = sub != null ? sub !== '0' : (phone ? LABELS.SUB_PHONE : true);
+    this.pad = gap != null && gap !== '' ? +gap : (phone ? LABELS.PAD_PX_PHONE : LABELS.PAD_PX);
   }
   // [{ id, name, sub, kind, x, z, y, top, home, code }]
   add(list) {
@@ -264,7 +272,7 @@ export class Labels {
       cand.push({ it, d, x: p.x, y: p.y, score: d / (1 + (it.top || 0) / 80) - (it === this.selected ? 1e9 : 0) });
     }
     cand.sort((a, b) => a.score - b.score);
-    const placed = [], P = LABELS.PAD_PX;
+    const placed = [], P = this.pad;
     const max = low ? (this.phone ? LABELS.LOW_MAX_PHONE : LABELS.LOW_MAX) : (this.phone ? LABELS.MAX_PHONE : LABELS.MAX);
     // a name already showing keeps its place against a newcomer of nearly the same rank (no flicker between two names)
     const showing = new Set(this.live ? [...this.live.keys()] : []);
@@ -305,7 +313,7 @@ export class Labels {
       if (!el) {
         el = this.pool.pop() || this.makeEl();
         el._it = p.it; el.textContent = p.it.name; el.dataset.kind = p.it.home ? 'home' : p.it.kind;
-        if (p.it.sub) { const s = document.createElement('small'); s.textContent = p.it.sub; el.append(s); }
+        if (p.it.sub && this.showSub) { const s = document.createElement('small'); s.textContent = p.it.sub; el.append(s); }
         el.hidden = false; el.classList.remove('on');
         this.live.set(p.it, el);
         el._fresh = true;
@@ -331,7 +339,7 @@ export class Labels {
   }
 
   slideDown(it, W, H) {
-    const minY = LABELS.TOP_BAND_PX + (it.h || LABELS.LINE_PX * 2) + LABELS.PAD_PX * 2;
+    const minY = LABELS.TOP_BAND_PX + (it.h || LABELS.LINE_PX * 2) + this.pad * 2;
     const at = (y) => { const s = it.y; it.y = y; const p = this.screenOf(it, W, H); it.y = s; return p; };
     const p = at(it.y);
     if (p && p.y >= minY) return;                           // on screen already
@@ -350,7 +358,7 @@ export class Labels {
     }
     const el = this.ruler;
     el.textContent = it.name; el.dataset.kind = it.home ? 'home' : it.kind;
-    if (it.sub) { const s = document.createElement('small'); s.textContent = it.sub; el.append(s); }
+    if (it.sub && this.showSub) { const s = document.createElement('small'); s.textContent = it.sub; el.append(s); }
     const b = el.getBoundingClientRect();
     it.w = b.width || it.name.length * LABELS.CHAR_PX; it.h = b.height || LABELS.LINE_PX;
   }
