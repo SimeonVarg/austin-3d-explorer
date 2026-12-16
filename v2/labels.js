@@ -463,8 +463,11 @@ export function blenderItems(manifest) {
   // A name that ends in the map outline's id, "Gabled walk-up (07ebbe8f)", is the builders' description of a building nobody has
   // named: it is not a name, so it gets no label.
   const working = (n) => /\(?\b[0-9a-f]{8}\b\)?\s*$/i.test(String(n)) && /[0-9]/.test(String(n).slice(-8));
-  return Object.entries(manifest?.buildings || {}).filter(([, b]) => b.name && !working(b.name))
-    .map(([slug, b]) => ({ id: slug, name: b.name, kind: 'blender', x: b.x, z: b.z, y: (b.top || 20) + 4, top: b.top || 0, ids: (b.map_ids || []).map(String) }));
+  // "Campus-area building 5d3dbb41 (Harrison Library)": the builders' description with the place's real name in brackets. The
+  // label is the real name (31 names in the manifest had this form, and visitors saw the id).
+  const real = (n) => { const m = /^[A-Za-z][\w -]* [0-9a-f]{8} \((.+)\)\s*$/i.exec(String(n)); return m && /[0-9]/.test(n) ? m[1] : n; };
+  return Object.entries(manifest?.buildings || {}).map(([slug, b]) => [slug, b, b.name && real(b.name)]).filter(([, , n]) => n && !working(n))
+    .map(([slug, b, name]) => ({ id: slug, name, kind: 'blender', x: b.x, z: b.z, y: (b.top || 20) + 4, top: b.top || 0, ids: (b.map_ids || []).map(String) }));
 }
 export function homeItems(homes, manifest) {
   return homes.map((h) => {
