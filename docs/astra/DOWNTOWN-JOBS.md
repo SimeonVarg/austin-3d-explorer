@@ -81,6 +81,25 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 Several unnamed city footprints in the north view (`f333e459...`, `9b70e300...`, `30ca19da...`) are the Capitol
 complex's state buildings; run the script with `--names` and look at `north-map.png` to identify them.
 
+## After downtown: the first still picture every visitor gets
+
+Not downtown, and not a job for round 1. It is listed so whoever works after downtown starts at the most-seen frame.
+The opening flight stops at `landing` (v2/main.js `INTRO.end`, north of campus looking south-southwest; view
+`landing` in v2-map-lib.mjs). Measured 2026-12-16 with `v2-building-map.mjs --views landing`:
+
+| screen | Blender | plain | plain blocks under 16 m tall |
+|---|---|---|---|
+| phone 390 x 844 @2 | 26.3 % | 28.3 % (118 buildings) | 60 buildings, 22.3 % of the frame |
+| 2560 x 1300 @1 | 10.6 % | 7.0 % (98 buildings) | (the frame is two thirds sky and ground) |
+
+![landing on a phone, frame and building map](landing-phone-map.jpg)
+
+On a phone the whole bottom third is plain red in the map: small houses and low apartments, mostly unnamed footprints
+of the City/Overture tables (`data/snapshots/2026-08-04/buildings.enriched.geojson` has the ids; most carry no name
+or class). Largest named plain blocks: Speedway Garage (1.6 %), Chilling Station No. 5 (1.3 %). Sixty small
+buildings are not sixty Blender builds: this is a rule job (a roof and wall rule for small residential buildings,
+CLAUDE.md rule 16 "rules, not photographs"), to be shown to the owner before it is made.
+
 ## The Blender towers that are there
 
 38 downtown buildings are Blender models. **None has been scored by the owner**, and about a third were placed

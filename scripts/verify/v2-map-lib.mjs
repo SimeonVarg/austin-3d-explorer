@@ -3,6 +3,7 @@
  * placing a view and waiting for its tiles, and idMap (in the page: which building owns each pixel).
  */
 import { HW_ARGS } from './chrome.mjs';
+import fs from 'node:fs';
 
 // The owner's downtown angle ("i like the downtown angle"): the hero frame of his homepage, from the south shore.
 // Poses are MapLibre poses as v2 reads them (v2/maplite.js); v2's lens is 40 degrees.
@@ -11,7 +12,17 @@ export const VIEWS = {
   east: { center: [-97.7445, 30.2672], zoom: 15.6, pitch: 78, bearing: -100 },     // from Rainey Street looking west
   north: { center: [-97.7425, 30.2690], zoom: 15.6, pitch: 76, bearing: 170 },     // from the Capitol looking south
   west: { center: [-97.7445, 30.2665], zoom: 15.6, pitch: 78, bearing: 75 },       // from Seaholm / Lamar looking east
+  // where the opening flight stops (v2/main.js INTRO.end): the first still picture every visitor gets, over West Campus.
+  // Not downtown; listed so the job list can rank what a visitor sees first. Kept in step with INTRO.end by hand.
+  landing: { center: [-97.7365, 30.2900], zoom: 16.45, pitch: 74, bearing: 202 },
 };
+{
+  // say so if the opening flight now stops somewhere else (the app's INTRO.end moved and `landing` did not)
+  const src = fs.readFileSync(new URL('../../v2/main.js', import.meta.url), 'utf8');
+  const m = /\bend:\s*\{\s*center:\s*\[([-\d.]+),\s*([-\d.]+)\],\s*zoom:\s*([\d.]+),\s*pitch:\s*([\d.]+),\s*bearing:\s*([-\d.]+)/.exec(src);
+  const L = VIEWS.landing, now = m && m.slice(1).map(Number);
+  if (!now || now.join() !== [...L.center, L.zoom, L.pitch, L.bearing].join()) console.log('WARNING: view landing is not v2/main.js INTRO.end any more (' + (now ? now.join(', ') : 'not found') + '): update VIEWS.landing');
+}
 const CALM_POLLS = 3, SETTLE_MAX_MS = 90000;
 
 // headless Chrome on a Mac falls back to the CPU without --use-angle=metal
