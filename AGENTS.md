@@ -1,5 +1,12 @@
 # AGENTS.md — conventions for every lane
 
+> **Out of date (checked 2026-12-16).** This file stopped being updated on 2026-10-11. `CLAUDE.md` holds the
+> current rules, including 15 (no moire in anything made), 16 (Blender first: recipes are legacy, buildings are
+> made in Blender) and the November verification rules (test at the owner's screen, 2560 x 1300 at device pixel
+> ratio 1). **Read `CLAUDE.md` in full; where the two disagree, it wins.** The "Downtown scope is skyline
+> silhouettes only" line below (September) no longer holds. Then read the top of `HANDOFF.md`: the product is
+> v2 at `/v2/`, the root `/` is the old v1 app.
+
 Shared working agreement for all AI sessions on this repo. Read this and
 `HANDOFF.md` at the start of every session and before every new task.
 

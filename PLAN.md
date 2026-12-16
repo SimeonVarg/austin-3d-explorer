@@ -1,5 +1,8 @@
 # Austin 3D Explorer — Project Plan
 
+> **History (checked 2026-12-16).** This is the August plan. "No building is hand-modeled" and GitHub Pages no longer
+> hold: buildings are made in Blender (CLAUDE.md rule 16) and the app is v2 at `/v2/` on Vercel. Current state: top of `HANDOFF.md`.
+
 > A browser-based, flyable low-poly 3D recreation of downtown Austin (UT campus, The Drag, Wampus corridor, Speedway) hosted on GitHub Pages. No install required — anyone with a link can explore it.
 
 > **⚠️ Accuracy strategy update:** See [`RESEARCH.md`](./RESEARCH.md) for the

@@ -1,5 +1,28 @@
 # Austin 3D Explorer - current state
 
+## Read this first (checked 2026-12-16 against `main` at a19d140e)
+
+Most of this file below was last rebuilt in October and is out of date in places. These lines are checked:
+
+- **The product is v2, at `/v2/`** (`v2/`, three.js, no MapLibre): 87 streamed tiles in `v2/tiles/manifest.json`
+  holding 384 Blender-built buildings, the city's aerial photograph on the ground, water, trees, the flycam. The
+  root address `/` still serves the **old v1 app** (MapLibre, `index.html`, `js/`), and nothing on the root links
+  to `/v2/`. New look, speed and building work goes into v2. In the browser console of `/v2/`, `window.__v2` is the
+  handle the checks use.
+- **"What is next" further down is from 2026-10-12 and is stale.** It says no Blender building is live; since #507-#509
+  (2026-10-18) they are all live in v2. The open pull request table is from 2026-10-04: run `gh pr list` instead.
+- **Rules:** `CLAUDE.md` is current. `AGENTS.md` stopped being updated on 2026-10-11 and lacks rules 15 (no moire)
+  and 16 (Blender first) and the November verification rules; where the two disagree, `CLAUDE.md` wins.
+  `PLAN.md` and `QUEUE.md` are history.
+- **Run it locally:** `python scripts/serve.py 8442` from the repo root, open `http://127.0.0.1:8442/v2/`. The checks:
+  `cd scripts/verify && npm install`, then `VERIFY_URL=http://127.0.0.1:8442 node <script>` (`scripts/verify/README.md`).
+- **Building tiles needs private inputs.** `scripts/v2/build_tiles.mjs` reads the Blender builds and their
+  packages from folders outside the repo, on the owner's Mac only. A full rebuild on a machine whose export cache
+  is incomplete DROPS buildings; build one building at a time with `--only` (made safe by #687) and check that
+  `git status` shows only that tile plus the manifest and inventory.
+- **Downtown rebuild:** the ranked list of downtown buildings that still draw as plain blocks from the owner's
+  favourite angle, and the before/after proof a result must pass, are in `docs/astra/` (added by #686).
+
 Short on purpose. Last rebuilt 2026-10-04 from `git log origin/main`, `gh pr list`,
 `QUEUE.md`, `MAC_QUEUE.md` and the newest journal entries. Anything not confirmed
 there is left out. **History is not here any more:** it moved, byte for byte, to
