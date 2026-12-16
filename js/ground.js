@@ -93,7 +93,11 @@
     lanes: true,
     laneClasses: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'],
     laneMinZoom: 15.3,
-    laneWidthFrac: 0.035,   // of the road width, so dashes stay metre-true
+    // One width in metres for every road (0.035 of the median major road, 11.8 m). It used to be a share of the road's
+    // own width, but a width that reads the road inside a zoom curve is evaluated by MapLibre at the TILE's zoom, and
+    // near a pitched camera that is two or three zooms finer than the map: the stripes came out 2-8x too fat there
+    // (the chunky yellow dashes on the near bridges of the downtown-over-the-lake view). Same cause as bikeBand.
+    laneWidthM: 0.41,
     // OVER-SCALE, DECLARED. A US lane line is 4 in (0.10 m) wide. The camera
     // flies at 200–900 m, where one pixel is ~0.5 m, so a true-scale lane line
     // is a fifth of a pixel and does not exist. laneMinPx holds it at ~1.1 px,
@@ -952,13 +956,13 @@
     ['match', ['get', 'c'], GROUND.laneClasses, true, false],
     ['!=', ['get', 'lk'], 1],
   ];
-  /** Constant in metres where it can be, with a floor so it never disappears. */
+  /** Constant in metres where it can be, with a floor so it never disappears. Camera-only: see GROUND.laneWidthM. */
   function laneWidthExpr() {
-    const m = ['*', ['get', 'w'], GROUND.laneWidthFrac];
+    const m = GROUND.laneWidthM;
     return ['interpolate', ['exponential', 2], ['zoom'],
       GROUND.laneMinZoom, GROUND.laneMinPx,
-      17, ['max', GROUND.laneMinPx, ['*', m, PX_AT(17)]],
-      21, ['*', m, PX_AT(21)]];
+      17, Math.max(GROUND.laneMinPx, m * PX_AT(17)),
+      21, m * PX_AT(21)];
   }
   /** Yellow down the middle of an undivided road, white on a oneway carriageway. */
   function laneColorExpr(p) {
