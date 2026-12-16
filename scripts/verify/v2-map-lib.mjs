@@ -27,6 +27,8 @@ export async function openV2(browser, base, { w, h, dpr }) {
   await page.evaluate(() => window.__v2.ready);
   const gl = await page.evaluate(() => { const g = window.__v2.renderer.getContext(); const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); });
   if (/swiftshader|llvmpipe/i.test(gl)) throw new Error('software GL (' + gl + '): these checks need a real GPU');
+  // building names sit over the buildings these pictures are about: hidden unless LABELS=1 (only the DOM layer; the city is untouched)
+  if (process.env.LABELS !== '1') await page.addStyleTag({ content: '#labels { display: none !important; }' });
   const manifest = await page.evaluate(() => fetch('./tiles/manifest.json').then((r) => r.json()));
   return { page, gl, manifest, errs };
 }
