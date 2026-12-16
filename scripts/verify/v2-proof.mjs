@@ -48,7 +48,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const browser = await launch(chromium, { args: GPU_ARGS, maxMs: 1500000 });
 const shots = {};
 for (const [side, base] of [['before', BEFORE], ['after', AFTER]]) {
-  const { page, gl, manifest, errs } = await openV2(browser, base, { w: W, h: H, dpr: DPR });
+  const { page, gl, manifest, errs } = await openV2(await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR })).newPage(), base);
   console.log(`${side}: ${gl} | ${W}x${H} @${DPR} | ${base}`);
   if (side === 'after') for (const t of targets) if (!manifest.buildings[t]) console.log(`  note: "${t}" is not in the after manifest (v2/tiles/manifest.json)`);
   for (const v of views) {

@@ -50,7 +50,7 @@ for (const r of requires) if (!want.includes(r.view)) want.push(r.view);
 fs.mkdirSync(OUT, { recursive: true });
 
 const browser = await launch(chromium, { args: GPU_ARGS, maxMs: 900000 });
-const { page, gl, manifest, errs } = await openV2(browser, BASE, { w: W, h: H, dpr: DPR });
+const { page, gl, manifest, errs } = await openV2(await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR })).newPage(), BASE);
 console.log(`instrument: ${gl} | ${W}x${H} @${DPR} | ${BASE}`);
 
 const results = {};

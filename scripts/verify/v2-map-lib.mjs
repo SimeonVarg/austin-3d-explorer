@@ -28,9 +28,9 @@ const CALM_POLLS = 3, SETTLE_MAX_MS = 90000;
 // headless Chrome on a Mac falls back to the CPU without --use-angle=metal
 export const GPU_ARGS = process.platform === 'darwin' ? [...HW_ARGS, '--use-angle=metal'] : HW_ARGS;
 
-// One v2 page, plain canvas path (no steady picture, no glide, no intro flight). Returns { page, gl, manifest, errs }.
-export async function openV2(browser, base, { w, h, dpr }) {
-  const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr })).newPage();
+// A v2 page (made by the caller: browser.newContext({ viewport, deviceScaleFactor }).newPage()), loaded on the plain canvas path
+// (no steady picture, no glide, no intro flight). Returns { page, gl, manifest, errs }.
+export async function openV2(page, base) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${base.replace(/\/$/, '')}/v2/?intro=0&steady=0&glide=0`, { waitUntil: 'load', timeout: 120000 });
