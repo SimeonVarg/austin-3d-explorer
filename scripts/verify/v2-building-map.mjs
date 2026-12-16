@@ -23,7 +23,7 @@
  * --names asks the public OpenStreetMap API for the names of the plain w<n> ways (read only; no key).
  * --require kind:key@view>=pct (repeatable): exit 1 unless that building owns at least pct % of that view.
  *
- * Instrument (printed): GL renderer string, viewport 1440 x 900 at device scale 1 unless VIEW_W/VIEW_H/VIEW_DPR say
+ * Instrument (printed): GL renderer string, viewport 2560 x 1300 at device scale 1 (the owner's screen, CLAUDE.md rule 10) unless VIEW_W/VIEW_H/VIEW_DPR say
  * otherwise. Pixel shares depend on the viewport's aspect, not its size. Needs a real GPU (fails on SwiftShader:
  * a full v2 city on the CPU takes minutes per view).
  */
@@ -35,7 +35,7 @@ import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap } from './v2-map-lib.mjs'
 
 // ── PARAMETERS ──────────────────────────────────────────────────────────
 // the views are VIEWS in v2-map-lib.mjs (shared with v2-proof.mjs)
-const W = +(process.env.VIEW_W || 1440), H = +(process.env.VIEW_H || 900), DPR = +(process.env.VIEW_DPR || 1);
+const W = +(process.env.VIEW_W || 2560), H = +(process.env.VIEW_H || 1300), DPR = +(process.env.VIEW_DPR || 1);
 
 const argv = process.argv.slice(2);
 const OUT = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'v2-building-map';

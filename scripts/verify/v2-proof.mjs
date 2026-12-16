@@ -19,7 +19,7 @@
  * It passes nothing on taste: the owner's eye decides (CLAUDE.md rules 10, 15, 16). It writes for each view
  * <view>-sheet.png (top: the whole before and after frames; bottom: the target, cropped, before | after) and proof.json.
  *
- * Instrument (printed): GL renderer, viewport 1440 x 900 at device scale 1 (VIEW_W/VIEW_H/VIEW_DPR), both URLs.
+ * Instrument (printed): GL renderer, viewport 2560 x 1300 at device scale 1 (the owner's screen, CLAUDE.md rule 10) (VIEW_W/VIEW_H/VIEW_DPR), both URLs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,12 +28,12 @@ import { launch, BASE } from './chrome.mjs';
 import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap } from './v2-map-lib.mjs';
 
 // ── PARAMETERS ──────────────────────────────────────────────────────────
-const MIN_MODEL_PCT = 0.05;      // % of the frame the target must own as its model (0.05 % of 1440 x 900 = 648 px)
+const MIN_MODEL_PCT = 0.05;      // % of the frame the target must own as its model (0.05 % of 2560 x 1300 = 1664 px)
 const MIN_CHANGE = 6;            // mean |after - before| over the target's pixels, 0-255
 const BIG_DIFF = 40;             // a pixel "changed" outside the target when a channel moved by more than this
 const MAX_COLLATERAL_PCT = 2;    // % of the pixels outside the target allowed to change that much
 const PAD_PX = 24;               // the target's box is padded by this before "outside" starts
-const W = +(process.env.VIEW_W || 1440), H = +(process.env.VIEW_H || 900), DPR = +(process.env.VIEW_DPR || 1);
+const W = +(process.env.VIEW_W || 2560), H = +(process.env.VIEW_H || 1300), DPR = +(process.env.VIEW_DPR || 1);
 
 const argv = process.argv.slice(2);
 const OUT = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'v2-proof';

@@ -18,12 +18,13 @@ red = still a plain block (one window grid on every wall: the "default wall patt
 
 The four cameras (`VIEWS` in the script): **hero** = the owner's favourite downtown angle, from the south shore
 (weighted x2 below); **east** from Rainey Street looking west; **north** from the Capitol looking south; **west**
-from Seaholm looking east. Measured at 1440 x 900, device scale 1, Intel Iris Plus 655, live data of `main` at
-a19d140e.
+from Seaholm looking east. Measured at the owner's screen size, 2560 x 1300, device scale 1 (CLAUDE.md rule 10), Intel Iris Plus 655, live
+data of `main` at a19d140e. A first pass at 1440 x 900 ranked differently: the wider frame brings the Rainey Street
+towers in, so always measure at 2560 x 1300 (the scripts' default).
 
-At the hero angle buildings fill 23.7 % of the frame: 9.2 % is Blender models, **13.4 % is plain blocks**.
-One plain block, Waterline, owns 4.4 % of the frame by itself: more than any modelled tower (the largest,
-Four Seasons Residences, owns 1.1 %).
+At the hero angle buildings fill 11.0 % of the frame: 3.0 % is Blender models, **8.0 % is plain blocks**.
+One plain block, Waterline, owns 1.12 % of the frame by itself: about four times any modelled tower (the largest,
+Four Seasons Residences, owns 0.27 %).
 
 ## Job 0: ship what is already built (cheapest visible win)
 
@@ -32,7 +33,7 @@ into the tiles. The app still draws them as plain blocks.
 
 | Building | Map id | Hero | East | North | West | Status |
 |---|---|---|---|---|---|---|
-| **Waterline** (98 Red River St, ~315 m, the city's tallest) | w1195809570 | 4.42 % | 1.00 % | 0.62 % | 1.44 % | built 10-27, not in tiles, never scored |
+| **Waterline** (98 Red River St, ~315 m, the city's tallest) | w1195809570 | 1.12 % | 0.75 % | 0.30 % | 0.59 % | built 10-27, not in tiles, never scored |
 | Sixth and Guadalupe | (in the build ledger) | - | - | - | - | built 10-25, not in tiles, never scored |
 | San Antonio Garage | (in the build ledger) | - | - | - | - | built 10-27, not in tiles |
 
@@ -41,40 +42,40 @@ The job: run the tile build for these (`scripts/v2/build_tiles.mjs --only <slug>
 beside the photograph. Done when:
 
 ```
-node scripts/verify/v2-building-map.mjs OUT --views hero --require blender:waterline@hero>=3.5
+node scripts/verify/v2-building-map.mjs OUT --views hero --require 'blender:waterline@hero>=0.9'
 ```
 
 passes (it FAILS today: Waterline owns 0 % of the hero view as a model), and the owner has seen it.
 
 ## Job list: plain blocks, by weighted screen share
 
-Score = 2 x hero + east + north + west (percent of the frame). "Refs" = a private reference-photo folder exists
+Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
 for it on the owner's Mac; "pkg" = a private build package exists.
 
 | # | Building | Map id | Score | Hero | East | North | West | Refs | Pkg |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Waterline | w1195809570 | 11.91 | 4.42 | 1.00 | 0.62 | 1.44 | yes | yes (built, Job 0) |
-| 2 | Austin Convention Center (city footprint, 274 x 318 m, 36 m; the real one closed in 2025 to be torn down and rebuilt: ask the owner before spending on it) | c655736 | 2.81 | 0.86 | 0.89 | 0.15 | 0.06 | | |
-| 3 | Alexan Waterloo | w968963792 | 1.82 | 0.00 | 1.48 | 0.32 | 0.02 | yes | |
-| 4 | Northshore | w516273083 | 1.52 | 0.46 | 0.00 | 0.00 | 0.60 | yes | |
-| 5 | The Bowie | w844643554 | 1.42 | 0.08 | 0.04 | 0.00 | 1.23 | yes | |
-| 6 | The Travis | w1155613520 | 1.41 | 0.65 | 0.00 | 0.00 | 0.12 | yes | |
-| 7 | Lakeside Apartments | w134807223 | 1.37 | 0.57 | 0.17 | 0.00 | 0.05 | | |
-| 8 | Gables Park Tower | w231125472 | 1.31 | 0.24 | 0.00 | 0.00 | 0.82 | | |
-| 9 | Downright Austin (Renaissance hotel) | w92975894 | 1.27 | 0.00 | 1.08 | 0.15 | 0.04 | | |
-| 10 | Spring | w198245856 | 1.26 | 0.20 | 0.00 | 0.00 | 0.87 | yes | |
-| 11 | Four Seasons Hotel Austin | w134807221 | 1.25 | 0.56 | 0.04 | 0.00 | 0.09 | yes | yes |
-| 12 | LINE Austin | w37417989 | 1.15 | 0.45 | 0.08 | 0.00 | 0.16 | | |
-| 13 | Texas State Capitol | w25758443 | 1.08 | 0.06 | 0.00 | 0.80 | 0.15 | yes | |
-| 14 | (no name in the map data; 122 m, 28 storeys, near 3rd St and San Antonio St, centre -97.74926, 30.26605) | w516273421 | 1.06 | 0.28 | 0.12 | 0.37 | 0.00 | | |
-| 15 | Fifth & West Residences | w845186426 | 0.97 | 0.03 | 0.13 | 0.31 | 0.46 | | |
-| 16 | Silicon Labs (200 W Cesar Chavez) | w55932532 | 0.77 | 0.27 | 0.00 | 0.00 | 0.23 | | |
-| 17 | Hilton Garden Inn Downtown | w43957022 | 0.75 | 0.00 | 0.66 | 0.09 | 0.00 | yes | |
-| 18 | Austin Central Library | w516271467 | 0.75 | 0.15 | 0.00 | 0.00 | 0.44 | | |
-| 19 | Austin Proper | w743682754 | 0.72 | 0.11 | 0.00 | 0.00 | 0.49 | yes | yes (a 10-15 build failed) |
-| 20 | Capitol Tower | w328644615 | 0.71 | 0.07 | 0.33 | 0.24 | 0.00 | yes | |
-| 21 | Silicon Labs (400 W Cesar Chavez) | w55932520 | 0.66 | 0.23 | 0.00 | 0.00 | 0.20 | | |
-| 22 | Third + Shoal | w379165956 | 0.63 | 0.00 | 0.00 | 0.13 | 0.50 | yes | |
+| 1 | Waterline | w1195809570 | 3.89 | 1.12 | 0.75 | 0.30 | 0.59 | yes | yes (built, Job 0) |
+| 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 |  |  |
+| 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | yes |  |
+| 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | yes |  |
+| 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | yes |  |
+| 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | yes |  |
+| 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | yes |  |
+| 8 | Austin Convention Center (being torn down and rebuilt since 2025: ask the owner first) | c655736 | 0.70 | 0.14 | 0.30 | 0.09 | 0.03 |  |  |
+| 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 |  |  |
+| 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | yes |  |
+| 11 | Milago | w134786203 | 0.55 | 0.22 | 0.02 | 0.00 | 0.08 |  |  |
+| 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | yes |  |
+| 13 | (no name; east of I-35 near 12th St, 19 m, 2023) | c726431 | 0.52 | 0.01 | 0.37 | 0.10 | 0.02 |  |  |
+| 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | yes |  |
+| 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | yes |  |
+| 16 | The Bowie | w844643554 | 0.47 | 0.04 | 0.00 | 0.17 | 0.22 | yes |  |
+| 17 | Innovation Tower | w975143663 | 0.39 | 0.03 | 0.21 | 0.09 | 0.03 |  |  |
+| 18 | (no name; near 3rd St and San Antonio St, 122 m, 28 storeys) | w516273421 | 0.39 | 0.09 | 0.06 | 0.14 | 0.00 |  |  |
+| 19 | (no name; east of I-35 near 7th St, 28 m, 2017) | c612370 | 0.38 | 0.06 | 0.21 | 0.04 | 0.02 |  |  |
+| 20 | Gables Park Tower | w231125472 | 0.38 | 0.09 | 0.00 | 0.04 | 0.15 |  |  |
+| 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | yes |  |
+| 22 | LINE | w37417989 | 0.34 | 0.12 | 0.03 | 0.00 | 0.07 |  |  |
 
 Several unnamed city footprints in the north view (`f333e459...`, `9b70e300...`, `30ca19da...`) are the Capitol
 complex's state buildings; run the script with `--names` and look at `north-map.png` to identify them.
