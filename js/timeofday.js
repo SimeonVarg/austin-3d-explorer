@@ -120,6 +120,23 @@
   function lerpArr(a, b, t) { return a.map((v,i) => lerpNum(v, b[i], t)); }
   function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
+  // GOLDEN `ground` is DERIVED, not chosen (2026-12-16). It was '#b3936f', a
+  // sand (r/b 1.61) warmer than the palette's own golden concrete (1.42), so at
+  // sunset every unmapped sidewalk and lot edge downtown and on the south bank
+  // drew as a sand-coloured band in the downtown-over-the-lake view. MEASURED in
+  // the City's aerial over the near south bank (Riverside / S 1st, where that
+  // view looks): the ground the app leaves bare is 65 % neutral grey paving,
+  // 25 % plants, 6 % anything warm; half of it lies within 5 m of a road. So the
+  // golden ground keeps the DAY ground's colour and takes the low sun the way
+  // the palette's neutral concrete does (ground.js SURF.roadconcrete, day
+  // #7c7d78 -> golden #7e766d). Result #b39f8a. One-line revert: GOLDEN_GROUND_RULE.
+  const GOLDEN_GROUND_RULE = true;
+  const NEUTRAL_DAY = '#7c7d78', NEUTRAL_GOLDEN = '#7e766d';
+  if (GOLDEN_GROUND_RULE) {
+    const d = hexToRgb(PRESETS.day.ground), a = hexToRgb(NEUTRAL_DAY), b = hexToRgb(NEUTRAL_GOLDEN);
+    PRESETS.golden.ground = rgbToHex(...d.map((v, i) => v * b[i] / a[i]));
+  }
+
   // ── The sky route ─────────────────────────────────────────────────
   //
   // The sky cannot be a straight lerp between three presets. Interpolating
