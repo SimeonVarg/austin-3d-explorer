@@ -138,6 +138,10 @@ export const LOOK = {
   BUILDING_ROOF: '#615f5a',
   BUILDING_TINT: 0.25,          // how much of the surveyed wall / roof HUE each extrusion takes (its brightness stays the plain one)
   BUILDING_ROUGHNESS: 0.92,
+  // the south bank under the Lady Bird Lake camera (data/outer/southbank_massing.json): its hotels, offices and apartments stand up;
+  // a house (lower than SMALL_BELOW_M AND smaller than SMALL_AREA_M2) stays the aerial photo, because a field of boxes with window
+  // rows read worse than the photo's roofs and trees. ?southbank=0 none, ?southbank=all the houses too.
+  SOUTH_BANK: { ON: true, SMALL_BELOW_M: 10, SMALL_AREA_M2: 400 },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
@@ -213,6 +217,8 @@ if (LIGHT_OLD) { LOOK.SHADOW_SLOPE_BIAS = 0; LOOK.AO.ON = false; }
 if (Q.get('ao') === '0') LOOK.AO.ON = false;
 if (Q.get('shadowaim') === '0') LOOK.SHADOW_AIM.ON = false;
 if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;
+if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
+if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
 if (Q.get('clay') === '0') LOOK.CLAY.ON = false;
 if (Q.has('factent')) LOOK.FACADE.TENT = +Q.get('factent');                                     // (tests) ?factent=1 &facfade=0.45,0.85
