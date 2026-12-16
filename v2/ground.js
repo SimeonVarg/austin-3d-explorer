@@ -121,8 +121,20 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   // round it: on the Vercel site, a same-origin rewrite in vercel.json (/v2/aerial-live/z/y/x, no CORS at all); anywhere else, or if
   // that rewrite answers nothing, the City's URL with a query that is new for every page load, which always reaches the origin.
   const TOKEN = Math.random().toString(36).slice(2, 10);
-  let proxy = /vercel\.app$/.test(location.hostname) && params.get('aerialproxy') !== '0';
-  const liveUrl = (n) => (proxy ? new URL(`../../aerial-live/${n.z}/${n.y}/${n.x}`, DATA).href
+  // 2026-12: the City switched off that service's tile cache (no tileInfo; every /tile/ answers 404, the rewrite too). The same service
+  // still draws any box on request (/export), aligned to the 256 px web mercator grid (checked against a baked z16 tile: mean
+  // difference 6 of 255 in place, 18 one pixel off) and with the CORS header on origin answers. So by default a live tile is an
+  // export of the tile's own box; ?aerialexport=0 asks for the old tiles (through the rewrite on Vercel, as before).
+  const EXPORT = params.get('aerialexport') !== '0';
+  const exportBase = () => state.index.liveExport || state.index.live.replace(/\/tile\/\{z\}\/\{y\}\/\{x\}$/, '/export');   // the index loads later
+  const MERC = 2 * Math.PI * 6378137;
+  const merc = (x, y, z) => [(x / 2 ** z) * MERC - MERC / 2, MERC / 2 - (y / 2 ** z) * MERC];
+  function exportUrl(n) {
+    const [x0, y1] = merc(n.x, n.y, n.z), [x1, y0] = merc(n.x + 1, n.y + 1, n.z);
+    return `${exportBase()}?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image&v2=${TOKEN}${(++asks).toString(36)}`;
+  }
+  let proxy = !EXPORT && /vercel\.app$/.test(location.hostname) && params.get('aerialproxy') !== '0';
+  const liveUrl = (n) => (EXPORT ? exportUrl(n) : proxy ? new URL(`../../aerial-live/${n.z}/${n.y}/${n.x}`, DATA).href
     : state.index.live.replace('{z}', n.z).replace('{y}', n.y).replace('{x}', n.x) + '?v2=' + TOKEN + (++asks).toString(36));   // new for every ask: a second ask of the same URL would get the cached, header-less copy
   let asks = 0;
   const urlOf = (n) => (baked(n.z, n.x, n.y) ? `${DATA}${n.z}/${n.y}/${n.x}.jpg` : liveUrl(n));
