@@ -567,8 +567,11 @@ def build_surfaces(buildings):
         # building" would quietly hold on campus only.
         outer = os.path.join(DATA, "outer_ring.geojson")
         if os.path.exists(outer):
+            # Not k='g': that is a park or plaza pad 0.45 m high (js/outer.js), the ground a tree stands on. Counted
+            # as a building it kept every tree off the downtown parks along the lake (2026-12-16).
             of = json.load(open(outer, encoding="utf-8"))["features"]
-            S.add("outer building", True, [poly_m(f["geometry"]) for f in of])
+            S.add("outer building", True, [poly_m(f["geometry"]) for f in of
+                                           if (f.get("properties") or {}).get("k") != "g"])
 
     ground = [f for f in json.load(open(os.path.join(DATA, "ground.geojson"),
                                         encoding="utf-8"))["features"]
@@ -1190,4 +1193,5 @@ def main():
         print("  serving the old shapes:  gh workflow run build-tiles.yml --ref <branch>")
 
 
-main()
+if __name__ == "__main__":
+    main()
