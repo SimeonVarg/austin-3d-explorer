@@ -54,6 +54,18 @@
     // where the reflected buildings come from: the campus/city footprints and the downtown + outer city (heights in metres)
     mirrorSources: [{ source: 'austin-buildings', h: 'final_height' }, { source: 'austin-outer', layer: 'outer', h: 'h', b: 'b' }],  // wall light in the mirror: shade + sun * this (walls facing the sun brighter)
     rebuildMs: 700,     // wait after tiles settle before re-reading the polygons
+    // Night: the towers' lit windows in the water, stretched into the long vertical streaks ripples make of a light.
+    windowCell: [3.0, 3.6],                 // one window bay: metres along the wall, metres per storey
+    windowOpen: [0.55, 0.5],                // share of the bay that is glass (across, up)
+    windowLitShare: 0.38,                   // share of windows lit after dark
+    windowRun: 4,                           // storeys stacked in one bay column that are lit or dark together (keeps a lit patch bigger than a pixel)
+    windowWarm: [1.0, 0.74, 0.42],          // a lit room (most windows)
+    windowCool: [0.78, 0.86, 1.0],          // an office lit by tubes (the rest)
+    windowCoolShare: 0.3,
+    windowGlow: 2.5,                        // lit window brightness in the mirror
+    nightReflect: 0.8,                      // least share of the mirror the water shows at night (lights outshine the dark water at any angle)
+    streak: 0.035,                          // half length of a light's streak, as a share of the canvas height, at full night (0 = a still mirror)
+    streakTaps: 8,                          // samples each side along the streak
   };
 
   let map = null, scene = null, camera = null, mesh = null, mat = null, key = '', timer = 0, frames = 0;
@@ -121,7 +133,24 @@
     uniform float u_skyMix, u_mirrorAmt;
     uniform sampler2D u_mirror;
     uniform vec2 u_canvas;
+    uniform vec3 u_night;   // x: night amount, y: least reflectance at night, z: streak half length (share of height)
     varying vec3 v_pos;
+    #define TAPS __TAPS__
+    vec4 mirrorAt(vec2 uv) {
+      if (u_night.z <= 0.0) return texture2D(u_mirror, uv);
+      // A light on rippled water is a vertical streak. The walls are averaged along screen-vertical (the water's
+      // smear); a light keeps its brightness along the streak, fading to its ends (the brightest tap, tapered).
+      vec4 s = vec4(0.0); vec3 hi = vec3(0.0); float w = 0.0;
+      for (int i = -TAPS; i <= TAPS; i++) {
+        float t = float(i) / float(TAPS);
+        float k = 1.0 - abs(t);
+        vec4 c = texture2D(u_mirror, uv + vec2(0.0, t * u_night.z));
+        s += c * k; w += k;
+        hi = max(hi, c.rgb * k);
+      }
+      s /= w;
+      return vec4(max(s.rgb, hi), s.a);
+    }
     vec3 reflectedSky(vec3 r) {   // js/city-lighting.js reflectedSky, the glass's sky
       float height=smoothstep(0.0,u_reflectionSky.x,max(r.z,0.0));
       vec3 sky=mix(u_skyHorizon,u_skyZenith,height);
@@ -142,8 +171,9 @@
       vec3 seen = mix(u_skyLow, u_skyTop, h);              // the sky above the skyline, mirrored
       vec3 sky = mix(reflectedSky(r), seen, u_skyMix);
       sky = mix(seen, sky, day);                           // after sunset only the visible sky (the glass model stays day-blue)
-      vec4 m = texture2D(u_mirror, gl_FragCoord.xy / u_canvas);   // the buildings, upside down (drawn just before)
+      vec4 m = mirrorAt(gl_FragCoord.xy / u_canvas);   // the buildings, upside down (drawn just before)
       sky = mix(sky, m.rgb, m.a * u_mirrorAmt);
+      f = max(f, u_night.y * u_night.x);                   // after dark the lights outshine the water's own colour at any angle
       vec3 col = mix(u_water * u_deep, sky, clamp(f * u_lake.x, 0.0, 1.0));
       float glint = pow(max(dot(r, normalize(u_sunDirection)), 0.0), u_lake.w) * u_lake.z * day;
       col += u_sunColour * glint * f;
@@ -153,21 +183,51 @@
   // The mirror: every building near the water drawn upside down (z -> -z), lit simply, into its own picture.
   const mirrorVert = `
     attribute vec3 cd, cg, cn;
-    attribute float lit;
+    attribute float lit, wu;
     uniform float u_p;
     varying vec3 v_col;
     varying float v_lit;
+    varying vec2 v_w;
     void main(){
       v_col = u_p <= 0.5 ? mix(cd, cg, u_p * 2.0) : mix(cg, cn, (u_p - 0.5) * 2.0);
       v_lit = lit;
+      v_w = vec2(wu, -position.z);   // metres along the wall, metres above the ground
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`;
+  // A lit window = one bay of a storey, on by a hash of its bay and storey. Where a bay is under a pixel of the
+  // mirror picture the pattern gives way to its own mean (the wall glows evenly), so nothing far can flicker in motion.
   const mirrorFrag = `
     uniform vec2 u_sunPresence;
     uniform vec2 u_shade;
+    uniform float u_night;
+    uniform vec4 u_win;      // bay width, storey height, share lit, share cool
+    uniform vec2 u_open;
+    uniform vec3 u_warm, u_cool;
+    uniform float u_glow, u_run;
     varying vec3 v_col;
     varying float v_lit;
-    void main(){ gl_FragColor = vec4(v_col * (u_shade.x + u_shade.y * v_lit * u_sunPresence.x), 1.0); }`;
+    varying vec2 v_w;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main(){
+      vec3 col = v_col * (u_shade.x + u_shade.y * v_lit * u_sunPresence.x);
+      if (u_night > 0.0) {
+        // Lit by RUNS of storeys in one bay column: a storey is about a pixel of this picture from the camera over the
+        // lake, but a run of them is several, and the water draws each run out into a streak anyway.
+        vec2 cell = v_w / u_win.xy, fc = fract(cell) - 0.5;
+        vec2 id = vec2(floor(cell.x), floor(cell.y / u_run));
+        float h = hash(id);
+        float on = step(h, u_win.z) * step(0.6, cell.y);              // no lit room in the first half storey
+        vec2 px = max(fwidth(cell), vec2(1e-4));
+        vec2 open = clamp((0.5 * u_open - abs(fc)) / px + 0.5, 0.0, 1.0);
+        open.y = mix(open.y, u_open.y, smoothstep(0.35, 0.9, px.y));  // storeys under a pixel: their mean, not a flicker
+        float pat = on * open.x * open.y;
+        float mean = u_win.z * u_open.x * u_open.y;
+        float g = mix(pat, mean, smoothstep(0.35, 0.9, px.x));
+        vec3 tone = mix(u_warm, u_cool, step(1.0 - u_win.w, fract(h * 7.13)));
+        col += tone * g * u_glow * u_night;
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`;
 
   let mirrorScene = null, mirrorMesh = null, mirrorMat = null, rt = null, mirrorKey = '';
   const COLOUR_KEYS = [['wd', 'wg', 'wn'], ['rd', 'rg', 'rn']];
@@ -189,7 +249,7 @@
       try { for (const f of map.querySourceFeatures(m.source, m.layer ? { sourceLayer: m.layer } : {})) feats.push([f, m]); } catch (e) {}
     }
     const R = LAKE.mirrorReach, x0 = box[0] - R, y0 = box[1] - R, x1 = box[2] + R, y1 = box[3] + R;
-    const seen = new Set(), pos = [], cd = [], cg = [], cn = [], lit = [];
+    const seen = new Set(), pos = [], cd = [], cg = [], cn = [], lit = [], wu = [];
     const sun = window.skyBodies ? window.skyBodies(0.5).sun : { az: 256 };   // walls lit by the evening sun read right at every hour
     const sx = Math.sin(sun.az * Math.PI / 180), sy = Math.cos(sun.az * Math.PI / 180);
     const rgb = v => { const o = [0.6, 0.6, 0.6]; if (v) parseColour(v, o); return o; };
@@ -208,6 +268,7 @@
         if (lakeGrid && !lakeGrid.has(Math.floor(a0.x / LAKE.mirrorCell) + ',' + Math.floor(a0.y / LAKE.mirrorCell))) continue;
         const sig = id + ':' + p[0].length + ':' + a0.x.toFixed(1);
         if (seen.has(sig)) continue; seen.add(sig);
+        let along = Math.abs(a0.x * 7.31 + a0.y * 3.17) % 997;   // each building starts its bays somewhere of its own
         for (const r of p) {
           let prev = null;
           for (const ll of r) {
@@ -217,6 +278,8 @@
               const l = Math.max(0, (ey * sx - ex * sy) / L);   // outward normal (ey, -ex) for a clockwise ring; either way a wall faces one side
               pos.push(prev.x, prev.y, -b, q.x, q.y, -b, q.x, q.y, -h, prev.x, prev.y, -b, q.x, q.y, -h, prev.x, prev.y, -h);
               for (let i = 0; i < 6; i++) { cd.push(...c[0]); cg.push(...c[1]); cn.push(...c[2]); lit.push(l); }
+              wu.push(along, along + L, along + L, along, along + L, along);
+              along += L;
             }
             prev = q;
           }
@@ -232,6 +295,7 @@
     geo.setAttribute('cg', new T.Float32BufferAttribute(cg, 3));
     geo.setAttribute('cn', new T.Float32BufferAttribute(cn, 3));
     geo.setAttribute('lit', new T.Float32BufferAttribute(lit, 1));
+    geo.setAttribute('wu', new T.Float32BufferAttribute(wu, 1));
     if (mirrorMesh) { mirrorMesh.geometry.dispose(); mirrorMesh.geometry = geo; }
     else { mirrorMesh = new T.Mesh(geo, mirrorMat); mirrorMesh.frustumCulled = false; mirrorScene.add(mirrorMesh); }
   }
@@ -308,6 +372,8 @@
       const W = gl.drawingBufferWidth, Hh = gl.drawingBufferHeight;
       u.u_canvas.value.set(W, Hh);
       u.u_mirrorAmt.value = mirrorMesh && LAKE.mirror > 0 ? LAKE.mirror : 0;
+      const night = U.u_cityNight ? Math.min(1, Math.max(0, U.u_cityNight.value.x)) : 0;   // js/city-lighting.js: the lamps' share, 0 by day
+      u.u_night.value.set(night, LAKE.nightReflect, LAKE.streak * night * (u.u_mirrorAmt.value > 0 ? 1 : 0));
       R.resetState();
       if (u.u_mirrorAmt.value > 0) {
         const mw = Math.max(1, Math.round(W * LAKE.mirrorScale)), mh = Math.max(1, Math.round(Hh * LAKE.mirrorScale));
@@ -315,6 +381,10 @@
         else if (rt.width !== mw || rt.height !== mh) rt.setSize(mw, mh);
         const mu = mirrorMat.uniforms;
         mu.u_p.value = U.u_p.value; mu.u_sunPresence.value.copy(U.u_sunPresence.value); mu.u_shade.value.set(LAKE.mirrorShade[0], LAKE.mirrorShade[1]);
+        mu.u_night.value = night;
+        mu.u_win.value.set(LAKE.windowCell[0], LAKE.windowCell[1], LAKE.windowLitShare, LAKE.windowCoolShare);
+        mu.u_open.value.fromArray(LAKE.windowOpen); mu.u_warm.value.fromArray(LAKE.windowWarm); mu.u_cool.value.fromArray(LAKE.windowCool);
+        mu.u_glow.value = LAKE.windowGlow; mu.u_run.value = Math.max(1, LAKE.windowRun);
         R.setRenderTarget(rt);
         R.setClearColor(0x000000, 0);
         R.clear(true, true, false);
@@ -336,18 +406,21 @@
     M4 = new T.Matrix4(); L4 = new T.Matrix4(); eye4 = new T.Vector4();
     const V3 = () => ({ value: new T.Vector3() });
     mat = new T.ShaderMaterial({
-      vertexShader: vert, fragmentShader: frag, depthTest: false, depthWrite: false, side: T.DoubleSide,
+      vertexShader: vert, fragmentShader: frag.replace('__TAPS__', String(Math.max(1, LAKE.streakTaps | 0))), depthTest: false, depthWrite: false, side: T.DoubleSide,
       uniforms: {
         u_eye: V3(), u_water: V3(), u_skyZenith: V3(), u_skyHorizon: V3(), u_sunsetColour: V3(), u_groundColour: V3(),
         u_sunDirection: V3(), u_sunColour: V3(), u_reflectionSky: { value: new T.Vector4() }, u_lake: { value: new T.Vector4() },
         u_sunPresence: { value: new T.Vector2() }, u_skyTop: V3(), u_skyLow: V3(), u_skyMix: { value: LAKE.skyMix }, u_deep: { value: LAKE.deep },
-        u_mirror: { value: null }, u_mirrorAmt: { value: 0 }, u_canvas: { value: new T.Vector2(1, 1) },
+        u_mirror: { value: null }, u_mirrorAmt: { value: 0 }, u_canvas: { value: new T.Vector2(1, 1) }, u_night: V3(),
       },
     });
     mirrorScene = new T.Scene();
     mirrorMat = new T.ShaderMaterial({
       vertexShader: mirrorVert, fragmentShader: mirrorFrag, side: T.DoubleSide,
-      uniforms: { u_p: { value: 0.5 }, u_sunPresence: { value: new T.Vector2(1, 0) }, u_shade: { value: new T.Vector2() } },
+      uniforms: {
+        u_p: { value: 0.5 }, u_sunPresence: { value: new T.Vector2(1, 0) }, u_shade: { value: new T.Vector2() }, u_night: { value: 0 },
+        u_win: { value: new T.Vector4() }, u_open: { value: new T.Vector2() }, u_warm: V3(), u_cool: V3(), u_glow: { value: 1 }, u_run: { value: 4 },
+      },
     });
     const add = () => { if (!map.getLayer(LAKE.layerId) && waterFillIds().length) map.addLayer(layer, beforeId()); };
     add();
