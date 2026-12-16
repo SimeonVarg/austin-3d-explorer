@@ -101,6 +101,10 @@ export const TREE_LOOK = {
     TRUNK_M: 750,               // trunks nearer than this are drawn
     REFILL_M: 12,               // the near sets are made again when the camera has moved this far
     NEAR_MAX: 3072, TRUNK_MAX: 12288,   // most balls / trunks drawn at once
+    // on a phone as well (2026-12-16): the cards are one quad and the same per-tree numbers as the balls, no texture, so the
+    // memory reason that keeps the far copies off a phone does not apply. Phone size (390 x 844 @2) at the Lady Bird Lake camera,
+    // this Mac: 2.8-5.7 M -> 0.8-1.6 M triangles, median frame 33 -> 17 ms (2 interleaved loads each). ?treecards=0 is the old path.
+    PHONE: true,
   },
   TRUNK: '#3a3027',
   TRUNK_TOP: 0.3,               // the trunk rises to (height - TRUNK_TOP x crown height): up into the lifted canopy below (hidden in a whole crown)
