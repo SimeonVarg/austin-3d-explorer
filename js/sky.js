@@ -83,6 +83,11 @@
       OFFSET: 0.45,           // gradient centre offset toward the light, fraction of lobe r
       BASE: [160, 170, 192],  // shaded-side colour at full day (grey-blue)
       BASE_MIX: 0.68,         // how far the far side falls toward BASE (0 = flat lobes again)
+      // At the golden hour the shaded side used to fall only 31% of the way to BASE and the GL clouds kept
+      // under a third of their baked self-shade, so in the downtown-over-the-lake view every cloud was one
+      // flat orange cut-out. Now the far side goes to a dusk mauve and keeps its shade; midday is unchanged.
+      GOLDEN_BASE: [112, 110, 142],   // shaded-side colour at full golden hour (dusk mauve)
+      GOLDEN_MIX_CUT: 0,      // share of BASE_MIX dropped at golden hour (was 0.55: the flat look)
       RIM: 1.22,              // alpha gain on the lit core
     },
     // Belt of Venus: at dusk the ANTI-solar horizon carries a rosy band above
@@ -255,7 +260,8 @@
       NIGHT_DIM: 0.30,       // clouds' brightness at deep night (they are moonlit, not lit)
       // Shade = SHADE_BAKE x the baked self-shade (flat grey bases, bright tops)
       //       + SHADE_SUN x how much cloud lies toward the lighting body (lit edges).
-      SHADE_BAKE: 0.62, SHADE_SUN: 0.58, GOLDEN_BAKE: 0.45,   // GOLDEN_BAKE: share of SHADE_BAKE kept at golden hour
+      SHADE_BAKE: 0.62, SHADE_SUN: 0.58, GOLDEN_BAKE: 1.5,   // GOLDEN_BAKE: share of SHADE_BAKE kept at golden hour (was 0.45)
+      GOLDEN_SUN: 1.55,      // SHADE_SUN multiplied by this at golden hour: a low sun lights only the near edges
       SUN_TAPS: [0.9, 2.6],  // degrees toward the body where the sun-side cloud is sampled
       EDGE_DETAIL: { A: 0.25, B: 0.6 },   // ragged-edge strength from a small tiling noise, per look, 0 = off
       DETAIL_DEG: 3.2,       // size of that noise's repeat, degrees
@@ -1579,7 +1585,7 @@
       gl.uniform3f(u.u_shade, base[0] / 255, base[1] / 255, base[2] / 255);
       gl.uniform3f(u.u_haze, hz[0] / 255, hz[1] / 255, hz[2] / 255);
       const bakeW = GT.SHADE_BAKE * (1 - (1 - GT.GOLDEN_BAKE) * F.golden);
-      gl.uniform4f(u.u_cp, bakeW, GT.SHADE_SUN, GT.EDGE_DETAIL[T.cloudSet] || 0, GT.HAZE_AMT);
+      gl.uniform4f(u.u_cp, bakeW, GT.SHADE_SUN * (1 + (GT.GOLDEN_SUN - 1) * F.golden), GT.EDGE_DETAIL[T.cloudSet] || 0, GT.HAZE_AMT);
       gl.uniform4f(u.u_cq, GT.COVER_LO + (1 - F.cloudCount) * 0.45, GT.COVER_HI, GT.TOP_FADE_DEG, GT.HAZE_DEG);
       gl.uniform4f(u.u_dt, 360 / GT.DETAIL_DEG, pano.elevMax / GT.DETAIL_DEG, GT.SUN_TAPS[0], GT.SUN_TAPS[1]);
       gl.uniform1f(u.u_wrap, pano.wrapOk ? 1 : 0);
@@ -2196,7 +2202,8 @@
     // they cross-fade rather than switch (QUEUE Y20).
     const cloudLight = HO.ON ? mix(sunHalo, moonHalo, moonMix) : haloCol;
     const lit = mix([255, 255, 255], cloudLight, 0.35 + 0.45 * B.golden);
-    const base = mix(lit, SKY_TUNE.CLOUD.BASE, SKY_TUNE.CLOUD.BASE_MIX * (1 - 0.55 * B.golden));
+    const CB = SKY_TUNE.CLOUD;
+    const base = mix(lit, mix(CB.BASE, CB.GOLDEN_BASE, B.golden), CB.BASE_MIX * (1 - CB.GOLDEN_MIX_CUT * B.golden));
     const midCol = mix(lit, base, 0.6);
 
     // Per-lobe colour stops. `a = cloudA * cloud.a * lobe.a` and every one of
