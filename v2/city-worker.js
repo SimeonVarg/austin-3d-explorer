@@ -162,6 +162,51 @@ function rectOf(r) {
     : { c, u: [-uz, ux], a: (v1 - v0) / 2, b: (u1 - u0) / 2, k };
 }
 
+// A right-angled outline (L, T, U ... after dropping vertices that sit within SIMPLIFY_M of the line through their neighbours) as
+// the few largest rectangles that cover it, overlapping where its wings meet: each gets its own hipped roof, and where they cross
+// they make the cross-hips and valleys of a real roof (the narrower wing's ridge is lower). null if the outline is not right-angled
+// or needs more than maxParts rectangles. R = rectOf of the outline (its axes); the parts come back in rectOf's form.
+function coverOrtho(r, R, maxParts) {
+  const [ux, uz] = R.u, vx = -uz, vz = ux, TOL = 0.4, SIMPLIFY_M = 0.6;
+  let q = r.map((p) => [(p[0] - R.c[0]) * ux + (p[1] - R.c[1]) * uz, (p[0] - R.c[0]) * vx + (p[1] - R.c[1]) * vz]);
+  for (let again = true; again && q.length > 4;) {
+    again = false;
+    for (let i = 0; i < q.length; i++) {
+      const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+      if (Math.abs((c[0] - a[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (c[1] - a[1])) / L < SIMPLIFY_M) { q.splice(i, 1); again = true; break; }
+    }
+  }
+  for (let i = 0; i < q.length; i++) {
+    const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length];
+    const e = [b[0] - a[0], b[1] - a[1]], f = [c[0] - b[0], c[1] - b[1]];
+    if (Math.abs(e[0] * f[0] + e[1] * f[1]) > 0.17 * Math.hypot(...e) * Math.hypot(...f)) return null;
+  }
+  const uniq = (v) => { const o = []; for (const x of [...v].sort((m, n) => m - n)) if (!o.length || x - o[o.length - 1] > TOL) o.push(x); return o; };
+  const xs = uniq(q.map((p) => p[0])), ys = uniq(q.map((p) => p[1])), nx = xs.length - 1, ny = ys.length - 1;
+  if (nx < 1 || ny < 1 || nx > 7 || ny > 7) return null;
+  const inside = [], done = [];
+  for (let i = 0; i < nx; i++) { inside.push([]); done.push([]); for (let j = 0; j < ny; j++) { inside[i].push(pointInRing((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2, q)); done[i].push(false); } }
+  const full = (i0, i1, j0, j1) => { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!inside[i][j]) return false; return true; };
+  const parts = [];
+  for (;;) {
+    let seed = null, seedA = 0;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (inside[i][j] && !done[i][j]) { const A = (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]); if (A > seedA) { seedA = A; seed = [i, j]; } }
+    if (!seed) break;
+    if (parts.length >= maxParts) return null;
+    let best = null;
+    for (let i0 = 0; i0 <= seed[0]; i0++) for (let i1 = seed[0]; i1 < nx; i1++) for (let j0 = 0; j0 <= seed[1]; j0++) for (let j1 = seed[1]; j1 < ny; j1++) {
+      if (!full(i0, i1, j0, j1)) continue;
+      const A = (xs[i1 + 1] - xs[i0]) * (ys[j1 + 1] - ys[j0]);
+      if (!best || A > best.A) best = { A, i0, i1, j0, j1 };
+    }
+    for (let i = best.i0; i <= best.i1; i++) for (let j = best.j0; j <= best.j1; j++) done[i][j] = true;
+    const wu = xs[best.i1 + 1] - xs[best.i0], wv = ys[best.j1 + 1] - ys[best.j0], cu = (xs[best.i1 + 1] + xs[best.i0]) / 2, cv = (ys[best.j1 + 1] + ys[best.j0]) / 2;
+    const c = [R.c[0] + cu * ux + cv * vx, R.c[1] + cu * uz + cv * vz];
+    parts.push(wu >= wv ? { c, u: [ux, uz], a: wu / 2, b: wv / 2 } : { c, u: [vx, vz], a: wv / 2, b: wu / 2 });
+  }
+  return parts.length ? parts : null;
+}
+
 // A pitched roof over the outline's rectangle (rectOf), from the eave at y0 up to the ridge at y1 (LOOK.PITCHED.SHAPE). Gable ends
 // are wall (wall colour, no windows); slopes are roof. Normals are each face's own (flat shaded, as the walls are).
 function pitchedRoof(buf, R, y0, y1, wallC, roofC, P) {
@@ -203,10 +248,13 @@ async function buildBuildings() {
   const pitchedOf = (s, polys, h) => {
     const P = LOOK.PITCHED;
     if (!P || !P.ON || !s || s.roof !== 'pitched' || s.rv || polys.length !== 1 || polys[0].length !== 1 || h > P.MAX_HEIGHT_M) return null;
-    const R = rectOf(polys[0][0]);
-    if (!R || R.k < P.RECT_MIN || 4 * R.a * R.b * R.k > P.MAX_AREA_M2) return null;
-    const rise = Math.min(R.b * P.PITCH, h * P.MAX_RISE_SHARE);
-    return { R, eave: h - rise };
+    const ring = polys[0][0], R = rectOf(ring);
+    if (!R || Math.abs(area(ring)) > P.MAX_AREA_M2) return null;
+    const parts = R.k >= P.RECT_MIN ? [R] : coverOrtho(ring, R, P.MAX_PARTS);
+    if (!parts) return null;
+    // the widest part's ridge is the building's top; a narrower wing's ridge is lower by the same pitch
+    const bMax = Math.max(...parts.map((q) => q.b)), rise = Math.min(bMax * P.PITCH, h * P.MAX_RISE_SHARE);
+    return { parts, eave: h - rise, ridge: (q) => h - rise + rise * q.b / bMax };
   };
 
   // A coarse grid of the campus outlines, so downtown rows that the campus file already has are dropped.
@@ -222,7 +270,7 @@ async function buildBuildings() {
       CO.polyRing.push(CO.ringStart.length - 1); CO.polyTop.push(lv.y1); CO.polyId.push(k);
     }
   };
-  // roof (optional): { R: rectOf of the outline, eave } -> walls up to the eave, a pitched roof up to the levels' top (one level only)
+  // roof (optional): { parts: rectangles in rectOf's form, eave, ridge(part) } -> walls up to the eave, a pitched roof up to the levels' top (one level only)
   const add = (id, polys, levels, wd, rd, roof = null) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
@@ -235,7 +283,7 @@ async function buildBuildings() {
     let ci = LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
     const storeyM = H >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
-    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, true); pitchedRoof(buf, roof.R, roof.eave, levels[0].y1, wallC, roofC, LOOK.PITCHED); nPitched++; }
+    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
   };
