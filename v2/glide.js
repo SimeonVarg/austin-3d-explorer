@@ -137,7 +137,7 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
       // want: the screen pixel (-1 .. 1 over the SCREEN); k: a point of the key picture (-1 .. 1 over the key picture, which is
       // uOver times wider and higher than the screen)
       vec2 want = vUv * 2.0 - 1.0, k = want / uOver, kFar = k, kNear = k; float miss = 0.0, wFar = -1.0, rNear = 1e9;
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < 8; i++) {                           // (8 = the most STEPS can ask for; it was 4, so 6 or 8 did nothing)
         if (float(i) >= uSteps) break;
         float w = keyDepth(k);
         vec4 c = uNowFromKey * vec4(w * (uKF + k.x * uKR + k.y * uKU), 1.0);
