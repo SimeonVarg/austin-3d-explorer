@@ -54,6 +54,8 @@ export const LABELS = {
   // A number pin of the finder (maplite.js MarkerLayer) on a name: the name moves up above the pin if there is room, else it hides
   // until the pin moves off it.
   OBSTACLE_GAP_PX: 2,
+  // the page's own buttons and panels: a name that would sit under one is not shown (it ran under "Where should I live?")
+  UI_SELECTORS: '#explore, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-zone, #joy-boost, #fd-pill, #fd-panel', UI_PAD_PX: 4, UI_EVERY_MS: 250,
   LIFT_ABOVE_M: 4, TOP_BAND_PX: 56, LANDMARK_SLIDE_MIN: 0.35,
                                        // (a landmark's name slides down to stay on screen: below the title band, at least this share of its height up)
                     // a name lifted onto a Blender model's top sits this far above it (as the models' own names)
@@ -269,6 +271,7 @@ export class Labels {
     cand.forEach((c) => { if (showing.has(c.it)) c.score -= Math.abs(c.score) * 0.15 + 1; });
     cand.sort((a, b) => a.score - b.score);
     const obst = this.obstacles ? this.obstacles() : [];
+    const ui = this.uiRects(now);
     const hits = (r, list) => list.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
     const placedR = [];
     this.occludedN = 0; this.occGen ||= 0;
@@ -282,6 +285,7 @@ export class Labels {
       let r = [c.x - w / 2, c.y - h, c.x + w / 2, c.y], dy = 0;
       if (r[0] < 0 || r[2] > W || r[1] < 56) continue;            // keep clear of the edges and the title bar
       if (hits(r, placedR)) continue;
+      if (ui.length && hits(r, ui)) continue;
       if (obst.length && hits(r, obst)) {
         // a pin is on it: up above the pins it touches, if that place is free; else not shown
         const top = Math.min(...obst.filter((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]).map((q) => q[1]));
@@ -311,6 +315,19 @@ export class Labels {
     }
     this.shown = placed.length;
     this.placedNow = true;
+  }
+
+  // rects of the visible page buttons and panels, in the label layer's pixels; read at most every UI_EVERY_MS (a layout read)
+  uiRects(now) {
+    if (this._ui && now - this._uiAt < LABELS.UI_EVERY_MS) return this._ui;
+    const o = this.container.getBoundingClientRect(), P = LABELS.UI_PAD_PX, out = [];
+    for (const el of document.querySelectorAll(LABELS.UI_SELECTORS)) {
+      if (el.hidden || el.closest('[hidden]')) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) continue;
+      out.push([b.left - o.left - P, b.top - o.top - P, b.right - o.left + P, b.bottom - o.top + P]);
+    }
+    this._uiAt = now; return (this._ui = out);
   }
 
   slideDown(it, W, H) {
