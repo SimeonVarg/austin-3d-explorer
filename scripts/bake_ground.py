@@ -74,6 +74,7 @@ DEFAULT_SURFACE = {
     # turf is watered, edged and shaded, so it is deeper and cooler than a mall
     # lawn -- see SURF.gardenlawn in js/ground.js.
     "garden": "gardenlawn",
+    "built": "lot",
 }
 
 # ------------------------------------------------------------- lawn tone --
@@ -557,6 +558,14 @@ AREA_USE = {
     "water": "water", "reservoir": "water", "basin": "water", "fountain": "fountain",
     "parking": "parking", "construction": "construction", "brownfield": "construction",
     "sand": "sand",
+    # Built-up ground: the land around shops, offices and works that OSM maps
+    # as a landuse blanket and nothing finer. It drew as the bare base tone
+    # (tan at sunset) across whole blocks of the south bank. MEASURED in the
+    # City's aerial (scripts/sample_built_ground.py): 83 such blocks downtown
+    # and on the south bank, minus buildings and parking lots, average
+    # rgb(141,137,133) -- a neutral pale grey 1.23x the roads' own brightness,
+    # with the same hue as the parking lots. See SURF.lot in js/ground.js.
+    "commercial": "built", "retail": "built", "industrial": "built",
 }
 
 # Values that are a BUILDING or an enclosure, not a ground surface. Without
@@ -3405,6 +3414,9 @@ RANK = {
     ("area", "plinth"):         13,
     ("area", "lawn"):           12,
     ("area", "park"):           10,   # the biggest, most generic container
+    # A landuse blanket under a whole block: every lawn, lot or plaza mapped
+    # inside it is the truer surface, so it loses to all of them.
+    ("area", "built"):           5,
 }
 RANK_DEFAULT = 1                      # anything unranked loses to everything
 

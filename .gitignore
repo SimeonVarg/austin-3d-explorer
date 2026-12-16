@@ -81,3 +81,4 @@ v2/tiles/*.tmp-*
 tools/trees/node_modules/
 tools/trees/colours.json
 tools/trees/out/
+.aerial-sample/

@@ -706,6 +706,16 @@
     panelCells: 4, paverColumns: 4, paverRows: 8,
     jointAlpha: 0.16, unitVariation: 0.09, aggregateAlpha: 0.13,
   };
+  // `lot` -- built-up ground (u:'built', a landuse=commercial/retail/industrial
+  // blanket with nothing finer mapped in it). DERIVED from asphalt by a ratio
+  // MEASURED in the City's aerial over 83 such blocks against 40 road surfaces
+  // nearby: the ground is the roads' hue, about 1.23x as bright. Deriving it
+  // keeps the relationship true at every hour. scripts/sample_built_ground.py.
+  const LOT_LIFT = window.GROUND_LOT_LIFT = [1.23, 1.22, 1.25];
+  for (const time of ['day','golden','night']) {
+    const h = SURF[time].asphalt, a = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    SURF[time].lot = '#' + a.map((v, i) => Math.min(255, Math.round(v * LOT_LIFT[i])).toString(16).padStart(2, '0')).join('');
+  }
   for (const k of ['aggregate','tanpaver','concretepaver']) {
     ['day','golden','night'].forEach((time,i)=>{ SURF[time][k]=DETAIL_MATERIAL[k][i]; });
   }
@@ -730,7 +740,7 @@
     // colour was already different from grass and the grain was not, so at
     // altitude the eye merged them and the corridor read as paint.
     wood: 'canopy', understorey: 'canopy', scrub: 'canopy', bed: 'canopy',
-    asphalt: 'asphalt', track: 'asphalt',
+    asphalt: 'asphalt', track: 'asphalt', lot: 'asphalt',
     roadconcrete: 'asphalt', bikelane: 'asphalt', biketrack: 'asphalt',
     bikegreen: 'asphalt', brickpave: 'paving',
     water: 'water', creek: 'water', pond: 'water',
