@@ -552,6 +552,17 @@
   //      downgrades again only if the machine is still slow. A preset chosen
   //      by hand never carries that stamp, so it never expires.
   const AUTO_DOWNGRADE_TTL_MS = 3 * 24 * 3600 * 1000;
+  // THE PERFORMANCE PRESET MADE A ONE-PIXEL-PER-POINT SCREEN BLURRY (2026-12-16).
+  // Its renderScale 0.75 is a fine cut on a phone (DPR 3 -> 2.25) or a Retina
+  // laptop (DPR 2 -> 1.5). On a 2560 x 1440 monitor at DPR 1 it draws 1920 wide
+  // and stretches it to 2560, and the auto-detect picks that preset on every
+  // Intel Mac (measured: 10 fps during load on an Iris Plus 655). It bought
+  // nothing there: a 5 s pan at the downtown camera, 2560 x 1300, DPR 1, ran a
+  // median frame of 83.3 ms at both 0.75 and 1.0, in three interleaved reps.
+  // So a PRESET never goes below this many canvas pixels per CSS pixel (or the
+  // DPR, if the screen has fewer). Only the preset's own number is floored: a
+  // Resolution picked by hand, or set from the console or a test, is left alone.
+  const RESOLUTION_FLOOR = { presetMinRatio: 1 };
   const validSaved = (s, v) => {
     if (s.type === 'bool') return typeof v === 'boolean';
     return typeof v === 'number' && isFinite(v) && v >= s.min && v <= s.max;
@@ -932,7 +943,12 @@
       // veil is up, so the frames nobody can see are cheap, and back to 1 at
       // reveal. Measured 2026-09-15: full-resolution painting under the veil
       // was a top-three cost of a 25-30 s load.
-      const want = +(dpr * GFX.renderScale * (window.__veilRenderScale || 1)).toFixed(3);
+      // A preset never draws fewer canvas pixels than the screen shows (see
+      // RESOLUTION_FLOOR). The veil's own cut still applies under it.
+      const fromPreset = !GFX.custom && PRESETS[GFX.preset] && GFX.renderScale === PRESETS[GFX.preset].renderScale;
+      const scaled = !fromPreset ? dpr * GFX.renderScale
+        : Math.max(dpr * GFX.renderScale, Math.min(dpr, RESOLUTION_FLOOR.presetMinRatio));
+      const want = +(scaled * (window.__veilRenderScale || 1)).toFixed(3);
       if (Math.abs((_map.getPixelRatio ? _map.getPixelRatio() : dpr) - want) > 0.001) {
         try { _map.setPixelRatio(want); } catch (e) {}
       }
