@@ -122,9 +122,10 @@ async function measure(pose, p) {
     // 2.4% -> 16.3% -> 1.4% -> 16.3% across one run. The path columns were
     // stable throughout, which is exactly why it looked like data.
     window.__lumaSaved = [];
+    const bikeIds = m.getStyle().layers.map(l => l.id).filter(id => id.startsWith('ground-bike-'));   // one pair per band of road width
     for (const id of ['ground-areas', 'ground-paths', 'ground-paths-casing',
                       'ground-road', 'ground-road-casing', 'ground-road-lane',
-                      'ground-stopbar', 'ground-bike-left', 'ground-bike-right',
+                      'ground-stopbar', ...bikeIds,
                       'ground-cycleway']) {
       if (!m.getLayer(id)) continue;
       const prop = m.getLayer(id).type === 'fill' ? 'fill-color' : 'line-color';
@@ -145,7 +146,7 @@ async function measure(pose, p) {
     for (const id of ['ground-road', 'ground-road-casing', 'ground-road-lane', 'ground-stopbar']) {
       set(id, 'line-color', css(KEYS.road)); set(id, 'line-opacity', 1);
     }
-    for (const id of ['ground-bike-left', 'ground-bike-right', 'ground-cycleway']) {
+    for (const id of [...bikeIds, 'ground-cycleway']) {
       set(id, 'line-color', css(KEYS.bike)); set(id, 'line-opacity', 1);
     }
     for (const id of ['ground-texture', 'ground-speedway-brick']) {

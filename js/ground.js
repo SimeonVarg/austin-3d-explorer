@@ -93,7 +93,11 @@
     lanes: true,
     laneClasses: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'],
     laneMinZoom: 15.3,
-    laneWidthFrac: 0.035,   // of the road width, so dashes stay metre-true
+    // One width in metres for every road (0.035 of the median major road, 11.8 m). It used to be a share of the road's
+    // own width, but a width that reads the road inside a zoom curve is evaluated by MapLibre at the TILE's zoom, and
+    // near a pitched camera that is two or three zooms finer than the map: the stripes came out 2-8x too fat there
+    // (the chunky yellow dashes on the near bridges of the downtown-over-the-lake view). Same cause as bikeBand.
+    laneWidthM: 0.41,
     // OVER-SCALE, DECLARED. A US lane line is 4 in (0.10 m) wide. The camera
     // flies at 200–900 m, where one pixel is ~0.5 m, so a true-scale lane line
     // is a fifth of a pixel and does not exist. laneMinPx holds it at ~1.1 px,
@@ -126,6 +130,12 @@
     bikeMinZoom: 14.4,
     bikeOpacity: 0.95,
     bikeMinPx: 1.0,         // never let it vanish entirely on the way up
+    // Bike lanes are drawn in bands of road width, each band at ONE offset for its middle width (metres). See
+    // bikeLayers: an offset that reads the road's own width is evaluated by MapLibre at the TILE's zoom, and the
+    // tiles near a pitched camera are two or three zooms finer than the map, so the lanes splayed off the road
+    // there (Riverside's lanes on the verges, South Congress's lane across open lake in the downtown-over-the-lake view).
+    bikeBand: 3,
+    bikeBandRange: [6, 33], // first and last band edges; wider or narrower roads join the end bands
     // MEASURED, not assumed. scripts/sample_bike_lane_paint.py sweeps z20 nadir
     // imagery across every tagged lane in the core and scores green paint as
     // (G−R > 5 AND R−B < 12). Result: 301 m of Guadalupe's west-side protected
@@ -946,13 +956,13 @@
     ['match', ['get', 'c'], GROUND.laneClasses, true, false],
     ['!=', ['get', 'lk'], 1],
   ];
-  /** Constant in metres where it can be, with a floor so it never disappears. */
+  /** Constant in metres where it can be, with a floor so it never disappears. Camera-only: see GROUND.laneWidthM. */
   function laneWidthExpr() {
-    const m = ['*', ['get', 'w'], GROUND.laneWidthFrac];
+    const m = GROUND.laneWidthM;
     return ['interpolate', ['exponential', 2], ['zoom'],
       GROUND.laneMinZoom, GROUND.laneMinPx,
-      17, ['max', GROUND.laneMinPx, ['*', m, PX_AT(17)]],
-      21, ['*', m, PX_AT(21)]];
+      17, Math.max(GROUND.laneMinPx, m * PX_AT(17)),
+      21, m * PX_AT(21)];
   }
   /** Yellow down the middle of an undivided road, white on a oneway carriageway. */
   function laneColorExpr(p) {
@@ -974,12 +984,29 @@
   // w/2 − 0.9 m. That is why a "2 lane" street with lanes both sides comes out
   // 12.0 m and not 8.4 m, and it is why the lane lands on the pavement instead
   // of in the gutter.
-  const bikeOffsetM = () => ['-', ['/', ['get', 'w'], 2], GROUND.bikeWidth / 2];
-  function bikeOffsetExpr(sign) {
-    const m = ['*', bikeOffsetM(), sign];
+  //
+  // The offset is a camera-only expression per band of road width, never ['get', 'w'] inside a zoom curve: MapLibre
+  // evaluates a data-and-zoom paint value at the zoom of the tile it is in, and near a pitched camera that tile is
+  // two or three zooms finer than the map, which pushed the lanes two to three road-widths off their road (measured
+  // in the downtown-over-the-lake view; a camera-only offset at the same place sat on the road edge).
+  function bikeBands() {
+    const [a, b] = GROUND.bikeBandRange, step = GROUND.bikeBand, out = [];
+    for (let lo = a; lo < b; lo += step) out.push({ lo: out.length ? lo : -Infinity, hi: lo + step >= b ? Infinity : lo + step, mid: lo + step / 2 });
+    return out;
+  }
+  /** [layer id, side key, sign, band] for every bike lane layer. Band 0 keeps the historic ids. */
+  function bikeLayers() {
+    const out = [];
+    bikeBands().forEach((band, i) => {
+      for (const [base, sideKey, sign] of [[BIKE_L, 'bl', -1], [BIKE_R, 'br', 1]]) out.push([i ? base + '-' + i : base, sideKey, sign, band]);
+    });
+    return out;
+  }
+  function bikeOffsetExpr(sign, band) {
+    const m = sign * (band.mid / 2 - GROUND.bikeWidth / 2);
     return ['interpolate', ['exponential', 2], ['zoom'],
-      13, ['*', m, PX_AT(13)],
-      21, ['*', m, PX_AT(21)]];
+      13, m * PX_AT(13),
+      21, m * PX_AT(21)];
   }
   function bikeWidthExpr() {
     return ['interpolate', ['exponential', 2], ['zoom'],
@@ -1001,7 +1028,9 @@
       ['==', ['get', sideKey], 2], pal.biketrack,
       pal.bikelane];
   }
-  const bikeFilter = sideKey => ['all', ROAD_FILTER, ['>', ['get', sideKey], 0]];
+  const bikeFilter = (sideKey, band) => ['all', ROAD_FILTER, ['>', ['get', sideKey], 0],
+    ...(band.lo > -Infinity ? [['>=', ['get', 'w'], band.lo]] : []),
+    ...(band.hi < Infinity ? [['<', ['get', 'w'], band.hi]] : [])];
 
   /** A separate cycleway's own surface. Shared by the layer and the retint. */
   function cycleColorExpr(pal) {
@@ -2363,15 +2392,15 @@
     // centre line — a lane marking crossing a bike lane is what the junction
     // actually looks like.
     if (GROUND.bike) {
-      for (const [id, sideKey, sign] of [[BIKE_L, 'bl', -1], [BIKE_R, 'br', 1]]) {
+      for (const [id, sideKey, sign, band] of bikeLayers()) {
         L(id, {
           id, type: 'line', source: RSRC, ...roadLP,
-          minzoom: GROUND.bikeMinZoom, filter: bikeFilter(sideKey),
+          minzoom: GROUND.bikeMinZoom, filter: bikeFilter(sideKey, band),
           layout: { 'line-join': 'round', 'line-cap': 'butt' },
           paint: {
             'line-color': bikeColorExpr(pal, sideKey),
             'line-width': bikeWidthExpr(),
-            'line-offset': bikeOffsetExpr(sign),
+            'line-offset': bikeOffsetExpr(sign, band),
             'line-opacity': GROUND.bikeOpacity,
           },
         });
@@ -2438,7 +2467,7 @@
     // pose with roads on, 3.2% with them off, and 3.2% again after turning
     // them back on. They now sit on a geojson source and cannot match, but the
     // guard stays: it is one line, and the failure it prevents was invisible.
-    const ours = new Set([ROAD, ROAD_CASE, ROAD_FAR, LANE, BIKE_L, BIKE_R, CYCLE, STOPBAR]);
+    const ours = new Set([ROAD, ROAD_CASE, ROAD_FAR, LANE, ...bikeLayers().map(b => b[0]), CYCLE, STOPBAR]);
     for (const l of map.getStyle().layers) {
       if (ours.has(l.id)) continue;
       if ((l['source-layer'] || '') !== 'transportation') continue;
@@ -2493,8 +2522,7 @@
     set(ROAD_FAR, 'line-color', roadColorExpr(pal));
     set(ROAD_CASE, 'line-color', darken(pal.asphalt, GROUND.roadCasingDark));
     set(LANE, 'line-color', laneColorExpr(p));
-    set(BIKE_L, 'line-color', bikeColorExpr(pal, 'bl'));
-    set(BIKE_R, 'line-color', bikeColorExpr(pal, 'br'));
+    for (const [id, sideKey] of bikeLayers()) set(id, 'line-color', bikeColorExpr(pal, sideKey));
     set(CYCLE, 'fill-color', cycleColorExpr(pal));
     // The stop bar is paint, and paint at night is whatever the headlights and
     // the signal give it. Same ramp as the lane markings.
@@ -2525,11 +2553,11 @@
     set(LANE, 'line-width', laneWidthExpr());
     set(LANE, 'line-dasharray', GROUND.laneDash.slice());
     set(LANE, 'line-opacity', GROUND.laneOpacity);
-    set(BIKE_L, 'line-width', bikeWidthExpr());
-    set(BIKE_R, 'line-width', bikeWidthExpr());
-    set(BIKE_L, 'line-offset', bikeOffsetExpr(-1));
-    set(BIKE_R, 'line-offset', bikeOffsetExpr(1));
-    for (const id of [BIKE_L, BIKE_R]) set(id, 'line-opacity', GROUND.bikeOpacity);
+    for (const [id, , sign, band] of bikeLayers()) {
+      set(id, 'line-width', bikeWidthExpr());
+      set(id, 'line-offset', bikeOffsetExpr(sign, band));
+      set(id, 'line-opacity', GROUND.bikeOpacity);
+    }
     set(STOPBAR, 'line-width', stopBarWidthExpr());
     const p = window.__todCurrentP != null ? window.__todCurrentP : 0.5;
     set(TEX, 'fill-opacity', texOpacityExpr(p));
@@ -2568,7 +2596,7 @@
     show(CLOSE_ROAD, GROUND.on && GROUND.texture && GROUND.close && GROUND.roads);
     for (const id of [ROAD, ROAD_CASE, ROAD_FAR]) show(id, GROUND.on && GROUND.roads);
     show(LANE, GROUND.on && GROUND.roads && GROUND.lanes);
-    for (const id of [BIKE_L, BIKE_R, CYCLE]) show(id, GROUND.on && GROUND.roads && GROUND.bike);
+    for (const id of [...bikeLayers().map(b => b[0]), CYCLE]) show(id, GROUND.on && GROUND.roads && GROUND.bike);
     show(STOPBAR, GROUND.on && GROUND.roads && GROUND.stopBars);
     // Turning our roads off has to give the basemap's back, or the scene ends
     // up with no roads at all and that reads as a broken layer, not a setting.
