@@ -237,10 +237,18 @@ uniform mat4 projectionMatrix;`)
     const excluded = (x, z) => exList.some((e) => (e.x - x) ** 2 + (e.z - z) ** 2 <= exR2);
     const groups = files[0].groups;
     const rows = groups.map(() => []);
+    // the south-bank extension's crowns are the raw file's last ones; safety.kept_indices names each kept tree's raw index
+    const south = files[0].counts_south_extension, kept = files[0].safety && files[0].safety.kept_indices;
+    const southFrom = south && kept ? ['downtown_2013', 'inventory', 'detected'].reduce((s, k) => s + files[0].counts[k], 0) - south.detected_south : Infinity;
+    const thinSouth = phone && T.PHONE_SOUTH_MIN_R > 0 && southFrom < Infinity;
     for (const f of files) {
       if (!f) continue;
       const t = f.trees;
-      for (let i = 0; i + 6 <= t.length; i += 6) { if (exList.length && excluded(t[i], t[i + 1])) { stats.excluded = (stats.excluded || 0) + 1; continue; } rows[t[i + 4]].push([t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 5] / 255]); }
+      for (let i = 0; i + 6 <= t.length; i += 6) {
+        if (exList.length && excluded(t[i], t[i + 1])) { stats.excluded = (stats.excluded || 0) + 1; continue; }
+        if (thinSouth && f === files[0] && kept[i / 6] >= southFrom && t[i + 2] < T.PHONE_SOUTH_MIN_R) { stats.phoneThinned = (stats.phoneThinned || 0) + 1; continue; }
+        rows[t[i + 4]].push([t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 5] / 255]);
+      }
     }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), c = new THREE.Color(), hsl = {};
     const trunkAll = [];   // [x, z, crown radius, height, crown height]

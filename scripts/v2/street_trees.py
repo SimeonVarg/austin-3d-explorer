@@ -2,6 +2,13 @@
 """v2 trees from sources a public product may use, replacing data/canopy_detected.json in v2.
 
     python3 scripts/v2/street_trees.py CITY_CACHE [--tiles TILE_CACHE] [--only-cell southmall] [--debug DIR]
+    python3 scripts/v2/street_trees.py --extend-south [--tiles TILE_CACHE] [--debug DIR]
+
+--extend-south (2026-12-16) keeps every tree already in city.json and runs only the detection, on SOUTH_GRID: the first grid stopped
+at the lake's north edge, so the south bank (Bouldin, Travis Heights, South Congress, Zilker's east end) had street-inventory trees only,
+about a fifth of downtown's density, and the Lady Bird Lake camera's foreground was bare. New crowns are appended after the old
+detections (street_tree_safety.py relies on that order); then rebuild safe_city.json with street_tree_safety.py. The City's tile
+cache no longer serves tiles (404 since 2026-12), so missing tiles are asked of the same service's /export call, one tile's box each.
 
 data/canopy_detected.json was detected on Esri World Imagery, whose terms do not allow derived data in a public product (v1 still
 uses it; that is a licence risk to fix later, not here). v2's trees now come from:
@@ -33,6 +40,10 @@ EARTH_R = 6378137.0
 BOX = (-3200, 3200, -2700, 4900)                 # v2 metres kept
 # the detection grid: the old canopy file's 8 x 7 cells over campus and West Campus, extended south to downtown's edge
 GRID = {'w': -97.752312, 'e': -97.725688, 'n': 30.296269, 's': 30.262, 'dlon': 0.00325, 'dlat': 0.002857}
+# the south bank, the same cell size: from the first grid's south edge down to Oltorf's latitude, three cells further west (Zilker's east end)
+SOUTH_GRID = {'w': -97.762062, 'e': -97.725688, 'n': 30.262, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857}
+SOUTH_BLUE_MAX = 0.0                             # detect_fill's water filter, on the south pass (the lake is in it)
+CITY_EXPORT = 'https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/export'
 GAP_M = 3.0                                      # a detected crown within its radius + this of an inventory tree is that tree
 OSM_GAP_M = 4.0
 # trunk diameter (inches) -> crown radius and height (m), per group: open-grown urban habit, rough allometry
@@ -89,8 +100,11 @@ CROWN_MAX_R_M = 8.0
 CROWN_OVERLAP = 0.75          # two crowns may overlap this much of the smaller radius (groves are continuous)
 
 
-def detect_fill(bbox, z, debug_path=None):
-    """Like DC.detect, but every canopy pixel is covered: greedy disc packing on the canopy mask's distance transform."""
+def detect_fill(bbox, z, debug_path=None, blue_max=None):
+    """Like DC.detect, but every canopy pixel is covered: greedy disc packing on the canopy mask's distance transform.
+
+    blue_max: drop a crown whose disc is on average bluer than this ((B - R) / (R + G + B)). The lake's dark water along a bridge or
+    a shore passes the canopy tests in rows of small discs; leaves are clearly less blue than red, the water is not (2026-12-16)."""
     import numpy as np
     from scipy import ndimage
     from PIL import Image, ImageDraw
@@ -129,6 +143,17 @@ def detect_fill(bbox, z, debug_path=None):
         if not clash:
             acc.append((py, px, r))
             bucket[(py // cell, px // cell)].append((py, px, r))
+    if blue_max is not None:
+        blu = (B - R) / (R + G + B + 1e-6)
+        keep = []
+        for py, px, r in acc:
+            rp = r / mpp; k = int(rp) + 1
+            y0c, x0c = max(0, py - k), max(0, px - k)
+            win = blu[y0c:py + k + 1, x0c:px + k + 1]
+            yy, xx = np.ogrid[y0c:y0c + win.shape[0], x0c:x0c + win.shape[1]]
+            if float(win[(yy - py) ** 2 + (xx - px) ** 2 <= rp * rp].mean()) <= blue_max:
+                keep.append((py, px, r))
+        acc = keep
     out = []
     for py, px, r in acc:
         lon, lat = DC.xy_to_lonlat(x0 + px / T, y0 + py / T, z)
@@ -154,7 +179,8 @@ def outlines():
         if g:
             for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
                 rings.append([loc(*p[:2]) for p in poly[0]])
-    for r in json.load(open(os.path.join(REPO, 'data', 'outer', 'downtown_massing.json')))['rows']:
+    massing = [os.path.join(REPO, 'data', 'outer', n) for n in ('downtown_massing.json', 'southbank_massing.json')]
+    for r in (r for p in massing if os.path.exists(p) for r in json.load(open(p))['rows']):
         if r.get('g'):
             c = r['g']
             for poly in (c if isinstance(c[0][0][0], list) else [c]):
@@ -202,7 +228,92 @@ class Near:
         return False
 
 
+def cells_of(grid):
+    cells = []
+    lat = grid['n']; row = 0
+    while lat - grid['dlat'] >= grid['s'] - 1e-9:
+        lon = grid['w']; col = 0
+        while lon + grid['dlon'] <= grid['e'] + 1e-9:
+            cells.append(('c%02d%02d' % (row, col), (lon, lat - grid['dlat'], lon + grid['dlon'], lat)))
+            lon += grid['dlon']; col += 1
+        lat -= grid['dlat']; row += 1
+    return cells
+
+
+def fetch_tile_export(z, xt, yt, tries=3):
+    """DC.fetch_tile, but a tile that is not cached is asked of the City's /export call for exactly that tile's box."""
+    import io, time, urllib.request
+    from PIL import Image
+    os.makedirs(DC.TILE_CACHE, exist_ok=True)
+    p = os.path.join(DC.TILE_CACHE, '%d_%d_%d.jpg' % (z, xt, yt))
+    if os.path.exists(p):
+        return Image.open(p).convert('RGB')
+    c = 2 * math.pi * EARTH_R; s = c / 2 ** z
+    x0, y1 = xt * s - c / 2, c / 2 - yt * s
+    url = f'{CITY_EXPORT}?bbox={x0},{y1 - s},{x0 + s},{y1}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image'
+    for i in range(tries):
+        try:
+            b = urllib.request.urlopen(urllib.request.Request(url, headers=DC.UA), timeout=45).read()
+            if len(b) < 500 or b[:2] != b'\xff\xd8':
+                raise IOError('not a jpeg')
+            open(p, 'wb').write(b)
+            return Image.open(io.BytesIO(b)).convert('RGB')
+        except Exception as e:                                    # noqa: BLE001
+            if i == tries - 1:
+                sys.stderr.write('tile %d/%d/%d failed: %s\n' % (z, xt, yt, e))
+                return None
+            time.sleep(2 + 2 * i)
+
+
+def extend_south(a):
+    """Keep city.json's trees; detect crowns on SOUTH_GRID and append the new ones after the old detections."""
+    DC.fetch_tile = fetch_tile_export
+    path = os.path.join(OUT, 'city.json')
+    city = json.load(open(path))
+    nf = len(city['fields'])
+    old = [city['trees'][i:i + nf] for i in range(0, len(city['trees']), nf)]
+    n = dict(city['counts'])
+    near = Near()
+    for t in old:
+        near.add(t[0], t[1], t[2])
+    grid = outlines()
+    rnd = random.Random(16)
+    new = []
+    added = {'detected_south': 0, 'detected_dup_south': 0, 'dropped_inside_buildings_south': 0}
+    for tag, bbox in cells_of(SOUTH_GRID):
+        dbg = os.path.join(a.debug, 's' + tag + '.jpg') if a.debug else None
+        found, mpp = detect_fill(bbox, 19, dbg, blue_max=SOUTH_BLUE_MAX)
+        for t in found:
+            x, z = loc(t['lon'], t['lat'])
+            if not (BOX[0] <= x <= BOX[1] and BOX[2] <= z <= BOX[3]):
+                continue
+            if near.any(x, z, GAP_M):
+                added['detected_dup_south'] += 1; continue
+            if inside(grid, x, z):
+                added['dropped_inside_buildings_south'] += 1; continue
+            g = 'oak' if t['r'] >= 3.5 else 'broadleaf'
+            new.append([round(x, 1), round(z, 1), round(t['r'], 1), round(t['h'], 1), GROUPS.index(g), rnd.randrange(256)])
+            near.add(x, z, t['r'])
+        sys.stderr.write(f's{tag}: {len(found)} found, {len(new)} new so far\n')
+    n['detected'] += len(new); n['detected_dup'] += added['detected_dup_south']
+    n['dropped_inside_buildings'] += added['dropped_inside_buildings_south']
+    city['counts'] = n
+    city['counts_south_extension'] = {**added, 'detected_south': len(new), 'grid': SOUTH_GRID}
+    city['trees'] = [v for t in old + new for v in t]
+    json.dump(city, open(path, 'w'), separators=(',', ':'))
+    print(json.dumps(city['counts_south_extension']))
+
+
 def main():
+    if '--extend-south' in sys.argv:
+        ap = argparse.ArgumentParser()
+        ap.add_argument('--extend-south', action='store_true')
+        ap.add_argument('--tiles', default=os.path.join(os.path.expanduser('~'), '.cache', 'flyover-aerial-z19'))
+        ap.add_argument('--debug', default=None)
+        a = ap.parse_args()
+        DC.TILE_CACHE = a.tiles
+        DC.UA = {'User-Agent': 'flyover-v2-bake/1 (City of Austin open data; github.com/SimeonVarg/austin-3d-explorer)'}
+        return extend_south(a)
     ap = argparse.ArgumentParser()
     ap.add_argument('city')
     ap.add_argument('--tiles', default=os.path.join(os.path.expanduser('~'), '.cache', 'flyover-aerial-z19'))
@@ -247,14 +358,7 @@ def main():
         r, h = sized(grp, float(p.get('diameter') or 0))
         put(x, z, r, h, grp, 'inventory')
     # detection on the City's 2025 aerial, cell by cell
-    cells = []
-    lat = GRID['n']; row = 0
-    while lat - GRID['dlat'] >= GRID['s'] - 1e-9:
-        lon = GRID['w']; col = 0
-        while lon + GRID['dlon'] <= GRID['e'] + 1e-9:
-            cells.append(('c%02d%02d' % (row, col), (lon, lat - GRID['dlat'], lon + GRID['dlon'], lat)))
-            lon += GRID['dlon']; col += 1
-        lat -= GRID['dlat']; row += 1
+    cells = cells_of(GRID)
     if a.only_cell:
         cells = [('southmall', (-97.7412, 30.2838, -97.7375, 30.2866))] if a.only_cell == 'southmall' else [c for c in cells if c[0] == a.only_cell]
     for tag, bbox in cells:
