@@ -64,7 +64,7 @@
       skyBlend: 0.86, horizonBlend: 0.94, fogGround: 0.06,
       lightColor: '#ffd7a8', lightIntensity: 0.30, lightPosition: [1.35, 252, 76],
       ground: '#b3936f', park: '#a9a866', road: '#e8c79a', roadCasing: '#b78c60',
-      water: '#c9a184',
+      water: '#5e7184',  // was #c9a184, 4 luma from the golden ground: the lake read as sand (2026-12-16)
       canopy: '#8a935a', canopyLo: '#a3a468', canopyHi: '#6a7343', trunk: '#5f4632',
       pitch: '#a2a768', fountain: '#d4b894',
       signGlow: 0.42, labelHalo: 'rgba(46,18,0,0.88)', vignette: 0.26,

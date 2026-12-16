@@ -674,7 +674,7 @@
     golden: {
       limestone:'#e6cfa4', concrete:'#cfb692', paving:'#d4b992', brick:'#8f5439',
       asphalt:'#655d5a', gravel:'#c0a37e', dirt:'#a37f5b', sand:'#d9ba8a',
-      grass:'#8a9457', turf:'#4a6b36', wood:'#5a6a3c', water:'#c9a184',
+      grass:'#8a9457', turf:'#4a6b36', wood:'#5a6a3c', water:'#5e7184',
       creek:'#5c6b4c', pond:'#b0947f', understorey:'#6b7f42', scrub:'#8a8b4e',
       bed:'#75603a', gardenlawn:'#788b4c',
       track:'#a5482f', endzone:'#b04e00',
