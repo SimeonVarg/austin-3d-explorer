@@ -83,10 +83,16 @@
    const x=Math.cos(theta)*sp,y=Math.sin(theta)*sp,z=cp;
    return {p:[center[0]+radii[0]*x*ripple,center[1]+radii[1]*y*ripple,center[2]+radii[2]*z*(1+C.crown.wave*Math.sin(theta+seed)*sp)],n:norm([x/radii[0],y/radii[1],z/radii[2]])};
   };
-  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
-   const a=at(i,j),b=at(i+1,j),c=at(i+1,j+1),d=at(i,j+1);
-   const tone=mixTone(col,C.crown.shade+(1-C.crown.shade)*(1-j/m));
-   B.triN(a.p,b.p,c.p,a.n,b.n,c.n,tone);B.triN(a.p,c.p,d.p,a.n,c.n,d.n,tone);
+  // Each grid point once and each ring's tone once: the same triangles, a
+  // quarter of the at() calls and 1/n of the hex parsing (the two were ~1.8 s
+  // of main-thread time in a v1 load, profiled 2026-12-16).
+  const grid=[];for(let j=0;j<=m;j++){const row=[];for(let i=0;i<=n;i++)row.push(at(i,j));grid.push(row);}
+  for(let j=0;j<m;j++){
+   const tone=mixTone(col,C.crown.shade+(1-C.crown.shade)*(1-j/m)),r0=grid[j],r1=grid[j+1];
+   for(let i=0;i<n;i++){
+    const a=r0[i],b=r0[i+1],c=r1[i+1],d=r1[i];
+    B.triN(a.p,b.p,c.p,a.n,b.n,c.n,tone);B.triN(a.p,c.p,d.p,a.n,c.n,d.n,tone);
+   }
   }
  }
  function buildTrees(chunks){
