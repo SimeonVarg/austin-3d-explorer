@@ -96,6 +96,8 @@ export const GLIDE = {
   // (BG_MISS 6, STEPS 4) 12 / 94 and 33 / 122. BG_MISS 1.5 with 3 steps cut near tree crowns into slices and once misplaced
   // the whole frame at 4 deg (1170 bad patches): do not go back to it without that test.
   BG: num('glidebg', 1), BG_MISS: num('glidebgmiss', 6),
+  SEED: num('glideseed', 1),        // more searches (0-3), from where the turn moved the key picture's middle at its depth, then at
+  SEED_NEAR: num('glideseednear', 0.6), SEED_FAR: num('glideseedfar', 1.7),   // these times that depth (thin towers kept); 0 = one search
   DEBUG: num('glidedebug', 0),       // (a test) 1 = magenta where the search did not settle; 2 = which fill a pixel took
 };
 
@@ -107,10 +109,10 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
   const ocam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), oscene = new THREE.Scene();
   const showMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VS,
     uniforms: { tKey: { value: null }, tKeyDepth: { value: null }, uRow: { value: new THREE.Vector4() }, uGround: { value: new THREE.Vector3() }, uKR: { value: new THREE.Vector3() }, uKU: { value: new THREE.Vector3() },
-      uKF: { value: new THREE.Vector3() }, uNowFromKey: { value: new THREE.Matrix4() }, uFull: { value: new THREE.Vector2() }, uReversed: { value: reversed ? 1 : 0 }, uFarW: { value: 1 }, uCubic: { value: GLIDE.CUBIC }, uSteps: { value: GLIDE.STEPS }, uLight: { value: 0 }, uFineShow: { value: 0 }, uCol: { value: new THREE.Vector2() }, uOver: { value: new THREE.Vector2(1, 1) }, uDebug: { value: num('glidedebug', 0) }, uBg: { value: GLIDE.BG }, uBgMiss: { value: GLIDE.BG_MISS } },
+      uKF: { value: new THREE.Vector3() }, uNowFromKey: { value: new THREE.Matrix4() }, uFull: { value: new THREE.Vector2() }, uReversed: { value: reversed ? 1 : 0 }, uFarW: { value: 1 }, uCubic: { value: GLIDE.CUBIC }, uSteps: { value: GLIDE.STEPS }, uLight: { value: 0 }, uFineShow: { value: 0 }, uCol: { value: new THREE.Vector2() }, uOver: { value: new THREE.Vector2(1, 1) }, uDebug: { value: num('glidedebug', 0) }, uBg: { value: GLIDE.BG }, uSeed: { value: GLIDE.SEED }, uSeedNear: { value: GLIDE.SEED_NEAR }, uSeedFar: { value: GLIDE.SEED_FAR }, uBgMiss: { value: GLIDE.BG_MISS } },
     fragmentShader: `
     precision highp float;
-    uniform sampler2D tKey, tKeyDepth; uniform vec4 uRow; uniform vec3 uGround, uKR, uKU, uKF; uniform mat4 uNowFromKey; uniform vec2 uFull; uniform float uReversed, uFarW, uCubic, uDebug, uSteps, uLight, uFineShow; uniform vec2 uOver, uCol; uniform float uBg, uBgMiss;
+    uniform sampler2D tKey, tKeyDepth; uniform vec4 uRow; uniform vec3 uGround, uKR, uKU, uKF; uniform mat4 uNowFromKey; uniform vec2 uFull; uniform float uReversed, uFarW, uCubic, uDebug, uSteps, uLight, uFineShow; uniform vec2 uOver, uCol; uniform float uBg, uBgMiss, uSeed, uSeedNear, uSeedFar;
     // the mean (kept on a grid finer than the screen's): the four quarter points of the screen pixel, each read smoothly
     vec3 fine(vec2 uv) { vec2 o = 0.25 / uFull; return 0.25 * (texture2D(tKey, uv + vec2(-o.x, -o.y)).rgb + texture2D(tKey, uv + vec2(o.x, -o.y)).rgb + texture2D(tKey, uv + vec2(-o.x, o.y)).rgb + texture2D(tKey, uv + o).rgb); }
     varying vec2 vUv;
@@ -133,18 +135,39 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
       vec3 c00 = texture2D(tKey, tc / uCol).rgb, c10 = texture2D(tKey, (tc + vec2(1.0, 0.0)) / uCol).rgb, c01 = texture2D(tKey, (tc + vec2(0.0, 1.0)) / uCol).rgb, c11 = texture2D(tKey, (tc + 1.0) / uCol).rgb;
       return clamp(c, min(min(c00, c10), min(c01, c11)), max(max(c00, c10), max(c01, c11)));
     }
-    void main() {
-      // want: the screen pixel (-1 .. 1 over the SCREEN); k: a point of the key picture (-1 .. 1 over the key picture, which is
-      // uOver times wider and higher than the screen)
-      vec2 want = vUv * 2.0 - 1.0, k = want / uOver, kFar = k, kNear = k; float miss = 0.0, wFar = -1.0, rNear = 1e9;
+    // the search for the point of the key picture that moves to the screen pixel want, from k; k ends on the last point read
+    // (miss: how far that one lands from want, in screen pixels; w: its depth); the farthest and the nearest-to-settling points
+    // passed are kept across calls
+    void search(vec2 want, inout vec2 k, out float miss, out float wEnd, inout vec2 kFar, inout float wFar, inout vec2 kNear, inout float rNear) {
+      miss = 1e9; wEnd = 0.0;
       for (int i = 0; i < 8; i++) {                           // (8 = the most STEPS can ask for; it was 4, so 6 or 8 did nothing)
         if (float(i) >= uSteps) break;
         float w = keyDepth(k);
         vec4 c = uNowFromKey * vec4(w * (uKF + k.x * uKR + k.y * uKU), 1.0);
-        vec2 e = want - c.xy / c.w; miss = length(e * uFull / uOver);
+        vec2 e = want - c.xy / c.w; miss = length(e * uFull / uOver); wEnd = w;
         if (w > wFar) { wFar = w; kFar = k; }                 // (the farthest point the search passed)
         if (miss < rNear) { rNear = miss; kNear = k; }         // (the point that came nearest to moving here)
         k += e / uOver;
+      }
+    }
+    void main() {
+      // want: the screen pixel (-1 .. 1 over the SCREEN); k: a point of the key picture (-1 .. 1 over the key picture, which is
+      // uOver times wider and higher than the screen)
+      vec2 want = vUv * 2.0 - 1.0, k = want / uOver, kFar = k, kNear = k; float miss = 0.0, wFar = -1.0, rNear = 1e9, wEnd = 0.0;
+      search(want, k, miss, wEnd, kFar, wFar, kNear, rNear);
+      if (uSeed > 0.5 && miss > 0.5) {
+        // more searches, each started where the turn moved the key picture's middle if it lay at SEED_DEPTH times its depth there:
+        // a slender tower that moved further than the first search can follow is found from the start nearest its own depth. Where
+        // several settle, the NEARER point is what the screen shows (the one in front), as in a real picture.
+        float w0 = keyDepth(vec2(0.0)), wBest = miss <= uBgMiss ? wEnd : 1e30;
+        for (int j = 0; j < 3; j++) {
+          if (float(j) >= uSeed) break;
+          float f = j == 0 ? 1.0 : j == 1 ? uSeedNear : uSeedFar;
+          vec4 c0 = uNowFromKey * vec4(w0 * f * uKF, 1.0);
+          vec2 k2 = (want - c0.xy / c0.w) / uOver; float miss2 = 0.0, w2 = 0.0;
+          search(want, k2, miss2, w2, kFar, wFar, kNear, rNear);
+          if (miss2 <= uBgMiss && w2 < wBest) { wBest = w2; k = k2; miss = miss2; }
+        }
       }
       // not settled: a point the search passed that DOES move here wins (the edge of a tree crown, where the crown and the ground
       // behind it both do, and the search swings between them); if none does, the key picture did not see this place: fill from behind
@@ -434,7 +457,7 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
     const mean = GLIDE.ADD && accHave, many = shownMany && pShown >= 0;
     u.tKey.value = many ? pacc[pShown].tc : mean ? acc[accCur].tc : r.tc; u.uLight.value = many || mean ? 1 : 0; u.uFineShow.value = many ? 2 : GLIDE.FINE_SHOW;
     if (mean && !many) u.uCol.value.set(ms.FW, ms.FH); else u.uCol.value.set(ms.W, ms.H); u.tKeyDepth.value = r.td; u.uRow.value.copy(key.row); u.uGround.value.copy(key.ground);
-    u.uKR.value.copy(key.R); u.uKU.value.copy(key.U); u.uKF.value.copy(key.F); u.uFarW.value = key.far; u.uFull.value.set(ms.W, ms.H); u.uOver.value.set(ms.ox, ms.oy); u.uCubic.value = GLIDE.CUBIC; u.uSteps.value = GLIDE.STEPS; u.uBg.value = GLIDE.BG; u.uBgMiss.value = GLIDE.BG_MISS; u.uDebug.value = GLIDE.DEBUG;
+    u.uKR.value.copy(key.R); u.uKU.value.copy(key.U); u.uKF.value.copy(key.F); u.uFarW.value = key.far; u.uFull.value.set(ms.W, ms.H); u.uOver.value.set(ms.ox, ms.oy); u.uCubic.value = GLIDE.CUBIC; u.uSteps.value = GLIDE.STEPS; u.uBg.value = GLIDE.BG; u.uSeed.value = GLIDE.SEED; u.uSeedNear.value = GLIDE.SEED_NEAR; u.uSeedFar.value = GLIDE.SEED_FAR; u.uBgMiss.value = GLIDE.BG_MISS; u.uDebug.value = GLIDE.DEBUG;
     showMat.uniformsNeedUpdate = true;                              // (three.js does not send a material's uniforms again when the same material draws twice in a row)
     mesh.material = showMat; renderer.setRenderTarget(null); renderer.render(oscene, ocam);
     stats.shows++;

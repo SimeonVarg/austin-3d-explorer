@@ -15,9 +15,11 @@
  * The check runs the OLD way (BG 0, 3 steps) in the same load, so it proves each time that it can fail:
  *   1. THE FIX: bad skyline patches at 2 deg <= LIM2 and at 4 deg <= LIM4.
  *   2. SELF-TEST: the old way exceeds at least one of the two limits (else the limits are too loose to see a copy).
- * Measured on an Intel Iris Plus 655 (2026-12-16, two runs): old 29-32 (2 deg) / 60-62 (4 deg); fix 12-14 / 32-33.
- * NOT checked here, and still bad: at 4 deg the fix shows no copies but thins or drops slender towers for that one key
- * picture (the farthest point is the ground behind them). At 2 deg it is near the truth. Look at the pictures (out dir).
+ * Measured on an Intel Iris Plus 655 (2026-12-16, two runs each): old 30-32 (2 deg) / 60-63 (4 deg); one search (the fill
+ * alone) 13-14 / 32; fix (the fill and a second search from where the turn moved the middle, GLIDE.SEED 1) 12-13 / 24-25;
+ * three searches (SEED 3) 10 / 26, so not the default. GLIDE_TRY='{"SEED":3,...}' scores a variant beside the others.
+ * NOT checked here, and still bad at 4 deg: a few slender towers away from the middle still drop out for that one key
+ * picture, and faint 1 px lines are left where the copies were. At 2 deg it is near the truth. Look at the pictures (out dir).
  */
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -26,7 +28,8 @@ import { launch, BASE, HW_ARGS } from './chrome.mjs';
 const LIM = { 2: +(process.env.GLIDE_LIM2 || 20), 4: +(process.env.GLIDE_LIM4 || 45) }, PATCH = 45, P = 12;
 const BOX = [450, 430, 1650, 830];   // x0 y0 x1 y1: the skyline at the hero camera, 2560 x 1300
 const HERO = { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 };
-const WAYS = { old: { BG: 0, STEPS: 3 }, fix: { BG: 1, STEPS: 4 } };
+const WAYS = { old: { BG: 0, STEPS: 3, SEED: 0 }, oneSearch: { BG: 1, STEPS: 4, SEED: 0 }, fix: { BG: 1, STEPS: 4, SEED: 1 } };
+if (process.env.GLIDE_TRY) WAYS.try = JSON.parse(process.env.GLIDE_TRY);   // (a variant scored beside the others, not gated)
 const OUT = process.argv[2] || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true });
 if (process.env.VERIFY_GL !== 'hardware') { console.log('SKIP v2-glide-step needs a real GPU (VERIFY_GL=hardware)'); process.exit(0); }
 
@@ -72,7 +75,7 @@ for (const d of [2, 4]) {
   const truth = await shot();
   for (const k of Object.keys(WAYS)) { res[`${k}${d}`] = await bad(shown[k], truth); if (OUT) fs.writeFileSync(`${OUT}/hero-d${d}-${k}.png`, shown[k]); }
   if (OUT) fs.writeFileSync(`${OUT}/hero-d${d}-truth.png`, truth);
-  console.log(`  ${d} deg: bad skyline patches old ${res[`old${d}`]}, fix ${res[`fix${d}`]} (limit ${LIM[d]})`);
+  console.log(`  ${d} deg: bad skyline patches old ${res[`old${d}`]}, one search ${res[`oneSearch${d}`]}, fix ${res[`fix${d}`]}${WAYS.try ? `, try ${res[`try${d}`]}` : ''} (limit ${LIM[d]})`);
 }
 ok(res.fix2 <= LIM[2] && res.fix4 <= LIM[4], `1. no tower twice: bad skyline patches ${res.fix2} (2 deg, limit ${LIM[2]}) and ${res.fix4} (4 deg, limit ${LIM[4]})`);
 ok(res.old2 > LIM[2] || res.old4 > LIM[4], `2. self-test: the old way fails the same limits (${res.old2} / ${res.old4})`);
