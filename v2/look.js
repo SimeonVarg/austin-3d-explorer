@@ -138,6 +138,22 @@ export const LOOK = {
   BUILDING_ROOF: '#615f5a',
   BUILDING_TINT: 0.25,          // how much of the surveyed wall / roof HUE each extrusion takes (its brightness stays the plain one)
   BUILDING_ROUGHNESS: 0.92,
+  // Pitched roofs on plain buildings, where the 2021 laser scan measured one (data/lidar_heights.json roof: 'pitched', 1443 of 2315
+  // scanned outlines). Until 2026-12-16 every plain block drew a flat top; the small homes north of campus fill the bottom third of the
+  // opening flight's last picture on a phone. Only outlines close to a rectangle get one (RECT_MIN = outline area / the smallest
+  // rectangle around it); the rest keep the flat top. The building keeps its height (the scan's p90 sits within ~0.6 m of the ridge
+  // on these), so the walls come DOWN to the eave and the roof rises to the old top. ?roofs=0 turns it off.
+  PITCHED: {
+    ON: typeof location === 'undefined' || new URLSearchParams(location.search).get('roofs') !== '0',
+    SHAPE: 'hip',               // 'hip' (four slopes) or 'gable' (two slopes, triangular wall ends)
+    PITCH: 0.5,                 // rise / run: 6 in 12, 26.6 degrees
+    MAX_RISE_SHARE: 0.45,       // the roof is never more than this share of the building's height (a low house keeps its walls)
+    OVERHANG_M: 0.35,           // the eaves stand out past the walls by this much
+    RECT_MIN: 0.9,
+    MAX_HEIGHT_M: 25,           // taller outlines keep a flat top (a tower's 'pitched' reading is plant and parapets, not a roof)
+    MAX_AREA_M2: 450,           // ...and so do larger outlines: the scan calls parking decks (cars, ramps) and plant-covered roofs
+                                // 'pitched' too (Speedway Garage, 4170 m2, drew a hipped roof). Houses here: median 155 m2.
+  },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
