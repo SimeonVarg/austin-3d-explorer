@@ -145,7 +145,7 @@ export const LOOK = {
   // on these), so the walls come DOWN to the eave and the roof rises to the old top. ?roofs=0 turns it off.
   PITCHED: {
     ON: typeof location === 'undefined' || new URLSearchParams(location.search).get('roofs') !== '0',
-    SHAPE: 'hip',               // 'hip' (four slopes) or 'gable' (two slopes, triangular wall ends)
+    SHAPE: (typeof location !== 'undefined' && new URLSearchParams(location.search).get('roofshape')) || 'hip',   // 'hip' (four slopes) or 'gable' (two slopes, triangular wall ends); ?roofshape=gable
     PITCH: 0.5,                 // rise / run: 6 in 12, 26.6 degrees
     MAX_RISE_SHARE: 0.45,       // the roof is never more than this share of the building's height (a low house keeps its walls)
     OVERHANG_M: 0.35,           // the eaves stand out past the walls by this much
