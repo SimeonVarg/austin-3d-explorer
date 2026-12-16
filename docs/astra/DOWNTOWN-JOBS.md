@@ -54,7 +54,7 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | # | Building | Map id | Score | Hero | East | North | West | Refs | Pkg |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | Waterline | w1195809570 | 11.91 | 4.42 | 1.00 | 0.62 | 1.44 | yes | yes (built, Job 0) |
-| 2 | (unnamed, city footprint) | c655736 | 2.81 | 0.86 | 0.89 | 0.15 | 0.06 | | |
+| 2 | Austin Convention Center (city footprint, 274 x 318 m, 36 m; the real one closed in 2025 to be torn down and rebuilt: ask the owner before spending on it) | c655736 | 2.81 | 0.86 | 0.89 | 0.15 | 0.06 | | |
 | 3 | Alexan Waterloo | w968963792 | 1.82 | 0.00 | 1.48 | 0.32 | 0.02 | yes | |
 | 4 | Northshore | w516273083 | 1.52 | 0.46 | 0.00 | 0.00 | 0.60 | yes | |
 | 5 | The Bowie | w844643554 | 1.42 | 0.08 | 0.04 | 0.00 | 1.23 | yes | |
@@ -66,7 +66,7 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 11 | Four Seasons Hotel Austin | w134807221 | 1.25 | 0.56 | 0.04 | 0.00 | 0.09 | yes | yes |
 | 12 | LINE Austin | w37417989 | 1.15 | 0.45 | 0.08 | 0.00 | 0.16 | | |
 | 13 | Texas State Capitol | w25758443 | 1.08 | 0.06 | 0.00 | 0.80 | 0.15 | yes | |
-| 14 | (unnamed, 122 m, 28 storeys) | w516273421 | 1.06 | 0.28 | 0.12 | 0.37 | 0.00 | | |
+| 14 | (no name in the map data; 122 m, 28 storeys, near 3rd St and San Antonio St, centre -97.74926, 30.26605) | w516273421 | 1.06 | 0.28 | 0.12 | 0.37 | 0.00 | | |
 | 15 | Fifth & West Residences | w845186426 | 0.97 | 0.03 | 0.13 | 0.31 | 0.46 | | |
 | 16 | Silicon Labs (200 W Cesar Chavez) | w55932532 | 0.77 | 0.27 | 0.00 | 0.00 | 0.23 | | |
 | 17 | Hilton Garden Inn Downtown | w43957022 | 0.75 | 0.00 | 0.66 | 0.09 | 0.00 | yes | |
