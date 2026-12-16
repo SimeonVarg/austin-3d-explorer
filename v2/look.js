@@ -256,7 +256,7 @@ export const QUALITY = {
 
 // The fast mode (2026-11-11). Three parts that make a moving camera cheaper on a weak GPU, each with its own switch:
 //   far      a far copy of a Blender tile where the full model's detail is smaller than a pixel (tiles.js FAR; ?far=0)
-//   treecards one card for each far round tree crown (trees.js, street-look.js TREE_LOOK.CARDS; ?treecards=0)
+//   treecards one card for each far round tree crown (trees.js, street-look.js TREE_LOOK.CARDS; ?treecards=0); a phone too (CARDS.PHONE)
 //   adaptup  no step back UP in resolution inside one motion (main.js; ?adaptup=1 brings the step back)
 // Measured in the opening flight on the owner's Mac, on the live site: 8.8 -> 21 to 24 frames a second, the same picture at rest
 // to under 1 of 255 on average. ON for a desktop. OFF for a phone: the far copies are a second set of textures (about 190 MB on

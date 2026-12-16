@@ -5,7 +5,7 @@
 // Drawn the way v2 drew the old canopy (a smooth round crown on a trunk, the crown taking TREE_CROWN_SHARE of the height), now with a
 // shape and a colour per species group. One instanced crown mesh per group, one for all trunks.
 import { TREE_LOOK as T } from './street-look.js';
-import { fastPart } from './look.js';
+import { FAST } from './look.js';
 
 const params = new URLSearchParams(location.search);
 const DATA = new URL('./data/trees/', import.meta.url).href;
@@ -13,7 +13,8 @@ const DATA = new URL('./data/trees/', import.meta.url).href;
 export function installTrees({ THREE, scene, redraw, renderer, phone = false }) {
   if (params.get('trees') === '0') return null;
   const REAL = params.get('trees') === 'real';   // the tree library (trees-real.js) instead of one ball or cone per tree
-  const CARDS = fastPart('treecards') && !REAL;   // far round crowns as one card each (street-look.js TREE_LOOK.CARDS)
+  // far round crowns as one card each (street-look.js TREE_LOOK.CARDS); a phone too when CARDS.PHONE (the cards hold no texture)
+  const CARDS = (params.has('treecards') ? params.get('treecards') !== '0' : FAST || T.CARDS.PHONE) && !REAL;
   const group = new THREE.Group(); group.name = 'trees';
   scene.add(group);
   const stats = { ready: false };
@@ -43,7 +44,7 @@ export function installTrees({ THREE, scene, redraw, renderer, phone = false }) 
   const N = T.NEAR, f = (v) => Number(v).toFixed(4);
   const msaa = !!(renderer && renderer.getContext && renderer.getContext().getContextAttributes().antialias) || new URLSearchParams(location.search).get('glide') === '1';   // (glide.js: the picture is drawn into a multisampled target of its own)
   const nearU = { uTreeNear: { value: params.get('treenear0') === '1' ? 0 : 1 } };   // 0 = the old solid crowns (A/B in one page load)
-  function nearShader(mat) {
+  function nearShader(mat, cardCut = false) {   // cardCut: a round crown whose card draws past CARDS.FROM_M (a cone has no card)
     mat.alphaToCoverage = msaa;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTreeNear = nearU.uTreeNear;
@@ -58,7 +59,7 @@ uniform float uTreeNear; varying vec3 vTnSurf; varying vec3 vTnWorld; varying fl
   vTnSurf = c + transformed * s; vTnUnder = under; vTnLow = 1.0 - smoothstep(-0.3, 0.45, transformed.y);
   if (transformed.y < 0.0) transformed.y += under * ${f(N.DOME)} * max(0.0, 1.0 - dot(transformed.xz, transformed.xz));
   vTnWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-  ${CARDS ? `if (distance(cameraPosition, c) >= ${f(T.CARDS.FROM_M)}) transformed = vec3(0.0);   // its card draws instead` : ''}
+  ${cardCut ? `if (distance(cameraPosition, c) >= ${f(T.CARDS.FROM_M)}) transformed = vec3(0.0);   // its card draws instead` : ''}
 }
 #endif`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -86,7 +87,7 @@ float tnNoise(vec3 x) {
   }
 }`);
     };
-    mat.customProgramCacheKey = () => 'v2-tree-near' + msaa + CARDS;
+    mat.customProgramCacheKey = () => 'v2-tree-near' + msaa + cardCut;
     return mat;
   }
 
@@ -186,7 +187,7 @@ uniform mat4 projectionMatrix;`)
     cards.castShadow = true; cards.receiveShadow = true; cards.frustumCulled = false; cards.name = 'crown cards';
     group.add(cards);
     // the balls near the camera: one mesh, refilled as the camera moves (they do not cast: the cards do, for every crown, so the shadow map never changes with the camera)
-    const near = new THREE.InstancedMesh(SHAPES.round(), nearShader(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 })), C.NEAR_MAX);
+    const near = new THREE.InstancedMesh(SHAPES.round(), nearShader(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), true), C.NEAR_MAX);
     near.setColorAt(0, new THREE.Color(1, 1, 1));
     near.count = 0; near.castShadow = false; near.receiveShadow = true; near.frustumCulled = false; near.name = 'crowns near';
     group.add(near);
