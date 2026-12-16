@@ -97,8 +97,10 @@ The opening flight stops at `landing` (v2/main.js `INTRO.end`, north of campus l
 On a phone the whole bottom third is plain red in the map: small houses and low apartments, mostly unnamed footprints
 of the City/Overture tables (`data/snapshots/2026-08-04/buildings.enriched.geojson` has the ids; most carry no name
 or class). Largest named plain blocks: Speedway Garage (1.6 %), Chilling Station No. 5 (1.3 %). Sixty small
-buildings are not sixty Blender builds: this is a rule job (a roof and wall rule for small residential buildings,
-CLAUDE.md rule 16 "rules, not photographs"), to be shown to the owner before it is made.
+buildings are not sixty Blender builds: this is a rule job (CLAUDE.md rule 16, "rules, not photographs"). A first rule
+is on branch `studio-a/pitched-roofs`: hipped roofs where the 2021 laser scan measured a pitched roof (about 790 small
+houses city-wide). The scan says many of the landing's low apartments really have flat roofs, so their walls
+(the plain window grid) are the larger remaining job.
 
 ## The Blender towers that are there
 
