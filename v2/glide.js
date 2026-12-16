@@ -84,6 +84,14 @@ export const GLIDE = {
   ADD_TOL: num('glideaddtol', 0.02), // the same surface: the depth differs by under this share
   STEPS: num('glidesteps', 3),       // steps of the search for where the key picture shows a screen pixel's point
   CUBIC: num('glidecubic', 1),       // 1 = the key picture is read with a sharp (Catmull-Rom) filter; 0 = plain
+  // WHAT THE KEY PICTURE DID NOT SEE IS FILLED FROM BEHIND, NOT FROM THE FRONT. Where the camera has moved, a strip beside a tall
+  // tower shows what was behind it, and the key picture has no point that moves there: the search does not settle. It used to
+  // end on whatever it read last, often the tower itself, and the screen showed a SECOND COPY of the tower beside it (The
+  // Independent, The Republic, The Austonian: seen 2026-12-16 mid-turn at 2560 x 1300, 20 to 40 px apart). Now a search that
+  // has not settled within BG_MISS pixels reads the point it passed whose depth was FARTHEST: the background beside the tower,
+  // stretched over the strip until the next key picture. BG = 0 is the old way.
+  BG: num('glidebg', 1), BG_MISS: num('glidebgmiss', 1.5),
+  DEBUG: num('glidedebug', 0),       // (a test) 1 = magenta where the search did not settle; 2 = which fill a pixel took
 };
 
 export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
@@ -94,10 +102,10 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
   const ocam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), oscene = new THREE.Scene();
   const showMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VS,
     uniforms: { tKey: { value: null }, tKeyDepth: { value: null }, uRow: { value: new THREE.Vector4() }, uGround: { value: new THREE.Vector3() }, uKR: { value: new THREE.Vector3() }, uKU: { value: new THREE.Vector3() },
-      uKF: { value: new THREE.Vector3() }, uNowFromKey: { value: new THREE.Matrix4() }, uFull: { value: new THREE.Vector2() }, uReversed: { value: reversed ? 1 : 0 }, uFarW: { value: 1 }, uCubic: { value: GLIDE.CUBIC }, uSteps: { value: GLIDE.STEPS }, uLight: { value: 0 }, uFineShow: { value: 0 }, uCol: { value: new THREE.Vector2() }, uOver: { value: new THREE.Vector2(1, 1) }, uDebug: { value: num('glidedebug', 0) } },
+      uKF: { value: new THREE.Vector3() }, uNowFromKey: { value: new THREE.Matrix4() }, uFull: { value: new THREE.Vector2() }, uReversed: { value: reversed ? 1 : 0 }, uFarW: { value: 1 }, uCubic: { value: GLIDE.CUBIC }, uSteps: { value: GLIDE.STEPS }, uLight: { value: 0 }, uFineShow: { value: 0 }, uCol: { value: new THREE.Vector2() }, uOver: { value: new THREE.Vector2(1, 1) }, uDebug: { value: num('glidedebug', 0) }, uBg: { value: GLIDE.BG }, uBgMiss: { value: GLIDE.BG_MISS } },
     fragmentShader: `
     precision highp float;
-    uniform sampler2D tKey, tKeyDepth; uniform vec4 uRow; uniform vec3 uGround, uKR, uKU, uKF; uniform mat4 uNowFromKey; uniform vec2 uFull; uniform float uReversed, uFarW, uCubic, uDebug, uSteps, uLight, uFineShow; uniform vec2 uOver, uCol;
+    uniform sampler2D tKey, tKeyDepth; uniform vec4 uRow; uniform vec3 uGround, uKR, uKU, uKF; uniform mat4 uNowFromKey; uniform vec2 uFull; uniform float uReversed, uFarW, uCubic, uDebug, uSteps, uLight, uFineShow; uniform vec2 uOver, uCol; uniform float uBg, uBgMiss;
     // the mean (kept on a grid finer than the screen's): the four quarter points of the screen pixel, each read smoothly
     vec3 fine(vec2 uv) { vec2 o = 0.25 / uFull; return 0.25 * (texture2D(tKey, uv + vec2(-o.x, -o.y)).rgb + texture2D(tKey, uv + vec2(o.x, -o.y)).rgb + texture2D(tKey, uv + vec2(-o.x, o.y)).rgb + texture2D(tKey, uv + o).rgb); }
     varying vec2 vUv;
@@ -123,16 +131,23 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
     void main() {
       // want: the screen pixel (-1 .. 1 over the SCREEN); k: a point of the key picture (-1 .. 1 over the key picture, which is
       // uOver times wider and higher than the screen)
-      vec2 want = vUv * 2.0 - 1.0, k = want / uOver; float miss = 0.0;
+      vec2 want = vUv * 2.0 - 1.0, k = want / uOver, kFar = k, kNear = k; float miss = 0.0, wFar = -1.0, rNear = 1e9;
       for (int i = 0; i < 4; i++) {
         if (float(i) >= uSteps) break;
         float w = keyDepth(k);
         vec4 c = uNowFromKey * vec4(w * (uKF + k.x * uKR + k.y * uKU), 1.0);
-        vec2 e = want - c.xy / c.w; k += e / uOver; miss = length(e * uFull / uOver);
+        vec2 e = want - c.xy / c.w; miss = length(e * uFull / uOver);
+        if (w > wFar) { wFar = w; kFar = k; }                 // (the farthest point the search passed)
+        if (miss < rNear) { rNear = miss; kNear = k; }         // (the point that came nearest to moving here)
+        k += e / uOver;
       }
+      // not settled: a point the search passed that DOES move here wins (the edge of a tree crown, where the crown and the ground
+      // behind it both do, and the search swings between them); if none does, the key picture did not see this place: fill from behind
+      float took = 0.0; if (uBg > 0.5 && miss > uBgMiss) { took = rNear <= uBgMiss ? 1.0 : 2.0; k = took < 1.5 ? kNear : kFar; }
       vec2 uv = k * 0.5 + 0.5; uv = clamp(2.0 * clamp(uv, vec2(0.0), vec2(1.0)) - uv, vec2(0.0), vec2(1.0));   // (past the key picture's edge: its mirror image, not a smear)
       vec3 col = uLight > 0.5 ? (uFineShow > 1.5 ? sharp(uv) : uFineShow > 0.5 ? fine(uv) : texture2D(tKey, uv).rgb) : uCubic > 0.5 ? sharp(uv) : texture2D(tKey, uv).rgb;
-      if (uDebug > 0.5) col = mix(col, vec3(1.0, 0.0, 1.0), clamp(miss * 0.5, 0.0, 1.0));   // (magenta: the search did not settle = a place the key picture did not see)
+      if (uDebug > 1.5) col = took > 1.5 ? vec3(1.0, 0.0, 0.0) : took > 0.5 ? vec3(0.0, 1.0, 0.0) : col * 0.5;   // (2: which fill: red = from behind, green = the point that moves here)
+      else if (uDebug > 0.5) col = mix(col, vec3(1.0, 0.0, 1.0), clamp(miss * 0.5, 0.0, 1.0));   // (magenta: the search did not settle = a place the key picture did not see)
       gl_FragColor = vec4(uLight > 0.5 ? enc(col) : col, 1.0);   // (the mean is kept as light; a key picture alone is a display value already)
     }` });
   // the mean so far (moved to the new key picture's camera) and the new key picture -> the new mean. rgb = light, a = how many
@@ -414,7 +429,7 @@ export function installGlide({ THREE, renderer, scene, camera, atKeyStart }) {
     const mean = GLIDE.ADD && accHave, many = shownMany && pShown >= 0;
     u.tKey.value = many ? pacc[pShown].tc : mean ? acc[accCur].tc : r.tc; u.uLight.value = many || mean ? 1 : 0; u.uFineShow.value = many ? 2 : GLIDE.FINE_SHOW;
     if (mean && !many) u.uCol.value.set(ms.FW, ms.FH); else u.uCol.value.set(ms.W, ms.H); u.tKeyDepth.value = r.td; u.uRow.value.copy(key.row); u.uGround.value.copy(key.ground);
-    u.uKR.value.copy(key.R); u.uKU.value.copy(key.U); u.uKF.value.copy(key.F); u.uFarW.value = key.far; u.uFull.value.set(ms.W, ms.H); u.uOver.value.set(ms.ox, ms.oy); u.uCubic.value = GLIDE.CUBIC; u.uSteps.value = GLIDE.STEPS;
+    u.uKR.value.copy(key.R); u.uKU.value.copy(key.U); u.uKF.value.copy(key.F); u.uFarW.value = key.far; u.uFull.value.set(ms.W, ms.H); u.uOver.value.set(ms.ox, ms.oy); u.uCubic.value = GLIDE.CUBIC; u.uSteps.value = GLIDE.STEPS; u.uBg.value = GLIDE.BG; u.uBgMiss.value = GLIDE.BG_MISS; u.uDebug.value = GLIDE.DEBUG;
     showMat.uniformsNeedUpdate = true;                              // (three.js does not send a material's uniforms again when the same material draws twice in a row)
     mesh.material = showMat; renderer.setRenderTarget(null); renderer.render(oscene, ocam);
     stats.shows++;
