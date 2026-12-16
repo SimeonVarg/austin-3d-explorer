@@ -11,8 +11,8 @@ Most of this file below was last rebuilt in October and is out of date in places
   handle the checks use.
 - **"What is next" further down is from 2026-10-12 and is stale.** It says no Blender building is live; since #507-#509
   (2026-10-18) they are all live in v2. The open pull request table is from 2026-10-04: run `gh pr list` instead.
-- **Rules:** `CLAUDE.md` is current. `AGENTS.md` stopped being updated on 2026-10-11 and lacks rules 15 (no moire)
-  and 16 (Blender first) and the November verification rules; where the two disagree, `CLAUDE.md` wins.
+- **Rules:** `CLAUDE.md` is current. `AGENTS.md` is now a short checked front page that sends every agent to it;
+  the old `AGENTS.md` (rules as of 2026-10-11, without rules 15 and 16) is history in `docs/AGENTS-2026-10-11.md`.
   `PLAN.md` and `QUEUE.md` are history.
 - **Run it locally:** `python scripts/serve.py 8442` from the repo root, open `http://127.0.0.1:8442/v2/`. The checks:
   `cd scripts/verify && npm install`, then `VERIFY_URL=http://127.0.0.1:8442 node <script>` (`scripts/verify/README.md`).
@@ -69,7 +69,7 @@ entry for its branch name, before touching it.
 
 ## Lanes
 
-Full rules: `CLAUDE.md` (same text in `AGENTS.md`). The short version:
+Full rules: `CLAUDE.md` (`AGENTS.md` points to it). The short version:
 
 - Two lanes split by bake script. Each bake script owns exactly one output file
   and nothing else writes it. A lane may read any file but writes only its own.
@@ -140,7 +140,7 @@ Next is a minimal-spend pipeline with small models that covers every imported ph
 scene, with several views as reference and an independent critic that looks only for what is missing. First the lane
 delivers the saved before / after evidence.
 State of that pipeline at the end of 2026-10-11: a private pilot only (one photograph read tile by tile, 185 fragments;
-the critic not yet run in full; no building made through it; NOT validated end to end). Instructions: `AGENTS.md`.
+the critic not yet run in full; no building made through it; NOT validated end to end). Instructions: `docs/AGENTS-2026-10-11.md`.
 Root causes it answers: the old audit tool skips ground, planting and sky; the old photo records hold only the main subject.
 
 3. **Moire is NOT accepted, and it stays a requirement inside that work, not a separate project on the photo budget.**
