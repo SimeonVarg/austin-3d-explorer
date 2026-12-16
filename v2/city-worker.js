@@ -279,10 +279,12 @@ async function buildBuildings() {
     const roofC = to8(rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
-    const H = roof ? roof.eave : Math.max(...levels.map((lv) => lv.y1));
+    // (under a pitched roof the storeys fill the walls up to the eave; whether it is tall enough for windows is still asked of its top,
+    // so a one-storey house under a roof keeps its one row of windows)
+    const top = Math.max(...levels.map((lv) => lv.y1)), H = roof ? roof.eave : top;
     let ci = LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
-    const storeyM = H >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
+    const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
     if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
