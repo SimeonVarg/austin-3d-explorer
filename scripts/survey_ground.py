@@ -7,7 +7,13 @@ This exists because the ground pass must be TRUE: we only draw what we can
 source. Knowing the real inventory (and its gaps) before designing any render is
 the whole point — see VISUAL_REFERENCE_PLAYBOOK rule 1.
 
-Usage:  python scripts/survey_ground.py [--refresh]
+Usage:  python scripts/survey_ground.py [--refresh] [--downtown]
+
+--downtown fetches the AREA queries only (lawns, parks, parking, water, sport,
+plazas) over DOWNTOWN_BBOX into <key>_downtown.json. The campus bbox above stops
+at 30.276, so downtown and the whole south bank of Lady Bird Lake had no ground
+areas at all and drew as bare base colour. bake_ground.load() reads both files
+and drops elements it has already seen.
 """
 import json
 import os
@@ -18,6 +24,10 @@ import urllib.parse
 import urllib.request
 
 BBOX = "30.276,-97.752,30.296,-97.726"          # the app's full data bbox
+# Downtown and both banks of Lady Bird Lake: what the downtown-over-the-lake view
+# sees on the ground. Overlaps BBOX a little on purpose; the bake de-duplicates.
+DOWNTOWN_BBOX = "30.245,-97.775,30.2765,-97.715"
+DOWNTOWN_KEYS = ("plazas", "landuse", "parking", "water", "sport")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "data", "osm_cache")
 
@@ -78,7 +88,7 @@ QUERIES = {
 }
 
 
-def fetch(body, tries=8):
+def fetch(body, tries=8, bbox=BBOX):
     """One cached query, politely.
 
     Overpass is a shared free service and it WILL punish a tight loop: running
@@ -89,7 +99,7 @@ def fetch(body, tries=8):
     """
     # NOTE the ';' after the union group — Overpass answers 400 Bad Request
     # without it, on every mirror, which reads exactly like a network problem.
-    q = "[out:json][timeout:120];%s;\nout body geom;" % body.format(b=BBOX)
+    q = "[out:json][timeout:120];%s;\nout body geom;" % body.format(b=bbox)
     payload = urllib.parse.urlencode({"data": q}).encode()
     last = None
     for attempt in range(tries):
@@ -110,9 +120,15 @@ def fetch(body, tries=8):
 
 def main():
     refresh = "--refresh" in sys.argv
+    downtown = "--downtown" in sys.argv
     os.makedirs(CACHE, exist_ok=True)
     summary = {}
     for key, body in QUERIES.items():
+        if downtown and key not in DOWNTOWN_KEYS:
+            continue
+        bbox = DOWNTOWN_BBOX if downtown else BBOX
+        if downtown:
+            key += "_downtown"
         path = os.path.join(CACHE, key + ".json")
         if os.path.exists(path) and not refresh:
             with open(path, encoding="utf-8") as f:
@@ -120,7 +136,7 @@ def main():
             src = "cached"
         else:
             sys.stderr.write("fetching %s...\n" % key)
-            data = fetch(body)
+            data = fetch(body, bbox=bbox)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, separators=(",", ":"))
             src = "fetched"
@@ -140,7 +156,7 @@ def main():
         for k, vals in sorted(tally.items()):
             top = sorted(vals.items(), key=lambda kv: -kv[1])[:12]
             print("    %-12s %s" % (k, ", ".join("%s=%d" % (v, n) for v, n in top)))
-    with open(os.path.join(CACHE, "_summary.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(CACHE, "_summary_downtown.json" if downtown else "_summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=1)
 
 

@@ -570,12 +570,26 @@ warnings = []
 
 
 def load(key):
+    """The cached elements of `key`, plus `<key>_downtown` where that exists.
+
+    The campus survey's bbox stops at 30.276, so downtown and the south bank of
+    Lady Bird Lake had no lawns, parks or parking lots and drew as bare base
+    colour (scripts/survey_ground.py --downtown). The two boxes overlap, so an
+    element already read is skipped.
+    """
     p = os.path.join(CACHE, key + ".json")
     if not os.path.exists(p):
         warnings.append("cache miss: %s.json not fetched yet; its features are ABSENT" % key)
         return []
     with open(p, encoding="utf-8") as f:
-        return json.load(f).get("elements", [])
+        els = json.load(f).get("elements", [])
+    extra = os.path.join(CACHE, key + "_downtown.json")
+    if os.path.exists(extra):
+        seen = {(el.get("type"), el.get("id")) for el in els}
+        with open(extra, encoding="utf-8") as f:
+            els = els + [el for el in json.load(f).get("elements", [])
+                         if (el.get("type"), el.get("id")) not in seen]
+    return els
 
 
 def load_measured_widths():
