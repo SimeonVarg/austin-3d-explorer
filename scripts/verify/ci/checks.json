@@ -572,6 +572,7 @@
   },
   "_quarantine": "Checks that do NOT run in CI, each with the reason. Broken on main itself, or cannot work without a GPU. Fix the check (or main), then delete its line here.",
   "quarantine": {
+    "v2-glide-step.mjs": "needs a real GPU (it prints SKIP without VERIFY_GL=hardware): glide at the hero camera, 2560 x 1300, one held key picture turned 2 and 4 deg against a fresh one; no tower twice (bad 12 px skyline patches), and the old way must fail the same limits. About 2 minutes on an Intel Mac.",
     "moire-frame-filter-gpu.mjs": "Manual hardware gate: explicit --out, real WebGL2 depth blit and context-loss recovery, label hit targets, native off control, day/night exposure and resize. CPU lifecycle checks run in CI via moire-frame-filter.mjs.",
     "frozen-redraw.mjs": "needs a GPU, run by hand (Colab or the laptop lane): draws one frozen night page 8 times at the two night cameras and asserts 0 pixels over 12/255 between any two. --break must exit 1; --explain and --arms say where a difference comes from. Software drawing is too slow to settle the page and does not reproduce the GPU's drawing.",
     "slopes-switch-console.mjs": "five real-page loads (the phone profile with the default, ?rustbuilder=0, =1, ?packverts=0, and a desktop default), each to the end of the apartment build; about 3 minutes a load on software rendering. Run it on the render lanes (Colab: scripts/colab/run.py, or the laptop lane): no ReferenceError in the console, the switches do what the URL says, the .wasm is requested only with ?rustbuilder=1",
