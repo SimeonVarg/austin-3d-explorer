@@ -104,9 +104,9 @@ export const TREE_LOOK = {
   },
   TRUNK: '#3a3027',
   TRUNK_TOP: 0.3,               // the trunk rises to (height - TRUNK_TOP x crown height): up into the lifted canopy below (hidden in a whole crown)
-  // the south bank's crowns measured on the 2025 aerial (street_trees.py --extend-south, 11,501 of them) cost a phone a third more
-  // triangles; a phone keeps those of at least this crown radius (m), about half of them. 0 = all.
-  PHONE_SOUTH_MIN_R: 3.0,
+  // the crowns measured on the 2025 aerial round the first grid (street_trees.py --extend: south bank, west, east) cost a phone up to
+  // a third more triangles; a phone keeps those of at least this crown radius (m), a bit over half of them. 0 = all.
+  PHONE_EXTENSION_MIN_R: 3.0,
   // Standing under a tree (v2/trees.js nearShader). A solid ball's underside sits at eye height right beside the trunk, so a camera
   // under a crown saw a flat green slab across the view. Under a crown, the crown's underside is lifted into a dome (a canopy over the
   // head, the way a live oak's limbs hold it) and opened into leaf clusters; any crown surface right at the camera opens the same way.

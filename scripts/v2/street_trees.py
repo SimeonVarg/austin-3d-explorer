@@ -2,11 +2,12 @@
 """v2 trees from sources a public product may use, replacing data/canopy_detected.json in v2.
 
     python3 scripts/v2/street_trees.py CITY_CACHE [--tiles TILE_CACHE] [--only-cell southmall] [--debug DIR]
-    python3 scripts/v2/street_trees.py --extend-south [--tiles TILE_CACHE] [--debug DIR]
+    python3 scripts/v2/street_trees.py --extend [--grids south,west,east] [--tiles TILE_CACHE] [--debug DIR]
 
---extend-south (2026-12-16) keeps every tree already in city.json and runs only the detection, on SOUTH_GRID: the first grid stopped
-at the lake's north edge, so the south bank (Bouldin, Travis Heights, South Congress, Zilker's east end) had street-inventory trees only,
-about a fifth of downtown's density, and the Lady Bird Lake camera's foreground was bare. New crowns are appended after the old
+--extend (2026-12-16) keeps every tree already in city.json and runs only the detection, on EXTRA_GRIDS: the first grid stopped
+at the lake's north edge and at campus's west and east edges, so the south bank (Bouldin, Travis Heights, South Congress), Clarksville
+and Old West Austin, and East Austin had street-inventory trees only, a fifth of downtown's density or less, and the Lady Bird Lake
+camera's foreground was bare. New crowns are appended after the old
 detections (street_tree_safety.py relies on that order); then rebuild safe_city.json with street_tree_safety.py. The City's tile
 cache no longer serves tiles (404 since 2026-12), so missing tiles are asked of the same service's /export call, one tile's box each.
 
@@ -40,9 +41,18 @@ EARTH_R = 6378137.0
 BOX = (-3200, 3200, -2700, 4900)                 # v2 metres kept
 # the detection grid: the old canopy file's 8 x 7 cells over campus and West Campus, extended south to downtown's edge
 GRID = {'w': -97.752312, 'e': -97.725688, 'n': 30.296269, 's': 30.262, 'dlon': 0.00325, 'dlat': 0.002857}
-# the south bank, the same cell size: from the first grid's south edge down to Oltorf's latitude, three cells further west (Zilker's east end)
-SOUTH_GRID = {'w': -97.762062, 'e': -97.725688, 'n': 30.262, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857}
-SOUTH_BLUE_MAX = 0.0                             # detect_fill's water filter, on the south pass (the lake is in it)
+# round the first grid, the same cell size, out to BOX: the south bank (down to Oltorf's latitude, three cells further west: Zilker's east
+# end), the west (Clarksville, Old West Austin, north of the lake) and the east (East Austin, both sides of the lake)
+EXTRA_GRIDS = {
+    'south': {'w': -97.762062, 'e': -97.725688, 'n': 30.262, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857},
+    'west': {'w': -97.771812, 'e': -97.752312, 'n': 30.296269, 's': 30.262, 'dlon': 0.00325, 'dlat': 0.002857},
+    'east': {'w': -97.725688, 'e': -97.706188, 'n': 30.296269, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857},
+}
+# which of them the app ships (--grids): south only. Measured 2026-12-16 at the Lady Bird Lake camera, this Mac: south alone adds 11,501
+# crowns, phone triangles +22 % (thinned), no clear frame cost; west + east add 33,800 more (Clarksville, East Austin far in that
+# frame: green specks), phone triangles +78 % in all, the phone's resolution fell to half in one load, desktop slow frames 67 -> 83 ms.
+EXTRA_DEFAULT = 'south'
+EXTRA_BLUE_MAX = 0.0                             # detect_fill's water filter, on the extension (the lake is in it)
 CITY_EXPORT = 'https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/export'
 GAP_M = 3.0                                      # a detected crown within its radius + this of an inventory tree is that tree
 OSM_GAP_M = 4.0
@@ -265,8 +275,8 @@ def fetch_tile_export(z, xt, yt, tries=3):
             time.sleep(2 + 2 * i)
 
 
-def extend_south(a):
-    """Keep city.json's trees; detect crowns on SOUTH_GRID and append the new ones after the old detections."""
+def extend(a):
+    """Keep city.json's first-pass trees; detect crowns on EXTRA_GRIDS and append the new ones after the old detections."""
     DC.fetch_tile = fetch_tile_export
     path = os.path.join(OUT, 'city.json')
     city = json.load(open(path))
@@ -279,41 +289,43 @@ def extend_south(a):
     grid = outlines()
     rnd = random.Random(16)
     new = []
-    added = {'detected_south': 0, 'detected_dup_south': 0, 'dropped_inside_buildings_south': 0}
-    for tag, bbox in cells_of(SOUTH_GRID):
-        dbg = os.path.join(a.debug, 's' + tag + '.jpg') if a.debug else None
-        found, mpp = detect_fill(bbox, 19, dbg, blue_max=SOUTH_BLUE_MAX)
+    added = {'detected_dup': 0, 'dropped_inside_buildings': 0}
+    names = a.grids.split(',')
+    for tag, bbox in ((k[0] + c, b) for k in names for c, b in cells_of(EXTRA_GRIDS[k])):
+        dbg = os.path.join(a.debug, tag + '.jpg') if a.debug else None
+        found, mpp = detect_fill(bbox, 19, dbg, blue_max=EXTRA_BLUE_MAX)
         for t in found:
             x, z = loc(t['lon'], t['lat'])
             if not (BOX[0] <= x <= BOX[1] and BOX[2] <= z <= BOX[3]):
                 continue
             if near.any(x, z, GAP_M):
-                added['detected_dup_south'] += 1; continue
+                added['detected_dup'] += 1; continue
             if inside(grid, x, z):
-                added['dropped_inside_buildings_south'] += 1; continue
+                added['dropped_inside_buildings'] += 1; continue
             g = 'oak' if t['r'] >= 3.5 else 'broadleaf'
             new.append([round(x, 1), round(z, 1), round(t['r'], 1), round(t['h'], 1), GROUPS.index(g), rnd.randrange(256)])
             near.add(x, z, t['r'])
-        sys.stderr.write(f's{tag}: {len(found)} found, {len(new)} new so far\n')
-    n['detected'] += len(new); n['detected_dup'] += added['detected_dup_south']
-    n['dropped_inside_buildings'] += added['dropped_inside_buildings_south']
+        sys.stderr.write(f'{tag}: {len(found)} found, {len(new)} new so far\n')
+    n['detected'] += len(new); n['detected_dup'] += added['detected_dup']
+    n['dropped_inside_buildings'] += added['dropped_inside_buildings']
     city['counts'] = n
-    city['counts_south_extension'] = {**added, 'detected_south': len(new), 'grid': SOUTH_GRID}
+    city['counts_aerial_extension'] = {**added, 'detected_new': len(new), 'grids': {k: EXTRA_GRIDS[k] for k in names}}
     city['trees'] = [v for t in old + new for v in t]
     json.dump(city, open(path, 'w'), separators=(',', ':'))
-    print(json.dumps(city['counts_south_extension']))
+    print(json.dumps({k: v for k, v in city['counts_aerial_extension'].items() if k != 'grids'}))
 
 
 def main():
-    if '--extend-south' in sys.argv:
+    if '--extend' in sys.argv:
         ap = argparse.ArgumentParser()
-        ap.add_argument('--extend-south', action='store_true')
+        ap.add_argument('--extend', action='store_true')
+        ap.add_argument('--grids', default=EXTRA_DEFAULT)
         ap.add_argument('--tiles', default=os.path.join(os.path.expanduser('~'), '.cache', 'flyover-aerial-z19'))
         ap.add_argument('--debug', default=None)
         a = ap.parse_args()
         DC.TILE_CACHE = a.tiles
         DC.UA = {'User-Agent': 'flyover-v2-bake/1 (City of Austin open data; github.com/SimeonVarg/austin-3d-explorer)'}
-        return extend_south(a)
+        return extend(a)
     ap = argparse.ArgumentParser()
     ap.add_argument('city')
     ap.add_argument('--tiles', default=os.path.join(os.path.expanduser('~'), '.cache', 'flyover-aerial-z19'))
