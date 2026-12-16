@@ -1,0 +1,111 @@
+/**
+ * v2-map-lib.mjs - shared by v2-building-map.mjs and v2-proof.mjs: the fixed downtown views, opening v2 on a real GPU,
+ * placing a view and waiting for its tiles, and idMap (in the page: which building owns each pixel).
+ */
+import { HW_ARGS } from './chrome.mjs';
+
+// The owner's downtown angle ("i like the downtown angle"): the hero frame of his homepage, from the south shore.
+// Poses are MapLibre poses as v2 reads them (v2/maplite.js); v2's lens is 40 degrees.
+export const VIEWS = {
+  hero: { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 },
+  east: { center: [-97.7445, 30.2672], zoom: 15.6, pitch: 78, bearing: -100 },     // from Rainey Street looking west
+  north: { center: [-97.7425, 30.2690], zoom: 15.6, pitch: 76, bearing: 170 },     // from the Capitol looking south
+  west: { center: [-97.7445, 30.2665], zoom: 15.6, pitch: 78, bearing: 75 },       // from Seaholm / Lamar looking east
+};
+const CALM_POLLS = 3, SETTLE_MAX_MS = 90000;
+
+// headless Chrome on a Mac falls back to the CPU without --use-angle=metal
+export const GPU_ARGS = process.platform === 'darwin' ? [...HW_ARGS, '--use-angle=metal'] : HW_ARGS;
+
+// One v2 page, plain canvas path (no steady picture, no glide, no intro flight). Returns { page, gl, manifest, errs }.
+export async function openV2(browser, base, { w, h, dpr }) {
+  const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr })).newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await page.goto(`${base.replace(/\/$/, '')}/v2/?intro=0&steady=0&glide=0`, { waitUntil: 'load', timeout: 120000 });
+  await page.waitForFunction(() => window.__v2 && window.__v2.ready, null, { timeout: 120000 });
+  await page.evaluate(() => window.__v2.ready);
+  const gl = await page.evaluate(() => { const g = window.__v2.renderer.getContext(); const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); });
+  if (/swiftshader|llvmpipe/i.test(gl)) throw new Error('software GL (' + gl + '): these checks need a real GPU');
+  const manifest = await page.evaluate(() => fetch('./tiles/manifest.json').then((r) => r.json()));
+  return { page, gl, manifest, errs };
+}
+
+// Place a view, wait for its tiles (CALM_POLLS calm polls), screenshot twice and keep the second (README).
+export async function placeAndShoot(page, pose, file) {
+  await page.evaluate((p) => { window.__v2.skipIntro(); window.__v2.map.jumpTo(p); }, pose);
+  let calm = 0; const t0 = Date.now();
+  while (calm < CALM_POLLS && Date.now() - t0 < SETTLE_MAX_MS) {
+    const s = await page.evaluate(() => window.__v2.tiles());
+    calm = s.loading || s.wanting || s.fading ? 0 : calm + 1;
+    await page.waitForTimeout(1000);
+  }
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: file });
+  await page.waitForTimeout(1000);
+  return page.screenshot({ path: file });
+}
+
+// In the page: draw the scene once with a flat id colour per building, count the pixels, restore everything.
+export function idMap(man, wantMask) {
+  const V = window.__v2, T = V.THREE, scene = V.scene, R = V.renderer, cam = V.camera;
+  const tileById = Object.fromEntries(man.tiles.map((t) => [t.id, t]));
+  const labels = ['(none)']; const mk = (s) => (labels.push(s), labels.length - 1);
+  const VS = 'attribute float lab; varying float vL; void main(){ vL = lab; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  const VS_T = 'attribute float _BUILDING; uniform float base; varying float vL; void main(){ vL = base + _BUILDING; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  const FS = 'varying float vL; void main(){ float l = floor(vL + 0.5); gl_FragColor = vec4(mod(l, 256.0) / 255.0, floor(l / 256.0) / 255.0, 0.0, 1.0); }';
+  const flat = (vs, u) => new T.ShaderMaterial({ vertexShader: vs, fragmentShader: FS, uniforms: u || {}, side: T.DoubleSide });
+  const swapped = [], tagged = new Set(), added = [];
+  // plain extrusions: one label per map id, over its vertex range
+  const perMesh = new Map();
+  for (const rec of V.city.buildings) {
+    let a = perMesh.get(rec.mesh);
+    if (!a) { a = new Float32Array(rec.mesh.geometry.attributes.position.count); perMesh.set(rec.mesh, a); }
+    rec.ids.forEach((id, k) => { a.fill(mk('plain:' + id), rec.starts[k], rec.starts[k] + rec.counts[k]); });
+  }
+  for (const [m, a] of perMesh) { m.geometry.setAttribute('lab', new T.BufferAttribute(a, 1)); added.push([m.geometry, 'lab']); swapped.push([m, m.material]); m.material = flat(VS); tagged.add(m); }
+  // Blender tiles, near ('t_x_z') and far ('t_x_z far') copies
+  scene.traverse((o) => {
+    const t = o.name && tileById[o.name.replace(/ far$/, '')];
+    if (!t) return;
+    const base = labels.length; for (const s of t.buildings) mk('blender:' + s);
+    const whole = mk('blender:tile ' + t.id);
+    o.traverse((m) => {
+      if (!m.isMesh) return;
+      const a = m.geometry.attributes._BUILDING || m.geometry.attributes._building;
+      swapped.push([m, m.material]); tagged.add(m);
+      if (!a) { m.geometry.setAttribute('lab', new T.BufferAttribute(new Float32Array(m.geometry.attributes.position.count).fill(whole), 1)); added.push([m.geometry, 'lab']); m.material = flat(VS); return; }
+      if (!m.geometry.attributes._BUILDING) { m.geometry.setAttribute('_BUILDING', a); added.push([m.geometry, '_BUILDING']); }
+      m.material = flat(VS_T, { base: { value: base } });
+    });
+  });
+  const hidden = [];
+  scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !tagged.has(o) && o.visible) { o.visible = false; hidden.push(o); } });
+  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
+  const w = R.domElement.width, h = R.domElement.height;
+  const rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: true });
+  const cc = new T.Color(); R.getClearColor(cc); const ca = R.getClearAlpha(), tm = R.toneMapping;
+  R.toneMapping = T.NoToneMapping; R.setRenderTarget(rt); R.setClearColor(0x000000, 1); R.clear(); R.render(scene, cam);
+  const px = new Uint8Array(w * h * 4); R.readRenderTargetPixels(rt, 0, 0, w, h, px); R.setRenderTarget(null);
+  // restore
+  R.setClearColor(cc, ca); R.toneMapping = tm; scene.background = bg; scene.fog = fog;
+  for (const o of hidden) o.visible = true;
+  for (const [m, mat] of swapped) { m.material.dispose(); m.material = mat; }
+  for (const [g, k] of added) g.deleteAttribute(k);
+  rt.dispose();
+  const cnt = new Map(); for (let i = 0; i < w * h; i++) { const l = px[i * 4] + 256 * px[i * 4 + 1]; cnt.set(l, (cnt.get(l) || 0) + 1); }
+  const rows = [...cnt].map(([l, n]) => ({ key: labels[l] || '?' + l, px: n, pct: +(100 * n / (w * h)).toFixed(3) })).sort((a, b) => b.px - a.px);
+  // the map picture: Blender green, plain red, a different shade per building
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'); const im = cx.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4, l = px[i] + 256 * px[i + 1];
+    let c = [0, 0, 0];
+    if (l) { const z = Math.imul(l, 2654435761) >>> 0, j = [(z & 63), ((z >> 8) & 63), ((z >> 16) & 63)]; c = (labels[l] || '').startsWith('blender:') ? [j[0], 150 + j[1] * 1.5, j[2]] : [160 + j[0] * 1.5, j[1], j[2]]; }
+    im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; im.data[o + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+  // wantMask: the label of every pixel, top row first, as base64 Uint16 ids into `labels` (for v2-proof.mjs)
+  let mask = null;
+  if (wantMask) { const m = new Uint16Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((h - 1 - y) * w + x) * 4; m[y * w + x] = px[i] + 256 * px[i + 1]; } let b = ''; const u8 = new Uint8Array(m.buffer); for (let i = 0; i < u8.length; i += 32768) b += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); mask = { labels, data: btoa(b) }; }
+  return { png: cv.toDataURL('image/png'), w, h, buildings: labels.length - 1, rows: rows.slice(0, 200), mask };
+}

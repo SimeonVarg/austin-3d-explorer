@@ -30,19 +30,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { launch, BASE, HW_ARGS } from './chrome.mjs';
+import { launch, BASE } from './chrome.mjs';
+import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap } from './v2-map-lib.mjs';
 
 // ── PARAMETERS ──────────────────────────────────────────────────────────
-// The owner's downtown angle ("i like the downtown angle"): the hero frame of his homepage, from the south shore.
-// Poses are MapLibre poses as v2 reads them (v2/maplite.js); v2's lens is 40 degrees.
-export const VIEWS = {
-  hero: { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 },
-  east: { center: [-97.7445, 30.2672], zoom: 15.6, pitch: 78, bearing: -100 },     // from Rainey Street looking west
-  north: { center: [-97.7425, 30.2690], zoom: 15.6, pitch: 76, bearing: 170 },     // from the Capitol looking south
-  west: { center: [-97.7445, 30.2665], zoom: 15.6, pitch: 78, bearing: 75 },       // from Seaholm / Lamar looking east
-};
+// the views are VIEWS in v2-map-lib.mjs (shared with v2-proof.mjs)
 const W = +(process.env.VIEW_W || 1440), H = +(process.env.VIEW_H || 900), DPR = +(process.env.VIEW_DPR || 1);
-const CALM_POLLS = 3, SETTLE_MAX_MS = 90000;
 
 const argv = process.argv.slice(2);
 const OUT = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'v2-building-map';
@@ -56,34 +49,15 @@ const requires = argv.flatMap((a, i) => (a === '--require' ? [argv[i + 1]] : [])
 for (const r of requires) if (!want.includes(r.view)) want.push(r.view);
 fs.mkdirSync(OUT, { recursive: true });
 
-const args = process.platform === 'darwin' ? [...HW_ARGS, '--use-angle=metal'] : HW_ARGS;   // headless Chrome on a Mac falls back to the CPU without it
-const browser = await launch(chromium, { args, maxMs: 900000 });
-const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR })).newPage();
-const errs = [];
-page.on('pageerror', (e) => errs.push(e.message));
-await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0&steady=0&glide=0`, { waitUntil: 'load', timeout: 120000 });
-await page.waitForFunction(() => window.__v2 && window.__v2.ready, null, { timeout: 120000 });
-await page.evaluate(() => window.__v2.ready);
-const gl = await page.evaluate(() => { const g = window.__v2.renderer.getContext(); const e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); });
+const browser = await launch(chromium, { args: GPU_ARGS, maxMs: 900000 });
+const { page, gl, manifest, errs } = await openV2(browser, BASE, { w: W, h: H, dpr: DPR });
 console.log(`instrument: ${gl} | ${W}x${H} @${DPR} | ${BASE}`);
-if (/swiftshader|llvmpipe/i.test(gl)) { console.error('FAIL: software GL; this check needs a real GPU'); process.exit(2); }
-const manifest = await page.evaluate(() => fetch('./tiles/manifest.json').then((r) => r.json()));
 
 const results = {};
 for (const name of want) {
   const pose = VIEWS[name];
   if (!pose) throw new Error('no view ' + name + ' (have ' + Object.keys(VIEWS).join(', ') + ')');
-  await page.evaluate((p) => { window.__v2.skipIntro(); window.__v2.map.jumpTo(p); }, pose);
-  let calm = 0; const t0 = Date.now();
-  while (calm < CALM_POLLS && Date.now() - t0 < SETTLE_MAX_MS) {
-    const s = await page.evaluate(() => window.__v2.tiles());
-    calm = s.loading || s.wanting || s.fading ? 0 : calm + 1;
-    await page.waitForTimeout(1000);
-  }
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: path.join(OUT, name + '.png') });
-  await page.waitForTimeout(1000);
-  await page.screenshot({ path: path.join(OUT, name + '.png') });   // README: screenshot twice, trust the second
+  await placeAndShoot(page, pose, path.join(OUT, name + '.png'));
   const res = await page.evaluate(idMap, manifest);
   fs.writeFileSync(path.join(OUT, name + '-map.png'), Buffer.from(res.png.split(',')[1], 'base64'));
   delete res.png;
@@ -120,63 +94,3 @@ if (errs.length) console.log('page errors: ' + errs.slice(0, 3).join(' | '));
 await browser.close();
 process.exit(failed ? 1 : 0);
 
-// In the page: draw the scene once with a flat id colour per building, count the pixels, restore everything.
-function idMap(man) {
-  const V = window.__v2, T = V.THREE, scene = V.scene, R = V.renderer, cam = V.camera;
-  const tileById = Object.fromEntries(man.tiles.map((t) => [t.id, t]));
-  const labels = ['(none)']; const mk = (s) => (labels.push(s), labels.length - 1);
-  const VS = 'attribute float lab; varying float vL; void main(){ vL = lab; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-  const VS_T = 'attribute float _BUILDING; uniform float base; varying float vL; void main(){ vL = base + _BUILDING; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-  const FS = 'varying float vL; void main(){ float l = floor(vL + 0.5); gl_FragColor = vec4(mod(l, 256.0) / 255.0, floor(l / 256.0) / 255.0, 0.0, 1.0); }';
-  const flat = (vs, u) => new T.ShaderMaterial({ vertexShader: vs, fragmentShader: FS, uniforms: u || {}, side: T.DoubleSide });
-  const swapped = [], tagged = new Set(), added = [];
-  // plain extrusions: one label per map id, over its vertex range
-  const perMesh = new Map();
-  for (const rec of V.city.buildings) {
-    let a = perMesh.get(rec.mesh);
-    if (!a) { a = new Float32Array(rec.mesh.geometry.attributes.position.count); perMesh.set(rec.mesh, a); }
-    rec.ids.forEach((id, k) => { a.fill(mk('plain:' + id), rec.starts[k], rec.starts[k] + rec.counts[k]); });
-  }
-  for (const [m, a] of perMesh) { m.geometry.setAttribute('lab', new T.BufferAttribute(a, 1)); added.push([m.geometry, 'lab']); swapped.push([m, m.material]); m.material = flat(VS); tagged.add(m); }
-  // Blender tiles, near ('t_x_z') and far ('t_x_z far') copies
-  scene.traverse((o) => {
-    const t = o.name && tileById[o.name.replace(/ far$/, '')];
-    if (!t) return;
-    const base = labels.length; for (const s of t.buildings) mk('blender:' + s);
-    const whole = mk('blender:tile ' + t.id);
-    o.traverse((m) => {
-      if (!m.isMesh) return;
-      const a = m.geometry.attributes._BUILDING || m.geometry.attributes._building;
-      swapped.push([m, m.material]); tagged.add(m);
-      if (!a) { m.geometry.setAttribute('lab', new T.BufferAttribute(new Float32Array(m.geometry.attributes.position.count).fill(whole), 1)); added.push([m.geometry, 'lab']); m.material = flat(VS); return; }
-      if (!m.geometry.attributes._BUILDING) { m.geometry.setAttribute('_BUILDING', a); added.push([m.geometry, '_BUILDING']); }
-      m.material = flat(VS_T, { base: { value: base } });
-    });
-  });
-  const hidden = [];
-  scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !tagged.has(o) && o.visible) { o.visible = false; hidden.push(o); } });
-  const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
-  const w = R.domElement.width, h = R.domElement.height;
-  const rt = new T.WebGLRenderTarget(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: true });
-  const cc = new T.Color(); R.getClearColor(cc); const ca = R.getClearAlpha(), tm = R.toneMapping;
-  R.toneMapping = T.NoToneMapping; R.setRenderTarget(rt); R.setClearColor(0x000000, 1); R.clear(); R.render(scene, cam);
-  const px = new Uint8Array(w * h * 4); R.readRenderTargetPixels(rt, 0, 0, w, h, px); R.setRenderTarget(null);
-  // restore
-  R.setClearColor(cc, ca); R.toneMapping = tm; scene.background = bg; scene.fog = fog;
-  for (const o of hidden) o.visible = true;
-  for (const [m, mat] of swapped) { m.material.dispose(); m.material = mat; }
-  for (const [g, k] of added) g.deleteAttribute(k);
-  rt.dispose();
-  const cnt = new Map(); for (let i = 0; i < w * h; i++) { const l = px[i * 4] + 256 * px[i * 4 + 1]; cnt.set(l, (cnt.get(l) || 0) + 1); }
-  const rows = [...cnt].map(([l, n]) => ({ key: labels[l] || '?' + l, px: n, pct: +(100 * n / (w * h)).toFixed(3) })).sort((a, b) => b.px - a.px);
-  // the map picture: Blender green, plain red, a different shade per building
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'); const im = cx.createImageData(w, h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4, l = px[i] + 256 * px[i + 1];
-    let c = [0, 0, 0];
-    if (l) { const z = Math.imul(l, 2654435761) >>> 0, j = [(z & 63), ((z >> 8) & 63), ((z >> 16) & 63)]; c = (labels[l] || '').startsWith('blender:') ? [j[0], 150 + j[1] * 1.5, j[2]] : [160 + j[0] * 1.5, j[1], j[2]]; }
-    im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; im.data[o + 3] = 255;
-  }
-  cx.putImageData(im, 0, 0);
-  return { png: cv.toDataURL('image/png'), w, h, buildings: labels.length - 1, rows: rows.slice(0, 200) };
-}

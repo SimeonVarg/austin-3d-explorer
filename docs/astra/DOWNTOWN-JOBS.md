@@ -88,7 +88,19 @@ Republic, The Austonian, W Austin, The Ashton, 111 Congress.
 
 ## What "done" means for any job here
 
-1. The building is drawn by its Blender model: `--require blender:<slug>@<view>>=<about its plain share>` passes.
-2. The owner has seen the hero frame before and after, side by side, at full size, and the building beside its
-   photograph. His eye decides (CLAUDE.md rules 10, 15, 16).
-3. Nothing shimmers in motion (rule 15) and the far copy passes `scripts/verify/v2-far-scan.mjs`.
+Run the proof on your work (served locally with `python3 scripts/serve.py <port>`) against the live site:
+
+```
+VERIFY_URL=http://127.0.0.1:<port> node scripts/verify/v2-proof.mjs OUT --target <slug> --views hero,east,north,west
+```
+
+It writes a before | after sheet per view (whole frames, then the building close up at true pixel size) and fails when:
+the building is not drawn by its model; its own pixels did not change (mean under 6 of 255); or more than 2 % of the
+rest of the frame changed (you broke something else). Two loads of the same code differ by exactly 0 pixels here,
+so any change it reports is real. Today it fails for `waterline` (not a model) and for any built tower you did not
+touch (no change), as it should.
+
+Then:
+1. The owner sees the sheets at full size, and the building beside its photograph. His eye decides
+   (CLAUDE.md rules 10, 15, 16). The tool passes nothing on taste.
+2. Nothing shimmers in motion (rule 15) and the far copy passes `scripts/verify/v2-far-scan.mjs`.
