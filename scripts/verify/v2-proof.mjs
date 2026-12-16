@@ -121,14 +121,21 @@ async function compare({ B, A, t, P }) {
   }
   const beforeWas = [...was].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([l, c]) => `${l || '(none)'} ${(100 * c / Math.max(1, n)).toFixed(0)} %`).join(', ') || 'nothing (the target is not in the after frame)';
   // sheet: the two frames at half size on top, the target's box before | after below (scaled to the same width)
+  // A tall tower's box is a thin strip: widen the crop (not the measured box) to the half frame's shape around it, so
+  // the close-up fills its half with the target and its neighbours instead of black.
   const half = [w / 2, h / 2];
-  let cw = 0, ch = 0;
-  if (x1 >= 0) { cw = bx1 - bx0 + 1; ch = by1 - by0 + 1; }
+  let cx0 = 0, cy0 = 0, cw = 0, ch = 0;
+  if (x1 >= 0) {
+    cy0 = by0; ch = by1 - by0 + 1;
+    const k0 = Math.min(4, 600 / ch);
+    cw = Math.min(w, Math.max(bx1 - bx0 + 1, Math.round(half[0] / k0)));
+    cx0 = Math.max(0, Math.min(w - cw, Math.round((bx0 + bx1) / 2 - cw / 2)));
+  }
   const k = cw ? Math.min(4, w / 2 / cw, 600 / ch) : 0;
   const sh = document.createElement('canvas'); sh.width = w; sh.height = half[1] + (cw ? Math.round(ch * k) : 0) + 4;
   const g = sh.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, sh.width, sh.height);
   g.drawImage(ib, 0, 0, half[0], half[1]); g.drawImage(ia, half[0], 0, half[0], half[1]);
-  if (cw) { g.imageSmoothingEnabled = false; g.drawImage(ib, bx0, by0, cw, ch, 0, half[1] + 4, cw * k, ch * k); g.drawImage(ia, bx0, by0, cw, ch, half[0], half[1] + 4, cw * k, ch * k); }
+  if (cw) { g.imageSmoothingEnabled = false; g.drawImage(ib, cx0, cy0, cw, ch, 0, half[1] + 4, cw * k, ch * k); g.drawImage(ia, cx0, cy0, cw, ch, half[0], half[1] + 4, cw * k, ch * k); }
   g.font = '600 22px sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 4;
   for (const [s, x] of [['BEFORE', 12], ['AFTER', half[0] + 12]]) { g.strokeText(s, x, 30); g.fillText(s, x, 30); }
   return { modelPct, change, collateralPct: 100 * big / Math.max(1, out), beforeWas, box: x1 >= 0 ? [x0, y0, x1, y1] : null, sheet: sh.toDataURL('image/png') };
