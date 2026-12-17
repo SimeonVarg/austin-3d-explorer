@@ -20,6 +20,9 @@
     "v2-label-twins.mjs": {
       "est_s": 20
     },
+    "v2-being-built.mjs": {
+      "est_s": 5
+    },
     "v2-tile-pokes.mjs": {
       "est_s": 20
     },

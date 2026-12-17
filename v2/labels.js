@@ -274,7 +274,7 @@ export class Labels {
       it.y0 ??= it.y;
       if (this.liftOf) { const t = this.liftOf(it.x, it.z); it.y = t ? Math.max(it.y0, t + LABELS.LIFT_ABOVE_M) : it.y0; } else it.y = it.y0;
       // a named place sits on what is drawn there now (the Capitol's stand-in block is far lower than the real dome)
-      if (it.kind === 'place' && this.field?.ready) { const t = this.field.heightIn(it.x, it.z, LABELS.PLACE_R_M); if (t > 0) { it.y = t + LABELS.LIFT_ABOVE_M; it.top = t; } }
+      if ((it.kind === 'place' || it.kind === 'build') && this.field?.ready) { const t = this.field.heightIn(it.x, it.z, LABELS.PLACE_R_M); if (t > 0) { it.y = t + LABELS.LIFT_ABOVE_M; it.top = t; } }
       // a tall landmark seen close (the Tower from 150 m): its point over the roof is above the screen, so the name slides down
       // the building to just under the top edge, never lower than LANDMARK_SLIDE_MIN of its height
       if ((it.top || 0) >= LABELS.LANDMARK_TOP_M) this.slideDown(it, W, H);

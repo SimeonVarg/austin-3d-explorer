@@ -16,6 +16,7 @@ import { COVER, objectArrays, outlinesNear } from './covers.js';
 import { MapLite, MarkerLayer, MercatorCoordinate } from './maplite.js';
 import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems, placeItems } from './labels.js';
+import { builtItems, siteFacts } from './being-built.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
 import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
@@ -1725,9 +1726,13 @@ Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
   labels.add(campusItems(cat.buildings, cat.doors));
   labels.add(placeItems());
 });
+// what is being built now (the City's live permit feed); after the names above, so a site never takes a building's own name
+Promise.all([tilesReady, routeReady, setupDone]).then(() => builtItems(VIEW.BOUNDS)).then((list) => { builtN = list.length; labels.items.push(...list); labels.dirty = true; });   // not mergeNames: two sites may read the same
+let builtN = 0;
 const cardEl = $('card');
 function showCard(it) {
   if (!it) { cardEl.hidden = true; return; }
+  if (it.site) { showSiteCard(it); return; }
   const kind = it.home ? 'Apartment' : it.kind === 'campus' || it.code ? 'UT building' : 'Building';
   const facts = [];
   if (it.code) facts.push(it.code);
@@ -1745,6 +1750,20 @@ function showCard(it) {
   };
   const w = cardEl.querySelector('[data-a="walks"]');
   if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => window.finderSelect?.(it.home.id), 50); };
+}
+// a site being built: what its City permit says, and the City's own record of it
+function showSiteCard(it) {
+  const s = it.site;
+  cardEl.innerHTML = `<p class="k">Being built · City permit</p><h2>${esc(s.addr || 'Building site')}</h2><p>${siteFacts(s).map(esc).join(' · ')}</p>` +
+    `<button class="x" type="button" aria-label="Close">×</button><div class="acts">` +
+    (/^https:\/\/[a-z0-9.-]*austintexas\.gov\//.test(s.link) ? `<a class="btn" href="${esc(s.link)}" target="_blank" rel="noopener">The permit</a>` : '') +
+    `<button type="button" data-a="fly">Fly closer</button></div>`;
+  cardEl.hidden = false;
+  cardEl.querySelector('.x').onclick = () => labels.close();
+  cardEl.querySelector('[data-a="fly"]').onclick = () => {
+    const [lng, lat] = toLonLat(it.x, it.z);
+    map.easeTo({ center: [lng, lat], zoom: 17.4, pitch: 62, duration: 1400, essential: true });
+  };
 }
 // a click (not a drag) on the city picks the building under it
 let downAt = null;
@@ -1792,7 +1811,7 @@ window.__v2 = {
   },
   setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, flyTo, map, INTRO, skipIntro,
   intro: () => introFlight.flight && { ...introFlight.flight }, FILM, film: () => film && { ...film.stats, t: film.timeMs() }, introPoseAt, filmPose, GLIDE, glide: () => glide && { ...glide.stats, busy: glide.busy() }, glideBench: (n) => glide && glide.bench(n),
-  labels: () => ({ items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
+  labels: () => ({ built: builtN, items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },
   pickApartment: (name) => { const i = apartments.findIndex((a) => a.name === name); if (i >= 0) { aptSel.value = String(i); return update(true); } },
   pickBuilding: (code) => { const i = buildings.findIndex((b) => b.code === code); if (i >= 0) { clsSel.value = String(i); return update(true); } },
