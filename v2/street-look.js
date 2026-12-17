@@ -25,6 +25,10 @@ export const GROUND_LOOK = {
   // at a grazing angle, that second sky outweighed the ground: a shaded lawn drew navy (26, 44, 57) and pavers blue-grey. 0: the
   // lawn draws dark green, the Lady Bird Lake view is unchanged (2026-12-17, scripts/verify/v2-ground-eye.mjs). ?groundsky=1 for an A/B.
   SKY_MIRROR: 0,
+  // The sun's own shine on the ground (three.js's direct specular; 1 = as a plain rough surface). The same double count as the sky's,
+  // and it lays a grey veil on the whole ground seen from above; 0 makes the ground greener and crisper but darker (20 % of the Lady
+  // Bird Lake view's pixels move). A taste call, asked 2026-12-17; ?groundsun=0 to see it.
+  SUN_SHEEN: 1,
 
   // ── streaming (not taste: what keeps it sharp and fast) ───────────────
   LOD_FACTOR: 1.6,              // a tile is split when its pixel is bigger than this many screen pixels at its nearest point

@@ -39,7 +39,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   const CACHE = phone ? G.CACHE_TILES_PHONE : G.CACHE_TILES;
   const ANISO = Math.min(G.ANISOTROPY, renderer.capabilities.getMaxAnisotropy());
   const LIVE_OFF = params.get('aeriallive') === '0';      // the "City server is down" case, on demand
-  const SKY_MIRROR = +(params.get('groundsky') ?? G.SKY_MIRROR);
+  const SKY_MIRROR = +(params.get('groundsky') ?? G.SKY_MIRROR), SUN_SHEEN = +(params.get('groundsun') ?? G.SUN_SHEEN);
 
   const state = {
     index: null, levels: [], roots: [], nodes: new Map(), selected: [], shown: new Set(),
@@ -105,7 +105,8 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         aer = mix(aer, gPaving, mk.g * gLean);${near ? GN_MIX : ''}
         diffuseColor.rgb *= aer;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.indirectSpecular *= ${SKY_MIRROR.toFixed(3)};   // GROUND_LOOK.SKY_MIRROR`);
+        reflectedLight.indirectSpecular *= ${SKY_MIRROR.toFixed(3)};   // GROUND_LOOK.SKY_MIRROR
+        reflectedLight.directSpecular *= ${SUN_SHEEN.toFixed(3)};   // GROUND_LOOK.SUN_SHEEN`);
   }
 
   // ── tile maths ───────────────────────────────────────────────────────
