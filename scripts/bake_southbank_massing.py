@@ -3,6 +3,7 @@
 """bake_southbank_massing.py -- the south bank of Lady Bird Lake, as plain blocks.
 
     OpenStreetMap building outlines (Overpass, or --raw FILE)
+    + City of Austin building footprints 2017, where OpenStreetMap has no outline
     + data/outer/downtown_scan_2m.png (the 2021 scan, 2 m cells, already in the repo)
         ->  data/outer/southbank_massing.json   (this script's ONE output)
 
@@ -23,7 +24,16 @@ height or levels if it has them, else it is left out (a carport, a demolished
 house). The rows use downtown_massing.json's schema, so v2/city-worker.js reads
 them with the same code.
 
-Sources: OpenStreetMap contributors (ODbL 1.0); Bexar & Travis Counties Lidar
+OUTLINES OSM HAS LOST. OpenStreetMap drops a building once it is pulled down
+(the Statesman building by the river bend) and never had some (a long white
+block on Riverside). Both still stand in the City's 2025 ground photo, so they
+showed as a flat white roof with no block. So each City 2017 outline that OSM
+building outlines cover under 15 % of is a row too, with the SAME scan rule
+and nothing else: no scan building under it in 2021 means it was gone, and it
+is left out. BAKE_CACHE=<dir> keeps the City's answer for a rerun.
+
+Sources: OpenStreetMap contributors (ODbL 1.0); City of Austin building
+footprints 2017 (City of Austin open data); Bexar & Travis Counties Lidar
 2021, TxGIO StratMap (CC0 1.0). The app fetches the output, not the inputs.
 
     Usage:  python scripts/bake_southbank_massing.py [--raw osm.json]
@@ -33,6 +43,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -51,6 +62,8 @@ OUT = os.path.join(ROOT, "data", "outer", "southbank_massing.json")
 # PNG ends (30.2514). North of LAKE_LAT only the downtown massing is used.
 FRAME = dict(minlon=-97.7640, minlat=30.2500, maxlon=-97.7320, maxlat=30.2640)
 OVERPASS = "https://overpass-api.de/api/interpreter"
+CITY_URL = ("https://services.arcgis.com/0L95CJ0VTaxqcmED/ArcGIS/rest/services/"
+            "UTILITIESCOMMUNICATION_building_footprints_2017/FeatureServer/0/query")
 UA = "austin-3d-explorer bake (github.com/SimeonVarg/austin-3d-explorer)"
 
 # ── dials (lengths in metres, shares 0..1) ──
@@ -65,6 +78,7 @@ M = {
     "dup_share": 0.5,           # an outline this much covered by a downtown massing row is already drawn
     "simplify_m": 1.0,
     "storey_m": 3.5,            # for an OSM building:levels with no scan
+    "city_osm_share": 0.15,     # a City 2017 outline OSM covers less than this share of is one OSM does not have (more: a slice of one OSM has)
 }
 
 
@@ -75,6 +89,44 @@ def overpass_buildings():
                                  headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=240) as r:
         return json.loads(r.read())
+
+
+def city_outlines():
+    """Every City 2017 footprint touching FRAME (the service pages at 1,000), as shapely polygons in lon/lat."""
+    cache = os.environ.get("BAKE_CACHE")
+    path = cache and os.path.join(cache, "southbank_city_%(minlon).4f_%(minlat).4f_%(maxlon).4f_%(maxlat).4f.json" % FRAME)
+    if path and os.path.exists(path):
+        feats = json.load(open(path))
+    else:
+        feats, offset = [], 0
+        while True:
+            q = {"f": "json", "where": "1=1", "outFields": "OBJECTID", "returnGeometry": "true",
+                 "geometry": json.dumps({"xmin": FRAME["minlon"], "ymin": FRAME["minlat"], "xmax": FRAME["maxlon"],
+                                         "ymax": FRAME["maxlat"], "spatialReference": {"wkid": 4326}}),
+                 "geometryType": "esriGeometryEnvelope", "inSR": "4326", "outSR": "4326",
+                 "spatialRel": "esriSpatialRelIntersects", "resultRecordCount": "1000", "resultOffset": str(offset)}
+            req = urllib.request.Request(CITY_URL + "?" + urllib.parse.urlencode(q), headers={"User-Agent": UA})
+            for attempt in range(5):    # the service drops a connection now and then
+                try:
+                    d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+                    break
+                except OSError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(5 * (attempt + 1))
+            fs = d.get("features") or []
+            feats += fs
+            if not d.get("exceededTransferLimit") or not fs:
+                break
+            offset += len(fs)
+        if path:
+            json.dump(feats, open(path, "w"))
+    out = []
+    for ft in feats:
+        rings = (ft.get("geometry") or {}).get("rings") or []
+        if rings and len(rings[0]) >= 4:
+            out.append((ft["attributes"]["OBJECTID"], Polygon(rings[0], [r for r in rings[1:] if len(r) >= 4])))
+    return out
 
 
 def osm_polygons(el):
@@ -213,6 +265,7 @@ def main():
     scan_box = box(f["x0_m"], f["y_top_m"] - scan.ny * f["cell_m"], f["x0_m"] + scan.nx * f["cell_m"], f["y_top_m"])
 
     rows, n_dup, n_noscan, n_small = [], 0, 0, 0
+    osm_all = []    # every OSM building outline in metres, kept or not: the City pass adds only what OSM lacks
     for el in osm["elements"]:
         t = el.get("tags") or {}
         if "building" not in t or t.get("location") == "underground" or t.get("building") in ("roof", "carport"):
@@ -221,6 +274,7 @@ def main():
             p = p.buffer(0)
             if p.geom_type != "Polygon" or p.is_empty:
                 continue
+            osm_all.append(scan.poly_m(p))
             if downtown.contains(p.centroid):
                 continue
             pm = scan.poly_m(p)
@@ -242,19 +296,44 @@ def main():
             rid = "%s%d%s" % (el["type"][0], el["id"], "" if i == 0 else ".%d" % i)
             rows.append({"id": rid, "st": st, "cov": round(cov, 2), "p90": lv[-1][0],
                          "g": scan.poly_ll(pm.simplify(0.3)), "lv": lv})
+
+    # City 2017 outlines OSM does not have (pulled down since, or never mapped), on the scan alone
+    osm_tree = STRtree(osm_all)
+    n_city, n_city_gone = 0, 0
+    for oid, p in city_outlines():
+        p = p.buffer(0)
+        if p.geom_type != "Polygon" or p.is_empty or downtown.contains(p.centroid):
+            continue
+        pm = scan.poly_m(p)
+        if pm.area < M["min_area_m2"] or not scan_box.contains(pm.centroid):
+            continue
+        if sum(osm_all[j].intersection(pm).area for j in osm_tree.query(pm)) >= M["city_osm_share"] * pm.area:
+            continue
+        if any(q.intersection(pm).area > M["dup_share"] * pm.area for q in [drawn[j] for j in tree.query(pm)]):
+            continue
+        lv, cov = levels_of(scan, pm)
+        if lv is None:
+            n_city_gone += 1
+            continue
+        n_city += 1
+        rows.append({"id": "c%d" % oid, "st": "city2017+scan", "cov": round(cov, 2), "p90": lv[-1][0],
+                     "g": scan.poly_ll(pm.simplify(0.3)), "lv": lv})
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks south of Lady Bird Lake, outside data/outer/downtown_massing.json. Written by "
                            "scripts/bake_southbank_massing.py; read by v2/city-worker.js like downtown_massing.json.",
-                   "sources": {"outlines": "OpenStreetMap contributors (ODbL 1.0), fetched %s"
+                   "sources": {"outlines": "OpenStreetMap contributors (ODbL 1.0), fetched %s; City of Austin building footprints "
+                                           "2017 where OSM has none"
                                            % osm.get("osm3s", {}).get("timestamp_osm_base"),
                                "scan": "Bexar & Travis Counties Lidar 2021 (TxGIO StratMap), CC0 1.0, through "
                                        "data/outer/downtown_scan_2m.png"},
                    "frame": FRAME, "dials": M,
-                   "counts": {"rows": len(rows), "already_downtown": n_dup, "no_scan_no_height": n_noscan},
+                   "counts": {"rows": len(rows), "already_downtown": n_dup, "no_scan_no_height": n_noscan,
+                              "city_only": n_city, "city_only_gone_by_2021": n_city_gone},
                    "rows": rows}, fo, separators=(",", ":"))
-    print("%d rows (%d already downtown, %d with neither scan nor height) -> %s (%d KB)"
-          % (len(rows), n_dup, n_noscan, OUT, os.path.getsize(OUT) // 1024))
+    print("%d rows (%d already downtown, %d with neither scan nor height; %d City-only outlines, %d of them gone by 2021 "
+          "left out) -> %s (%d KB)" % (len(rows), n_dup, n_noscan, n_city + n_city_gone, n_city_gone, OUT,
+                                       os.path.getsize(OUT) // 1024))
 
 
 if __name__ == "__main__":
