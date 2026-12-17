@@ -46,7 +46,7 @@ if (params.get('moment')) {
       if (!all.moments[m]) throw new Error('no moment named ' + m);
       spec = { name: m, ...all.moments[m] };
     }
-    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
+    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'mh', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
     if (params.get('wb')) { const [r, b] = params.get('wb').split(',').map(Number); spec.wb = [r, 1, b]; }   // ?wb=1.1,0.9: the camera's white balance
     spec.utcMs = austinToUtc(spec.time);
     if (!Number.isFinite(spec.utcMs)) throw new Error('cannot read the time ' + spec.time);
