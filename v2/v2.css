@@ -90,6 +90,8 @@ body.moving #hud { opacity: .35; }
 
 /* the Explore menu sits where the old app's does, minus the graphics button it sat beside */
 #explore { left: calc(16px + var(--safe-left)) !important; }
+/* ...and its panel under it, not 56px to its left (../explore.css places it for the old app's button at 72px: here it opened 40px off the screen) */
+#explore-panel { left: 0; }
 
 /* names over the city */
 #labels { position: absolute; inset: 0; pointer-events: none; }
