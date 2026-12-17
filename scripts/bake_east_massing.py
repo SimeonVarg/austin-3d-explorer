@@ -277,6 +277,40 @@ def osm_candidates(frames, city_rings):
     return out
 
 
+GARAGE_MIN_OVERLAP = 0.3   # a row is a garage when an OSM parking building covers this share of its outline
+
+
+def is_parking(t):
+    """An OSM building way's tags say it is a parking garage."""
+    return t.get("building") in ("parking", "garage_multi", "carport_multi") or t.get("parking") in ("multi-storey", "multistorey") \
+        or (t.get("amenity") == "parking" and "building" in t)
+
+
+def tag_garages(rows, osm=None):
+    """k: 'parking' on each row whose outline an OpenStreetMap parking garage covers by GARAGE_MIN_OVERLAP or more (v2/city-worker.js
+    draws those with open garage decks, not apartment windows). Returns how many."""
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+    polys = []
+    for w in (osm if osm is not None else fetch_osm()):
+        g = w.get("geometry")
+        if g and len(g) >= 4 and is_parking(w.get("tags", {})):
+            p = Polygon([(q["lon"], q["lat"]) for q in g])
+            if p.is_valid and p.area > 0:
+                polys.append(p)
+    if not polys:
+        return 0
+    tree, n = STRtree(polys), 0
+    for r in rows:
+        p = Polygon(r["g"][0])
+        if not p.is_valid or p.area <= 0:
+            continue
+        if any(polys[i].intersection(p).area >= GARAGE_MIN_OVERLAP * p.area for i in tree.query(p)):
+            r["k"] = "parking"
+            n += 1
+    return n
+
+
 def lidar_heights():
     """{OSM way id: metres} from data/outer/lidar_outlines.json (scripts/lidar_outlines.py): the 2021 scan's roof minus the
     ground around it, only where the scan classed most of the outline as building (else it was not built yet, or is trees)."""
@@ -407,7 +441,7 @@ def main():
 
     seen, rows, city_rings = set(), [], []
     n = dict(west_gone=0, west_scan=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
-             scan_corrected=0, taken_rest=0)
+             scan_corrected=0, taken_rest=0, scan_height=0)
     scan = json.load(open(LIDAR_CITY, encoding="utf-8"))["blocks"] if os.path.exists(LIDAR_CITY) else {}
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
 
@@ -473,11 +507,20 @@ def main():
         big = max(parts, key=lambda g: g.area)
         return [sb_scan.poly_ll(big.simplify(0.3))[0]]
 
+    # downtown's bake measures its districts in the same scan file, so it can only judge a centre inside the scan's DATA. Two of
+    # its districts reach past it (Rainey Street runs down to the lake below 30.2541, the north ones pass 30.2813): until Dec 17 a
+    # centre there was left to downtown, which has no unit for it, and was nobody's (a 47 m 2017 City block on the lake by I-35, below Rainey Street).
+    def downtown_judges(x, y):
+        if not downtown(x, y):
+            return False
+        mx, my = sb_scan.to_m(x, y)
+        return _box[0] + 4 <= mx <= _box[2] - 4 and _box[1] + 4 <= my <= _box[3] - 4
+
     def keep(name, fr, cx, cy, outer, h):
         """None = a row; else the reason it is left out (the same rules for both sources)"""
         if inside(SOUTHBANK_FRAME, cx, cy):
             return "southbank"
-        if downtown(cx, cy):
+        if downtown_judges(cx, cy):
             return "downtown"
         if taken(outer):
             return "taken"
@@ -522,8 +565,13 @@ def main():
                     and abs(sc["p90"] - h) > CITY_SCAN_DIFF_M:
                 h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
                 n["scan_corrected"] += 1
+            elif h is None and sc and sc.get("p90") is not None \
+                    and sc["p50"] >= CITY_SCAN_UNIFORM * sc["p90"]:
+                h, src = sc["p90"], "city21"      # no 2017 height at all (33 outlines over 400 m2): the 2021 scan's roof
+                #                                   (a p90 exists only where the scan classed enough points inside as building)
+                n["scan_height"] += 1
             why = keep(name, fr, cx, cy, outer, h)
-            if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown(cx, cy):
+            if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown_judges(cx, cy):
                 part = rest_of(outer)
                 if part:
                     n["taken_rest"] += 1
@@ -593,6 +641,7 @@ def main():
         rows[:] = [r for r in rows if r["id"] not in gone]
     o["replaced"] = len(gone)
     n["osm"] = o
+    n["garages"] = tag_garages(rows)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "

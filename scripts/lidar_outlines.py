@@ -64,8 +64,7 @@ def targets():
     out = []
     for w, ring, (name, fr), cover in B.osm_candidates(frames, city):
         cx, cy = B.centroid(ring)
-        if name == "east" and cx <= B.i35_lon(cy):
-            continue
+        # (until Dec 17 a centre west of I-35 in the east frame was skipped here; the bake stopped leaving those out that day)
         if B.inside(B.SOUTHBANK_FRAME, cx, cy) or taken(ring) or B.ring_area_m2(ring) < MIN_AREA_M2:
             continue
         out.append({"id": w["id"], "ring": ring, "a": B.ring_area_m2(ring)})
