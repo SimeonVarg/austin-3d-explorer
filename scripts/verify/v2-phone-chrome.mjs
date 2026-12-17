@@ -12,7 +12,8 @@
  * Asserts:
  *   0. phone and desktop: no shown name lies under a page button or panel (the "Where should I live?" pill, Explore, the joystick...);
  *   1. phone (touch): the card of a shown name lies inside the screen and overlaps none of the joystick, BOOST, the hint line;
- *   2. phone and desktop: the open Explore menu lies inside the screen (left >= 0, right <= width).
+ *   2. phone and desktop: the open Explore menu lies inside the screen (left >= 0, right <= width);
+ *   3. phone: a card left open closes when the "Where should I live?" sheet opens (it stuck out half-cut above the sheet).
  * Fails on main of 2026-12-17 (a name under BOOST 1729 px2; card over joystick 10000 px2, BOOST 4096 px2, hint 8234 px2; menu left -40 px).
  */
 import { chromium } from 'playwright-core';
@@ -58,7 +59,15 @@ for (const S of SIZES) {
           const a = Math.max(0, Math.min(c.right, q.right) - Math.max(c.left, q.left)) * Math.max(0, Math.min(c.bottom, q.bottom) - Math.max(c.top, q.top));
           if (a > 0) res.cardHits.push(`${id} ${Math.round(a)} px2`);
         }
-        card.querySelector('.x')?.click(); await new Promise((ok) => setTimeout(ok, 300));
+        // 3. with the card still open, the finder's pill: the card must close (one sheet at a time on a phone)
+        const pill = document.getElementById('fd-pill');
+        if (vis(pill) && matchMedia('(max-width: 640px)').matches) {
+          pill.click(); await new Promise((ok) => setTimeout(ok, 900));
+          res.cardUnderFinder = vis(card) && vis(document.getElementById('finder')) ? box(card) : null;
+          res.finderOpened = vis(document.getElementById('finder'));
+          document.querySelector('#finder .fd-hide')?.click(); await new Promise((ok) => setTimeout(ok, 400));
+        }
+        if (vis(card)) { card.querySelector('.x')?.click(); await new Promise((ok) => setTimeout(ok, 300)); }
       }
     }
     // 2. the Explore menu, opened by its own button
@@ -74,6 +83,8 @@ for (const S of SIZES) {
     else {
       if (!inside(r.card)) fails.push(`phone: card not inside the screen ${JSON.stringify(r.card)}`);
       if (r.cardHits.length) fails.push(`phone: card under the drive controls: ${r.cardHits.join(', ')}`);
+      if (!r.finderOpened) fails.push('phone: the finder did not open from its pill');
+      else if (r.cardUnderFinder) fails.push(`phone: the card stayed open behind the finder's sheet ${JSON.stringify(r.cardUnderFinder)}`);
     }
   }
   if (!r.explore) fails.push(`${name}: the Explore menu did not open`);
@@ -83,4 +94,4 @@ await browser.close();
 console.log(JSON.stringify(out));
 if (errs.length) console.log('page errors:', errs.slice(0, 5).join(' | '));
 if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
-console.log('PASS v2-phone-chrome: names clear of the page buttons; card clear of the joystick/BOOST/hint on a phone; Explore menu on screen (phone, desktop)');
+console.log('PASS v2-phone-chrome: names clear of the page buttons; card clear of the joystick/BOOST/hint on a phone; Explore menu on screen (phone, desktop); the card closes when the finder opens (phone)');

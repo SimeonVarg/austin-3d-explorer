@@ -1755,6 +1755,9 @@ canvas.addEventListener('pointerup', (e) => {
   if (moved < 6 && ms < 500) labels.pick(e.clientX, e.clientY);
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !cardEl.hidden) labels.close(); });
+// a phone has room for one sheet: the apartment finder and the Explore menu ask the others to close as they open (../js/finder.js,
+// ../js/explore.js). The card did not listen, so a card left open stuck out half-cut above the finder's sheet (2026-12-17).
+addEventListener('menus:close-panels', () => { if (!cardEl.hidden) labels.close(); });
 
 // the old app's apartment finder (js/finder.js, unchanged), on maplite.js
 import('./finder-boot.js').catch((e) => console.warn('[v2] finder', e.message));
