@@ -101,14 +101,14 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
 
   // ── the heads ──
   const H = L.HEAD, hFade = phone ? LAMP_LOOK.FADE_M_PHONE : LAMP_LOOK.FADE_M;
-  const uHead = { value: new THREE.Vector3() };
+  const uHead = { value: new THREE.Vector3() }, uGain = { value: 1 };
   // drawn as GL points, one vertex a lamp: as instanced quads (4 vertices a lamp) the same 34,000 heads cost 4.5-5.7 ms a frame on
   // the Iris 655 at 2560 (the cost followed the instance count, not the pixels); a point costs one vertex
   const hMat = H && H.ON ? new THREE.PointsMaterial({ color: 0x000000, transparent: true, depthWrite: true, depthTest: true,
     blending: THREE.AdditiveBlending, fog: true, sizeAttenuation: false }) : null;
   if (hMat) {
     hMat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uRes: uni.uRes, uHead, uLevel: uni.uLevel });
+      Object.assign(sh.uniforms, { uRes: uni.uRes, uHead, uGain, uLevel: uni.uLevel });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 attribute float iCls;
@@ -126,13 +126,13 @@ varying float vAmp;`)
         .replace('gl_PointSize = size;', `gl_PointSize = 2.0 * ${f(H.REACH)} * hsPx;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-uniform vec3 uHead;
+uniform vec3 uHead; uniform float uGain;
 varying float vAmp;`)
         .replace('#include <opaque_fragment>', `
   vec2 hq = (gl_PointCoord * 2.0 - 1.0) * ${f(H.REACH)};
   float r2 = dot(hq, hq);
   if (r2 > ${f(H.REACH ** 2)}) discard;   // only the round point writes depth, not its square
-  outgoingLight = uHead * (exp(-0.5 * r2) * (1.0 - smoothstep(${f((H.REACH - 0.5) ** 2)}, ${f(H.REACH ** 2)}, r2)) * vAmp);
+  outgoingLight = uHead * uGain * (exp(-0.5 * r2) * (1.0 - smoothstep(${f((H.REACH - 0.5) ** 2)}, ${f(H.REACH ** 2)}, r2)) * vAmp);
   diffuseColor.a = 1.0;
   #include <opaque_fragment>`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
@@ -171,7 +171,9 @@ varying float vAmp;`)
       hg.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); hg.setAttribute('iCls', new THREE.BufferAttribute(d.cls, 1));
       hMesh = new THREE.Points(hg, hMat);
       hMesh.name = 'street lamp heads'; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
-      hMesh.onBeforeRender = mesh.onBeforeRender;
+      // the water's mirror shows the heads (v2/water.js): a night lake carries the shore's lights, at the light the screen clips
+      hMesh.userData.reflect = true;
+      hMesh.onBeforeRender = (r, s, cam) => { mesh.onBeforeRender(r); uGain.value = cam.userData.waterMirror ? (H.MIRROR_GAIN ?? 1) : 1; };
       group.add(hMesh);
     }
     update();

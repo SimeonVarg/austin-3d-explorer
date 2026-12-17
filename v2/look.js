@@ -165,7 +165,10 @@ export const LOOK = {
     DECK_EDGE_M: 1,               // on a raised deck the light ends this far outside the lamp's kerb
     // the lamp heads past v2/lamps.js's reach (v2/street-light.js): GLOW = the 3D cobra glass's radiance (lamps.js GLOW[1]),
     // R_M its size as a Gaussian sigma, Y_M its height (lamps.js ARM_Y), drawn out to REACH sigmas. ?lampheads=0 = none
-    HEAD: { ON: true, GLOW: 1.9e-3, R_M: 0.2, Y_M: 8.9, REACH: 3, LEVEL_POW: 1.5 },
+    // MIRROR_GAIN: the heads as the water's mirror sees them (v2/water.js). On the screen a head's core is clipped white; the mirror
+    // is spread over the ripples BEFORE the clip, so it needs the light the clip throws away, or a lamp's reflection averages to
+    // nothing (measured: at 1 the lamps changed 0.05 % of the Lady Bird Lake view's pixels, no streak to be seen)
+    HEAD: { ON: true, GLOW: 1.9e-3, R_M: 0.2, Y_M: 8.9, REACH: 3, LEVEL_POW: 1.5, MIRROR_GAIN: 12 },
     CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.2],
       unclassified: [60, 0.15], living_street: [40, 0.2], service: [50, 0.06], default: [55, 0.15] },
   },
