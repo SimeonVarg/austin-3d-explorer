@@ -22,6 +22,7 @@ const SOURCES = {
   walk: 'walk_graph.json',
 };
 const DEFAULT_HEIGHT_M = 9;       // an outline with no height anywhere
+let N_OUTER_WALLS = 0;            // outer blocks whose walls LOOK.OUTER_WALLS coloured (stats.buildings.outerWalls)
 const MIN_HEIGHT_M = 2.5;
 // Plain massing rows whose upper scan levels belong to a NEIGHBOUR's Blender model, not to them: their levels above this height (m) are
 // left out in v2. w516271470, The Independent's podium: the 2021 scan put The Independent's own east overhang (levels at 116 and 172.6 m)
@@ -167,7 +168,9 @@ async function buildBuildings() {
   // picked by the block's id, so a block keeps its colour on every visit
   const OW = LOOK.OUTER_WALLS || { ON: false }, PAL = OW.ON ? campus.features.map((f) => f.properties && f.properties.wd).filter(Boolean) : [];
   const wallOf = (id) => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return PAL[(h >>> 0) % PAL.length]; };
-  let nWalls = 0;
+  N_OUTER_WALLS = 0;
+  // the next add()'s outer wall hue and its tint (set per row below, used once: a variable, so add()'s arguments stay as they were)
+  let OUTER_WD = null, OUTER_WT = 0;
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   const ROOFS = (await roofsP).roofs || {};
@@ -193,11 +196,11 @@ async function buildBuildings() {
       CO.polyRing.push(CO.ringStart.length - 1); CO.polyTop.push(lv.y1); CO.polyId.push(k);
     }
   };
-  const add = (id, polys, levels, wd, rd, roofLin, wt = T, facCls = -1) => {
+  const add = (id, polys, levels, wd, rd, roofLin, facCls = -1) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
     const buf = tiles(out, keyOf(cx, cz));
-    const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), wt) : WALL);
+    const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), T) : OUTER_WD ? mix(WALL, hueOf(OUTER_WD, WALL), OUTER_WT) : WALL); OUTER_WD = null;
     const roofC = to8(roofLin ? mix(ROOF, roofLin, OR.STRENGTH) : rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
@@ -248,7 +251,7 @@ async function buildBuildings() {
     }
     const pr = OR.ON && ROOFS[String(r.id)];
     const wd = PAL.length && outer.has(r) ? wallOf(r.id) : null;
-    if (wd) nWalls++;
+    if (wd) { N_OUTER_WALLS++; OUTER_WD = wd; OUTER_WT = OW.TINT; }
     const garage = r.k === 'parking' && LOOK.FACADE.GARAGE_CLASS != null && LOOK.FACADE.GARAGE_ON !== false;
     const shop = r.k === 'retail' && LOOK.FACADE.RETAIL_CLASS != null && LOOK.FACADE.RETAIL_ON !== false;
     const typed = !garage && !shop && LOOK.FACADE.TYPES_ON !== false && LOOK.FACADE.TYPE_CLASS ? LOOK.FACADE.TYPE_CLASS[r.k] : null;
@@ -256,7 +259,7 @@ async function buildBuildings() {
     if (shop) nShops++;
     if (typed != null) nTyped[r.k] = (nTyped[r.k] || 0) + 1;
     if (r.fl > 0 && LOOK.FACADE.OSM_FLOORS !== false) { FLOORS = r.fl; nFloors++; }
-    add(String(r.id), polys, levels, wd, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, OW.TINT,
+    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null,
       garage ? LOOK.FACADE.GARAGE_CLASS : shop ? LOOK.FACADE.RETAIL_CLASS : typed != null ? typed : -1);
     if (pr) nRoofs++;
     nDown++;
@@ -268,7 +271,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, outerWalls: nWalls, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
@@ -383,6 +386,7 @@ onmessage = async (ev) => {
   // Order = what the eye needs first.
   await step('roads', buildRoads);
   await step('buildings', buildBuildings);
+  if (stats.buildings) stats.buildings.outerWalls = N_OUTER_WALLS;
   await step('sidewalks', buildSidewalks);
   postMessage({ type: 'done', stats, ms: Math.round(performance.now() - t0) });
 };
