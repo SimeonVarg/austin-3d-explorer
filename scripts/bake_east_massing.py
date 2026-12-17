@@ -65,13 +65,18 @@ FRAME = dict(minlon=-97.7450, minlat=30.2250, maxlon=-97.6950, maxlat=30.2950)
 #   west  = Clarksville and Old West Austin, west of downtown's districts to MoPac
 MORE_FRAMES = {
     "north": dict(minlon=-97.7650, minlat=30.2830, maxlon=-97.7000, maxlat=30.3250),
-    "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2500),
+    "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2515),   # up to the south bank's scan edge
     "west": dict(minlon=-97.7750, minlat=30.2500, maxlon=-97.7560, maxlat=30.2900),
 }
 CAMPUS = os.path.join(ROOT, "data", "snapshots", "2026-09-15", "buildings.detailed.geojson")
 DOWNTOWN = os.path.join(ROOT, "data", "outer", "downtown_massing.json")
 SOUTHBANK = os.path.join(ROOT, "data", "outer", "southbank_massing.json")
-SOUTHBANK_FRAME = dict(minlon=-97.7640, minlat=30.2500, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
+# The part of the south-bank frame bake_southbank_massing.py really measures: its frame cut to where its scan file
+# (data/outer/downtown_scan_2m.png) reaches, west edge -97.75767, south edge 30.25143. Until Dec 17 this was its whole frame,
+# (-97.7640, 30.2500 to -97.7320, 30.2640), and the strip it cannot measure (South Lamar's Gibson Flats and the Alamo
+# Drafthouse; the blocks just north of 30.2514 on South Congress) was nobody's: flat photo. A centre in the thin seam is
+# safe both ways: taken() drops an outline that overlaps one of the south bank's.
+SOUTHBANK_FRAME = dict(minlon=-97.7577, minlat=30.2515, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
 # I-35's east edge (data/roads.geojson, the I 35 ways: the largest longitude in each 0.005-degree band of latitude): a centre
 # west of it is downtown's or campus's, never this bake's (north of downtown the highway bends east past the stadium)
 I35_EAST = [[30.24, -97.73584], [30.245, -97.73455], [30.25, -97.73488], [30.255, -97.73616], [30.26, -97.73545], [30.265, -97.73386], [30.27, -97.73166], [30.275, -97.72975], [30.28, -97.72747], [30.285, -97.72409], [30.29, -97.72168], [30.295, -97.71763], [30.3, -97.71607]]
