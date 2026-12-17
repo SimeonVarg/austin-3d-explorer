@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""bake_east_massing.py -- East Austin and East Riverside (east of I-35), as plain blocks.
+"""bake_east_massing.py -- the city around downtown and campus, as plain blocks: East Austin and East Riverside
+(east of I-35), and since then north (Hyde Park to 45th St), south (Bouldin, SoCo, S Lamar) and west (Clarksville).
 
     City of Austin building footprints 2017 (ArcGIS feature service, the one
     scripts/bake_massing.py already reads; ELEVATION - BASE_ELEVATION = height)
@@ -13,8 +14,9 @@ flat aerial photograph: warehouses, apartment blocks and churches lie on the
 ground with tree crowns standing on them. The repo's 2 m scan PNG ends at
 -97.729, so the heights come from the City's own 2017 footprints instead.
 
-WHAT. Each outline in FRAME whose centre is outside the downtown districts (and
-outside the south-bank bake's frame) and that has a height becomes one row in
+WHAT. Each outline in FRAME or MORE_FRAMES whose centre is outside the downtown districts
+(and outside the south-bank bake's frame) and that overlaps no building the app already has
+(taken_outlines: campus, downtown and south-bank blocks) and that has a height becomes one row in
 downtown_massing.json's schema (one level, its top = the City's height). A house
 (lower than SMALL_BELOW_M AND smaller than SMALL_AREA_M2, the south bank's
 dials) is left out: a field of boxes read worse than the photograph's roofs.
@@ -30,6 +32,7 @@ The app fetches the output, not the source.
 import json
 import math
 import os
+import time
 import urllib.parse
 import urllib.request
 
@@ -43,6 +46,19 @@ FT = 0.3048
 
 # I-35 to Airport Blvd / Pleasant Valley, Oltorf (East Riverside, south of the lake) to 38th 1/2 St
 FRAME = dict(minlon=-97.7450, minlat=30.2250, maxlon=-97.6950, maxlat=30.2950)
+# The other sides, where every building was flat photo too (the same rule; nothing west of I-35 here is downtown's, the
+# campus file's or the south bank's: a centre inside or overlapping one of their outlines is left to them, see taken()):
+#   north = north of campus and downtown to 45th St (Hyde Park, North University, the Drag's north end, Hancock, Mueller's west)
+#   south = Bouldin, South Congress, South Lamar, below the south-bank frame to Oltorf
+#   west  = Clarksville and Old West Austin, west of downtown's districts to MoPac
+MORE_FRAMES = {
+    "north": dict(minlon=-97.7650, minlat=30.2830, maxlon=-97.7000, maxlat=30.3250),
+    "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2500),
+    "west": dict(minlon=-97.7750, minlat=30.2500, maxlon=-97.7560, maxlat=30.2900),
+}
+CAMPUS = os.path.join(ROOT, "data", "snapshots", "2026-09-15", "buildings.detailed.geojson")
+DOWNTOWN = os.path.join(ROOT, "data", "outer", "downtown_massing.json")
+SOUTHBANK = os.path.join(ROOT, "data", "outer", "southbank_massing.json")
 SOUTHBANK_FRAME = dict(minlon=-97.7640, minlat=30.2500, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
 # I-35's east edge (data/roads.geojson, the I 35 ways: the largest longitude in each 0.005-degree band of latitude): a centre
 # west of it is downtown's or campus's, never this bake's (north of downtown the highway bends east past the stadium)
@@ -116,12 +132,87 @@ def fetch(bbox):
             "resultRecordCount": "1000", "resultOffset": str(offset),
         }
         req = urllib.request.Request(CITY_URL + "?" + urllib.parse.urlencode(p), headers=UA)
-        d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+        for attempt in range(5):         # the service drops a connection now and then
+            try:
+                d = json.loads(urllib.request.urlopen(req, timeout=120).read())
+                break
+            except OSError:
+                if attempt == 4:
+                    raise
+                time.sleep(5 * (attempt + 1))
         fs = d.get("features") or []
         feats.extend(fs)
         if not d.get("exceededTransferLimit") or not fs:
             return feats
         offset += len(fs)
+
+
+def fetch_frame(fr):
+    """Every footprint touching the frame, in TILE_DEG squares (the service pages at 1,000). BAKE_CACHE=<dir> keeps the
+    raw answers, so a second run with other dials does not ask the City again."""
+    cache = os.environ.get("BAKE_CACHE")
+    out, lon = [], fr["minlon"]
+    while lon < fr["maxlon"] - 1e-9:
+        lat = fr["minlat"]
+        while lat < fr["maxlat"] - 1e-9:
+            box = (round(lon, 4), round(lat, 4), round(min(lon + TILE_DEG, fr["maxlon"]), 4), round(min(lat + TILE_DEG, fr["maxlat"]), 4))
+            path = cache and os.path.join(cache, "fp_%s.json" % "_".join("%.4f" % v for v in box))
+            if path and os.path.exists(path):
+                fs = json.load(open(path))
+            else:
+                fs = fetch(box)
+                if path:
+                    json.dump(fs, open(path, "w"))
+            out.extend(fs)
+            lat += TILE_DEG
+        lon += TILE_DEG
+    return out
+
+
+def taken_outlines():
+    """A test: does this outline overlap a building the app already draws from another file (the campus outlines, downtown's
+    and the south bank's blocks)? Overlap = its centre or a corner inside one of theirs, or the centre of one of theirs inside
+    it. The city worker drops a row whose centre is inside a campus outline, but a City outline drawn a few metres off the
+    campus one would stand beside it as a double."""
+    rings = []
+    for f in json.load(open(CAMPUS, encoding="utf-8"))["features"]:
+        g = f.get("geometry")
+        if g:
+            for poly in (g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]):
+                rings.append(poly[0])
+    for path in (DOWNTOWN, SOUTHBANK):
+        for r in json.load(open(path, encoding="utf-8")).get("rows", []):
+            g = r.get("g")
+            if not g:
+                continue
+            c = g["coordinates"] if isinstance(g, dict) else g
+            polys = c if isinstance(c[0][0][0], list) else [c]
+            for poly in polys:
+                rings.append(poly[0])
+    G, grid = 0.002, {}
+    for r in rings:
+        xs, ys = [p[0] for p in r], [p[1] for p in r]
+        item = (min(xs), min(ys), max(xs), max(ys), r, centroid(r))
+        for i in range(int(math.floor(item[0] / G)), int(math.floor(item[2] / G)) + 1):
+            for j in range(int(math.floor(item[1] / G)), int(math.floor(item[3] / G)) + 1):
+                grid.setdefault((i, j), []).append(item)
+
+    def taken(outer):
+        xs, ys = [p[0] for p in outer], [p[1] for p in outer]
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        cx, cy = centroid(outer)
+        near = {}
+        for i in range(int(math.floor(x0 / G)), int(math.floor(x1 / G)) + 1):
+            for j in range(int(math.floor(y0 / G)), int(math.floor(y1 / G)) + 1):
+                for it in grid.get((i, j), ()):
+                    near[id(it)] = it
+        for bx0, by0, bx1, by1, r, (rx, ry) in near.values():
+            if bx1 < x0 or bx0 > x1 or by1 < y0 or by0 > y1:
+                continue
+            if point_in_ring(cx, cy, r) or point_in_ring(rx, ry, outer) or any(point_in_ring(p[0], p[1], r) for p in outer[:-1]):
+                return True
+        return False
+    return taken
 
 
 def main():
@@ -146,59 +237,59 @@ def main():
                     return True
         return False
 
+    taken = taken_outlines()
+
     seen, rows = set(), []
-    n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0)
-    lon = FRAME["minlon"]
-    while lon < FRAME["maxlon"]:
-        lat = FRAME["minlat"]
-        while lat < FRAME["maxlat"]:
-            for f in fetch((lon, lat, min(lon + TILE_DEG, FRAME["maxlon"]), min(lat + TILE_DEG, FRAME["maxlat"]))):
-                a = f["attributes"]
-                oid = a.get("OBJECTID")
-                if oid in seen:
-                    continue
-                seen.add(oid)
-                n["features"] += 1
-                rr = (f.get("geometry") or {}).get("rings") or []
-                if not rr:
-                    continue
-                outer = max(rr, key=ring_area_m2)
-                cx, cy = centroid(outer)
-                if not inside(FRAME, cx, cy):
-                    n["outside"] += 1
-                    continue
-                if cx <= i35_lon(cy):
-                    n["west_of_i35"] += 1
-                    continue
-                if inside(SOUTHBANK_FRAME, cx, cy):
-                    n["southbank"] += 1
-                    continue
-                if downtown(cx, cy):
-                    n["downtown"] += 1
-                    continue
-                e, b = a.get("ELEVATION"), a.get("BASE_ELEVATION")
-                if e is None or b is None:
-                    n["no_height"] += 1
-                    continue
-                h = (e - b) * FT
-                ar = ring_area_m2(outer)
-                if ar < M["min_area_m2"] or h < M["min_height_m"] or h > M["max_height_m"]:
-                    n["too_small"] += 1
-                    continue
-                if h < M["SMALL_BELOW_M"] and ar < M["SMALL_AREA_M2"]:
-                    n["house"] += 1
-                    continue
-                g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
-                rows.append({"id": "e%d" % oid, "src": "city", "a": round(ar), "p90": round(h, 1),
-                             "city_h": round(h, 1), "g": g, "lv": [[round(h, 1), None]]})
-            lat += TILE_DEG
-        lon += TILE_DEG
+    n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0)
+    frames = [("east", FRAME)] + list(MORE_FRAMES.items())
+    for name, fr in frames:
+        for f in fetch_frame(fr):
+            a = f["attributes"]
+            oid = a.get("OBJECTID")
+            if oid in seen:
+                continue
+            rr = (f.get("geometry") or {}).get("rings") or []
+            if not rr:
+                continue
+            outer = max(rr, key=ring_area_m2)
+            cx, cy = centroid(outer)
+            if not inside(fr, cx, cy):
+                continue                      # another frame's (or nobody's): counted there
+            seen.add(oid)
+            n["features"] += 1
+            if name == "east" and cx <= i35_lon(cy):
+                n["west_of_i35"] += 1
+                continue
+            if inside(SOUTHBANK_FRAME, cx, cy):
+                n["southbank"] += 1
+                continue
+            if downtown(cx, cy):
+                n["downtown"] += 1
+                continue
+            if taken(outer):
+                n["taken"] += 1
+                continue
+            e, b = a.get("ELEVATION"), a.get("BASE_ELEVATION")
+            if e is None or b is None:
+                n["no_height"] += 1
+                continue
+            h = (e - b) * FT
+            ar = ring_area_m2(outer)
+            if ar < M["min_area_m2"] or h < M["min_height_m"] or h > M["max_height_m"]:
+                n["too_small"] += 1
+                continue
+            if h < M["SMALL_BELOW_M"] and ar < M["SMALL_AREA_M2"]:
+                n["house"] += 1
+                continue
+            g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
+            rows.append({"id": "e%d" % oid, "src": "city", "a": round(ar), "p90": round(h, 1),
+                         "city_h": round(h, 1), "g": g, "lv": [[round(h, 1), None]]})
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
-        json.dump({"note": "Plain blocks east of I-35, outside data/outer/downtown_massing.json. Written by "
+        json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "
                            "scripts/bake_east_massing.py; read by v2/city-worker.js like downtown_massing.json.",
                    "sources": {"outlines_and_heights": "City of Austin building footprints 2017 (City of Austin open data)"},
-                   "frame": FRAME, "dials": M, "counts": dict(n, rows=len(rows)), "rows": rows},
+                   "frame": FRAME, "more_frames": MORE_FRAMES, "dials": M, "counts": dict(n, rows=len(rows)), "rows": rows},
                   fo, separators=(",", ":"))
     print("%d rows; %s -> %s (%d KB)" % (len(rows), n, OUT, os.path.getsize(OUT) // 1024))
 

@@ -1,14 +1,15 @@
 /**
- * v2-east.mjs - East Austin stands up: the buildings east of I-35 (data/outer/east_massing.json, scripts/bake_east_massing.py)
- * are drawn as blocks, not left as the flat aerial photograph.
+ * v2-east.mjs - East Austin (and north, south and west of the centre) stands up: the buildings around downtown and campus
+ * (data/outer/east_massing.json, scripts/bake_east_massing.py) are drawn as blocks, not left as the flat aerial photograph.
  *
  *   VERIFY_GL=hardware VERIFY_URL=http://127.0.0.1:8442 node scripts/verify/v2-east.mjs
  *
  * 1. the city worker reads the file: its rows arrive (city.stats.eastRows >= 1000)
  * 2. the camera's collision field (built from the same blocks the city draws) stands at least 80 % of the bake's height within 15 m of the
- *    middle of the five largest rows: they are really there, at their height
- * 3. no row's middle lies west of I-35 (downtown and campus own that side)
+ *    middle of the five largest rows, and of the largest row of each other frame (north, south, west): they are really there, at their height
+ * 3. no row's middle lies inside a campus outline or a downtown block (they already stand there: a row there would be a double)
  * 4. ?east=0 draws none of them (the switch reaches the worker)
+ * 5. at least 1,500 rows lie north, south or west of the centre (the frames past East Austin; the bake before them had none)
  * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there).
  */
 import { chromium } from 'playwright-core';
@@ -16,10 +17,20 @@ import { readFile } from 'node:fs/promises';
 import { launch, BASE } from './chrome.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../data/outer/east_massing.json', import.meta.url), 'utf8'));
-const big = [...data.rows].sort((a, b) => b.a - a.a).slice(0, 5).map((r) => {
-  const ring = r.g[0]; const n = ring.length - 1;
-  return { id: r.id, h: r.p90, lon: ring.slice(0, n).reduce((s, p) => s + p[0], 0) / n, lat: ring.slice(0, n).reduce((s, p) => s + p[1], 0) / n };
-});
+const mid = (r) => { const ring = r.g[0]; const n = ring.length - 1; return [ring.slice(0, n).reduce((s, p) => s + p[0], 0) / n, ring.slice(0, n).reduce((s, p) => s + p[1], 0) / n]; };
+const inBox = (f, [x, y]) => f.minlon <= x && x <= f.maxlon && f.minlat <= y && y <= f.maxlat;
+const byArea = [...data.rows].sort((a, b) => b.a - a.a);
+const picks = [...byArea.slice(0, 5), ...Object.values(data.more_frames || {}).map((f) => byArea.find((r) => inBox(f, mid(r)))).filter(Boolean)];
+// a point INSIDE the outline (a courtyard block's vertex mean lies in its courtyard): the middle of the widest span of the outline
+// along the line of latitude through its vertex mean
+const inner = (r) => {
+  const ring = r.g[0], [, y] = mid(r), xs = [];
+  for (let i = 0; i < ring.length - 1; i++) { const [x0, y0] = ring[i], [x1, y1] = ring[i + 1]; if ((y0 > y) !== (y1 > y)) xs.push(x0 + ((x1 - x0) * (y - y0)) / (y1 - y0)); }
+  xs.sort((a, b) => a - b); let best = [mid(r)[0], 0];
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > best[1]) best = [(xs[i] + xs[i + 1]) / 2, xs[i + 1] - xs[i]];
+  return [best[0], y];
+};
+const big = picks.map((r) => { const [lon, lat] = inner(r); return { id: r.id, h: r.p90, lon, lat }; });
 let ok = true;
 const check = (c, msg) => { console.log((c ? 'PASS ' : '*FAIL ') + msg); ok &&= !!c; };
 
@@ -38,14 +49,21 @@ async function load(q) {
   return res;
 }
 
+const outer = data.rows.filter((r) => Object.values(data.more_frames || {}).some((f) => inBox(f, mid(r)))).length;
+check(outer >= 1500, `rows north, south and west of the centre: ${outer}`);
 const on = await load('');
 check((on.stats.eastRows || 0) >= 1000, `east rows read by the city worker: ${on.stats.eastRows} (file: ${data.rows.length})`);
 big.forEach((b, i) => check(on.h[i] >= 0.8 * b.h, `${b.id} (${b.lon.toFixed(4)}, ${b.lat.toFixed(4)}): stands ${on.h[i].toFixed(1)} m (bake ${b.h} m)`));
-const I35 = data.rows.filter((r) => r.g[0][0][0] < -97.7375).length;
-check(I35 === 0, `rows west of -97.7375 (I-35's most westerly point in the frame): ${I35}`);
+const ringsOf = (g) => { const c = g.coordinates || g; return (typeof c[0][0][0] === 'number' ? [c] : c).map((p) => p[0]); };
+const inRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-30) + xi) c = !c; } return c; };
+const campus = JSON.parse(await readFile(new URL('../../data/snapshots/2026-09-15/buildings.detailed.geojson', import.meta.url), 'utf8'));
+const downtown = JSON.parse(await readFile(new URL('../../data/outer/downtown_massing.json', import.meta.url), 'utf8'));
+const theirs = [...campus.features.filter((f) => f.geometry).flatMap((f) => ringsOf(f.geometry)), ...downtown.rows.filter((r) => r.g).flatMap((r) => ringsOf(r.g))];
+const doubles = data.rows.filter((r) => { const [x, y] = mid(r); return theirs.some((t) => inRing(x, y, t)); });
+check(doubles.length === 0, `rows whose middle is inside a campus outline or a downtown block: ${doubles.length}${doubles.length ? ' (' + doubles.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
 const off = await load('&east=0');
 check(!off.stats.eastRows, `?east=0: ${off.stats.eastRows || 0} rows`);
-check(off.h.every((h, i) => h < 0.5 * big[i].h), `?east=0: the five largest are flat again (${off.h.map((h) => h.toFixed(0)).join(', ')} m)`);
+check(off.h.every((h, i) => h < 0.5 * big[i].h), `?east=0: all ${big.length} are flat again (${off.h.map((h) => h.toFixed(0)).join(', ')} m)`);
 await browser.close();
 console.log(ok ? 'v2-east: PASS' : 'v2-east: FAIL');
 process.exit(ok ? 0 : 1);
