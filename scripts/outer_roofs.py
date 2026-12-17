@@ -77,17 +77,9 @@ def fetch(box, path):
     raise SystemExit("aerial export failed for " + path)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--cache", default=os.path.join("/tmp", "outer_roofs_cache"))
-    a = ap.parse_args()
-    os.makedirs(a.cache, exist_ok=True)
-
-    rows = []
-    for src in SOURCES:
-        for r in json.load(open(src, encoding="utf-8"))["rows"]:
-            if r.get("g") and r.get("p90"):
-                rows.append(r)
+def measure(rows, cache):
+    """{id: the aerial's median linear rgb x 1000 inside the inset outline} for rows {id, g: [outer ring lon/lat, ...], p90},
+    and how many were too small. scripts/campus_roofs.py measures the campus file's buildings with it too."""
     k = 1 / math.cos(math.radians(LAT_REF))   # mercator metres per ground metre here
     mpp = M_PER_PX * k
     span = CHUNK_PX * mpp
@@ -108,7 +100,7 @@ def main():
         pad = span / 4
         x0, y0 = ix * span - pad, iy * span - pad
         x1, y1 = (ix + 1) * span + pad, (iy + 1) * span + pad
-        path = os.path.join(a.cache, f"{x0:.1f}_{y0:.1f}_{x1:.1f}_{y1:.1f}.png")   # the box itself: a stale file can never be reused
+        path = os.path.join(cache, f"{x0:.1f}_{y0:.1f}_{x1:.1f}_{y1:.1f}.png")   # the box itself: a stale file can never be reused
         fetch((x0, y0, x1, y1), path)
         im = Image.open(path).convert("RGB")
         W, H = im.size
@@ -133,7 +125,21 @@ def main():
             out[str(r["id"])] = [int(round(v * 1000)) for v in med]
         if i % 20 == 0:
             print(f"  {i + 1}/{len(chunks)} boxes, {len(out)} roofs")
+    return out, n_small
 
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache", default=os.path.join("/tmp", "outer_roofs_cache"))
+    a = ap.parse_args()
+    os.makedirs(a.cache, exist_ok=True)
+
+    rows = []
+    for src in SOURCES:
+        for r in json.load(open(src, encoding="utf-8"))["rows"]:
+            if r.get("g") and r.get("p90"):
+                rows.append(r)
+    out, n_small = measure(rows, a.cache)
     L = np.array([0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] for v in out.values()]) / 1000
     doc = {
         "about": ("Roof colour of each plain block outside downtown (east_massing + southbank_massing ids): the median of the "

@@ -18,10 +18,12 @@ const SOURCES = {
   east: 'outer/east_massing.json',             // east of I-35 (scripts/bake_east_massing.py; houses already left out), same rows   // the south shore under the Lady Bird Lake camera (scripts/bake_southbank_massing.py), same rows
   roofs: 'outer/outer_roofs.json',           // the outer blocks' roof colours from the aerial (scripts/outer_roofs.py)
   pitched: 'outer/outer_pitched.json',       // the outer blocks with a pitched roof (scripts/outer_pitched.py)
+  campusRoofs: 'campus_roofs.json',          // the campus file's roof colours from the aerial (scripts/campus_roofs.py)
   overrides: 'building_overrides.json',   // its "exclude": true rows (stale footprints, by Overture id) are left out here too
   roads: 'roads.geojson',
   walk: 'walk_graph.json',
 };
+let N_CAMPUS_ROOFS = 0;            // campus-file buildings drawn with their measured roof colour (stats.buildings.campusRoofs)
 const DEFAULT_HEIGHT_M = 9;       // an outline with no height anywhere
 const MIN_HEIGHT_M = 2.5;
 // Plain massing rows whose upper scan levels belong to a NEIGHBOUR's Blender model, not to them: their levels above this height (m) are
@@ -262,6 +264,9 @@ async function buildBuildings() {
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   const ROOFS = (await roofsP).roofs || {};
+  // the campus file's roofs measured in the same aerial (LOOK.CAMPUS_ROOFS): the next add() takes CAMPUS_ROOF once, set per row below
+  const CR = LOOK.CAMPUS_ROOFS && LOOK.CAMPUS_ROOFS.ON ? (await getJSON(SOURCES.campusRoofs).catch(() => ({}))).roofs || {} : {};
+  let CAMPUS_ROOF = null; N_CAMPUS_ROOFS = 0;
   const PO = LOOK.PITCHED && LOOK.PITCHED.ON && LOOK.PITCHED.OUTER ? new Set((await getJSON(SOURCES.pitched).catch(() => ({}))).ids || []) : new Set();
   let nRoofs = 0;
   // stale footprints the repo already excludes (data/building_overrides.json, "exclude": true, keyed by Overture id): not drawn in v2 either
@@ -312,6 +317,7 @@ async function buildBuildings() {
   const add = (id, polys, levels, wd, rd, roofLin, roof = null, facCls = -1) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
+    if (CAMPUS_ROOF) { roofLin = CAMPUS_ROOF; CAMPUS_ROOF = null; }
     const buf = tiles(out, keyOf(cx, cz));
     const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), T) : WALL);
     const roofC = to8(roofLin ? mix(ROOF, roofLin, OR.STRENGTH) : rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
@@ -336,6 +342,7 @@ async function buildBuildings() {
     const polys = polysOf(g.coordinates);
     if (!polys.length) continue;
     const s = L[p.id];
+    if (CR[p.id]) { CAMPUS_ROOF = photoRoof(CR[p.id], OR.MIN_PHOTO || 0); N_CAMPUS_ROOFS++; }
     let h = p.final_height;
     if (s && s.h && !s.rv) { h = s.h; nLidar++; }
     h = Math.max(MIN_HEIGHT_M, h || DEFAULT_HEIGHT_M);
@@ -501,5 +508,6 @@ onmessage = async (ev) => {
   await step('roads', buildRoads);
   await step('buildings', buildBuildings);
   await step('sidewalks', buildSidewalks);
+  if (stats.buildings) stats.buildings.campusRoofs = N_CAMPUS_ROOFS;
   postMessage({ type: 'done', stats, ms: Math.round(performance.now() - t0) });
 };

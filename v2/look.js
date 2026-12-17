@@ -182,7 +182,11 @@ export const LOOK = {
     LID: true,                  // walls under a pitched roof get a flat top at the eave: hidden under the roof, it closes the corners
                                 // a roof part does not reach (they were holes into the building)
     LID_DROP_M: 0.15,           // ...that far below the eave, so it never meets the roof's eave line at one depth (no flicker there)
-  },
+  },  // the campus file's plain buildings take their roof colour from the same aerial, by the same rule as OUTER_ROOFS
+  // (data/campus_roofs.json, scripts/campus_roofs.py), instead of the hue of their surveyed 'rd' at the plain roof's brightness, which
+  // drew pastel lilac, pink and peach roofs under the opening flight's last picture. ?campusroofs=0 = the old rd hue
+  CAMPUS_ROOFS: { ON: typeof location === 'undefined' || new URLSearchParams(location.search).get('campusroofs') !== '0' },
+
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
