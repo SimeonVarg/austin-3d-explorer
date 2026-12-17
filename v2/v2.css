@@ -124,6 +124,8 @@ body.moving .v2-label { pointer-events: none; }
 #card .acts a.btn { display: inline-flex; align-items: center; justify-content: center; }
 #card .acts button.go { background: var(--accent); color: #20160a; border-color: transparent; }
 @media (max-width: 600px) {
-  /* above the joystick and BOOST (#joystick-zone, z-index 20 in ../style.css): they drew over the card's text; closing the card brings them back */
-  #card { top: auto; bottom: calc(44px + var(--safe-bottom)); left: 12px; right: 12px; width: auto; z-index: 21; }
+  /* the card sits above the joystick and BOOST (../style.css --drive-clear, as every old-app sheet does): at 44 px the stick's
+     knob and BOOST drew over the card's text and its "Fly closer" button on a phone; up here the stick still works with a card open
+     (worker b's variant and check, scripts/verify/v2-phone-chrome.mjs) */
+  #card { top: auto; bottom: var(--drive-clear, calc(44px + var(--safe-bottom))); left: 12px; right: 12px; width: auto; }
 }
