@@ -159,7 +159,9 @@ export const LOOK = {
     // it is widened (MIN_HALF_PX a sigma across) and, as the lamp period falls from 1/FADE_FP[0] to 1/FADE_FP[1] pixels, stretched
     // along the road to SPREAD spacings (0.6: the row's sum is even to 0.4 %), its light kept
     // across the road a pool is narrower than along it, as a street head's light is (IES type II/III): ACROSS_M sigma, in metres
-    SIGMA: 0.17, ACROSS_M: 4.5, REACH: 3.5, MIN_HALF_PX: 0.75, FADE_FP: [0.17, 0.34], SPREAD: 0.6,
+    // ACROSS_M 3 (was 4.5, 2026-12-17): at 4.5 the pools spilled 15 m onto the blocks beside a road and read from the Lady Bird Lake
+    // camera as fat soft beads; at 3 the light stays on the road and its pavements, two kerb rows, and 3 m behind a lamp is still 61 %
+    SIGMA: 0.17, ACROSS_M: 3, REACH: 3.5, MIN_HALF_PX: 0.75, FADE_FP: [0.17, 0.34], SPREAD: 0.6,
     DECK_EDGE_M: 1,               // on a raised deck the light ends this far outside the lamp's kerb
     CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.2],
       unclassified: [60, 0.15], living_street: [40, 0.2], service: [50, 0.06], default: [55, 0.15] },

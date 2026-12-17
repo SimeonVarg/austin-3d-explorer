@@ -102,7 +102,8 @@ console.log(`ok  pools: under a lamp / midway ${ratio.toFixed(2)}, half intensit
 for (const [cls, [sp]] of Object.entries(L.CLASS)) {
   const behind = row(0, 3, L.SIGMA) / under, reach = L.REACH * L.ACROSS_M;
   assert(behind > 0.5, `${cls}: 3 m behind the kerb the pool is ${(behind * 100).toFixed(0)} % of under the lamp (want > 50 %: no cut at the kerb)`);
-  assert(reach > 12, `${cls}: a pool reaches ${reach.toFixed(1)} m past its kerb (want > 12 m)`);
+  // past the pavement (3-5 m) and a setback, not over the block: 9-14 m (4.5 m sigma, 15.8 m, read as beads over the blocks, 2026-12-17)
+  assert(reach > 9 && reach < 14, `${cls}: a pool reaches ${reach.toFixed(1)} m past its kerb (want 9-14 m)`);
   assert(L.SIGMA * sp >= L.ACROSS_M, `${cls}: a pool is longer along the road (${(L.SIGMA * sp).toFixed(1)} m) than across (${L.ACROSS_M} m)`);
 }
 console.log(`ok  pools spill past the kerb (${L.ACROSS_M} m across) and are longer along the road`);
