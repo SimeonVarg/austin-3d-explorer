@@ -21,8 +21,15 @@ downtown_massing.json's schema (one level, its top = the City's height). A house
 (lower than SMALL_BELOW_M AND smaller than SMALL_AREA_M2, the south bank's
 dials) is left out: a field of boxes read worse than the photograph's roofs.
 
-KNOWN GAP. The footprints are from 2017: a building finished since then is not
-in them and stays flat photo; one demolished since then may stand.
+SINCE 2017. An OpenStreetMap building with a height or a floor count that overlaps
+no 2017 City outline is added by the same rules (49 of them: OSM's other Austin
+heights are the City's own import). Overture Maps was tried for the rest (its
+2026-12 release: 56,247 buildings with a height in the box) and added only 28
+from its ML outlines, so it is not used.
+
+KNOWN GAP. About 2,300 OSM outlines that are not in the 2017 City set carry no
+height (most of what was built since), so they stay flat photo; a building
+demolished since 2017 may stand.
 
 Source: City of Austin, building footprints 2017 (City of Austin open data).
 The app fetches the output, not the source.
@@ -65,6 +72,8 @@ SOUTHBANK_FRAME = dict(minlon=-97.7640, minlat=30.2500, maxlon=-97.7320, maxlat=
 I35_EAST = [[30.24, -97.73584], [30.245, -97.73455], [30.25, -97.73488], [30.255, -97.73616], [30.26, -97.73545], [30.265, -97.73386], [30.27, -97.73166], [30.275, -97.72975], [30.28, -97.72747], [30.285, -97.72409], [30.29, -97.72168], [30.295, -97.71763], [30.3, -97.71607]]
 KEEP_MARGIN_DEG = 0.0012     # the downtown bake owns everything this close to its districts
 TILE_DEG = 0.01
+OVERPASS = "https://overpass-api.de/api/interpreter"
+OSM_STOREY_M = 3.3   # an OSM outline with floors and no height: this many metres a floor (+1 m of roof)
 
 M = {
     "min_area_m2": 12.0,     # smaller is a kiosk or a mapping slip
@@ -169,6 +178,36 @@ def fetch_frame(fr):
     return out
 
 
+def osm_height(t):
+    """metres: the height tag, else floors x OSM_STOREY_M (+ a roof). None = neither."""
+    try:
+        return float(str(t["height"]).split(";")[0].replace("m", "").strip())
+    except (KeyError, ValueError):
+        pass
+    try:
+        return float(str(t["building:levels"]).split(";")[0]) * OSM_STOREY_M + 1.0
+    except (KeyError, ValueError):
+        return None
+
+
+def fetch_osm():
+    """Every OpenStreetMap building way with a height or a floor count in the frames' box, with its outline. (Ways only: the
+    few relations in these frames are big old buildings the City already has.)"""
+    fr = [FRAME] + list(MORE_FRAMES.values())
+    box = (min(f["minlat"] for f in fr), min(f["minlon"] for f in fr), max(f["maxlat"] for f in fr), max(f["maxlon"] for f in fr))
+    cache = os.environ.get("BAKE_CACHE")
+    path = cache and os.path.join(cache, "osm_%s.json" % "_".join("%.4f" % v for v in box))
+    if path and os.path.exists(path):
+        return json.load(open(path))
+    q = ('[out:json][timeout:180];(way["building"]["height"](%f,%f,%f,%f);way["building"]["building:levels"](%f,%f,%f,%f););out tags geom;'
+         % (box + box))
+    req = urllib.request.Request(OVERPASS, data=urllib.parse.urlencode({"data": q}).encode(), headers=UA)
+    els = json.loads(urllib.request.urlopen(req, timeout=240).read())["elements"]
+    if path:
+        json.dump(els, open(path, "w"))
+    return els
+
+
 def taken_outlines():
     """A test: does this outline overlap a building the app already draws from another file (the campus outlines, downtown's
     and the south bank's blocks)? Overlap = its centre or a corner inside one of theirs, or the centre of one of theirs inside
@@ -189,6 +228,11 @@ def taken_outlines():
             polys = c if isinstance(c[0][0][0], list) else [c]
             for poly in polys:
                 rings.append(poly[0])
+    return overlap_test(rings)
+
+
+def overlap_test(rings):
+    """taken(outline) for a list of rings: its centre or a corner inside one of them, or one's centre inside it."""
     G, grid = 0.002, {}
     for r in rings:
         xs, ys = [p[0] for p in r], [p[1] for p in r]
@@ -239,9 +283,34 @@ def main():
 
     taken = taken_outlines()
 
-    seen, rows = set(), []
+    seen, rows, city_rings = set(), [], []
     n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0)
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
+
+    def keep(name, fr, cx, cy, outer, h):
+        """None = a row; else the reason it is left out (the same rules for both sources)"""
+        if name == "east" and cx <= i35_lon(cy):
+            return "west_of_i35"
+        if inside(SOUTHBANK_FRAME, cx, cy):
+            return "southbank"
+        if downtown(cx, cy):
+            return "downtown"
+        if taken(outer):
+            return "taken"
+        if h is None:
+            return "no_height"
+        ar = ring_area_m2(outer)
+        if ar < M["min_area_m2"] or h < M["min_height_m"] or h > M["max_height_m"]:
+            return "too_small"
+        if h < M["SMALL_BELOW_M"] and ar < M["SMALL_AREA_M2"]:
+            return "house"
+        return None
+
+    def row(rid, src, rr, h):
+        g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
+        return {"id": rid, "src": src, "a": round(ring_area_m2(rr[0])), "p90": round(h, 1),
+                (src + "_h"): round(h, 1), "g": g, "lv": [[round(h, 1), None]]}
+
     for name, fr in frames:
         for f in fetch_frame(fr):
             a = f["attributes"]
@@ -257,38 +326,42 @@ def main():
                 continue                      # another frame's (or nobody's): counted there
             seen.add(oid)
             n["features"] += 1
-            if name == "east" and cx <= i35_lon(cy):
-                n["west_of_i35"] += 1
-                continue
-            if inside(SOUTHBANK_FRAME, cx, cy):
-                n["southbank"] += 1
-                continue
-            if downtown(cx, cy):
-                n["downtown"] += 1
-                continue
-            if taken(outer):
-                n["taken"] += 1
-                continue
+            city_rings.append(outer)
             e, b = a.get("ELEVATION"), a.get("BASE_ELEVATION")
-            if e is None or b is None:
-                n["no_height"] += 1
+            why = keep(name, fr, cx, cy, outer, None if e is None or b is None else (e - b) * FT)
+            if why:
+                n[why] += 1
                 continue
-            h = (e - b) * FT
-            ar = ring_area_m2(outer)
-            if ar < M["min_area_m2"] or h < M["min_height_m"] or h > M["max_height_m"]:
-                n["too_small"] += 1
-                continue
-            if h < M["SMALL_BELOW_M"] and ar < M["SMALL_AREA_M2"]:
-                n["house"] += 1
-                continue
-            g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
-            rows.append({"id": "e%d" % oid, "src": "city", "a": round(ar), "p90": round(h, 1),
-                         "city_h": round(h, 1), "g": g, "lv": [[round(h, 1), None]]})
+            rows.append(row("e%d" % oid, "city", [outer] + [r for r in rr if r is not outer], (e - b) * FT))
+
+    # Buildings finished since 2017: an OpenStreetMap outline with a height (or a count of floors) that overlaps no City
+    # outline of 2017 (any of them: a house the City has stays the City's) is new since then, or was missed then.
+    city_has = overlap_test(city_rings)
+    o = dict(features=0, city_has=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, west_of_i35=0, taken=0)
+    for w in fetch_osm():
+        ring = [[p["lon"], p["lat"]] for p in w.get("geometry") or []]
+        if len(ring) < 4 or ring[0] != ring[-1]:
+            continue
+        cx, cy = centroid(ring)
+        fr = next(((k, f) for k, f in frames if inside(f, cx, cy)), None)
+        if not fr:
+            continue
+        o["features"] += 1
+        if city_has(ring):
+            o["city_has"] += 1
+            continue
+        why = keep(fr[0], fr[1], cx, cy, ring, osm_height(w.get("tags") or {}))
+        if why:
+            o[why] += 1
+            continue
+        rows.append(row("o%d" % w["id"], "osm", [ring], osm_height(w["tags"])))
+    n["osm"] = o
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "
                            "scripts/bake_east_massing.py; read by v2/city-worker.js like downtown_massing.json.",
-                   "sources": {"outlines_and_heights": "City of Austin building footprints 2017 (City of Austin open data)"},
+                   "sources": {"outlines_and_heights": "City of Austin building footprints 2017 (City of Austin open data)",
+                               "since_2017": "OpenStreetMap contributors (ODbL), outlines with height or building:levels"},
                    "frame": FRAME, "more_frames": MORE_FRAMES, "dials": M, "counts": dict(n, rows=len(rows)), "rows": rows},
                   fo, separators=(",", ":"))
     print("%d rows; %s -> %s (%d KB)" % (len(rows), n, OUT, os.path.getsize(OUT) // 1024))
