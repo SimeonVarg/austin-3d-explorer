@@ -55,6 +55,12 @@ export const LOOK = {
     // camera (IMG_1855: ground 6.88e-5 x exposure 12900 = 0.887), so a night by the clock looks like that photo, not black; in day
     // light (ground >= 0.887, the sun above about +5 degrees) nothing changes. 0 = off (exposure 1, the old black night). ?autoexp=0
     AUTO_EXPOSURE: 0.887,
+    // The sky SEEN after dusk darkens with the sun, while the light on walls and ground does not (at night that light is the city's:
+    // lamps, windows, glow; docs/night-reference-package.md 4.8: "the unlit facade holds at Y .03-.07 in every night photo. Only the
+    // sky moves"). [sun elevation (deg), factor on the visible dome and its haze] pairs, log-interpolated, 1 above the
+    // first: blue hour unchanged (the sky is the brightest surface, 4.12; his dusk photo IMG_1855 is at -10.2 deg, fitted, untouched); the owner's 20:36 frames at -14.5 deg (unlit wall 3.9-6.7x
+    // the zenith) and 03:05 (25-30x). Without it the app's night held the dusk sky all night (wall 0.4x the zenith, 2026-12-17). [] = off
+    NIGHT_SKY_SEEN: [[-10.5, 1], [-14.5, 0.08], [-18, 0.016]],
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
              // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
              WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0] },

@@ -584,6 +584,13 @@ function momentMaterial(M, scale, below, glow) {
   });
 }
 // the sky in direction d, as one of the three uses sees it (JS, for the probe): 'light' | 'mirror'
+// LOOK.MOMENT.NIGHT_SKY_SEEN at a sun elevation (deg): 1 above its first point, log-interpolated between points, its last value below
+function nightSkySeen(el) {
+  const T = LOOK.MOMENT.NIGHT_SKY_SEEN || [];
+  if (!T.length || el >= T[0][0]) return 1;
+  for (let i = 1; i < T.length; i++) if (el >= T[i][0]) { const t = (el - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return Math.exp(Math.log(T[i - 1][1]) * (1 - t) + Math.log(T[i][1]) * t); }
+  return T[T.length - 1][1];
+}
 function applyMoment(spec) {
   const M = buildMoment(spec, LOOK, ORIGIN, lin255);
   momentNow = M;
@@ -632,13 +639,17 @@ function applyMoment(spec) {
   // fit above has already used the exposure)
   if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) M.exposure = Math.max(1, LOOK.MOMENT.AUTO_EXPOSURE / Math.max(groundE[1], 1e-9));
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
+  // the sky as SEEN (the dome and the haze, which is the sky's colour at a distance) darkens after dusk; the light it casts above does
+  // not, nor the mirror image (in three.js the environment also lights a wall's diffuse: dimmed, the walls went dark with the sky)
+  const seen = R || params.get('nightsky') === '0' ? 1 : nightSkySeen(M.el);
+  M.skySeen = seen;
   const fog = [0, 0, 0];
   for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
-  scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN), THREE.LinearSRGBColorSpace);
+  scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), THREE.LinearSRGBColorSpace);
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
   const old = dome.material;
   const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow) => momentMaterial(M, sc, below, glow);
-  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale, fog.map((v) => v * LOOK.SKY_DOME_GAIN), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN);
+  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN);
   old.dispose();
   if (scene.environment) scene.environment.dispose();
   scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
@@ -1779,7 +1790,7 @@ window.__v2 = {
   timings: () => ({ ...timings }),
   // the moment (sky.js): its numbers, and a change of its haze / clouds / exposure inside the page (the sun's direction stays)
   moment: () => (momentNow ? { name: MOMENT.name || null, az: momentNow.az, el: momentNow.el, haze: momentNow.haze, cover: momentNow.C.COVER,
-    exposure: momentNow.exposure, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, groundShade: GROUND_SHADE,
+    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, groundShade: GROUND_SHADE,
     real: REAL_SKY ? { name: REAL_SKY.name, calib: REAL_SKY.calib, k: REAL_SKY.k, fit: REAL_SKY.fit, photo: !!REAL_SKY.photo } : null } : null),
   setMoment: (o = {}) => {
     if (!MOMENT) return null;

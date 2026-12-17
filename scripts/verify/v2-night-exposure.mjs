@@ -1,8 +1,8 @@
 /**
- * v2-night-exposure.mjs - a night given by the clock (?moment=2026-12-17T19:30) is not drawn black.
+ * v2-night-exposure.mjs - a night given by the clock (?moment=2026-12-17T19:30) is not drawn black, and its sky is a night sky.
  *
  *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-night-exposure.mjs
- *   (VERIFY_QUERY='?autoexp=0' = the old exposure 1: it fails)
+ *   (VERIFY_QUERY='?autoexp=0' = the old exposure 1: it fails; '&nightsky=0' = the dusk sky all night: it fails)
  *
  * 2026-12-17: a moment by clock time had exposure 1, so after dusk the whole frame was black (Lady Bird Lake camera at 19:30 on
  * Dec 17, sun -22 degrees, 2560 x 1300: mean 1 of 255, the sky too; at 17:45, sun about -2, mean 4). His dusk photo moment IMG_1855
@@ -20,9 +20,12 @@ import { launch, BASE } from './chrome.mjs';
 
 const browser = await launch(chromium, { maxMs: 900000 });
 const q = process.env.VERIFY_QUERY ? '&' + process.env.VERIFY_QUERY.replace(/^\?/, '') : '';
-const HERO = { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 };
+// his Lady Bird Lake camera, framed as on his 2560 x 1300 screen: a map zoom is a different camera at another window size, so the
+// small window keeps his shape (2:1) and the zoom is lowered by log2(2560 / width)
+const VW = 640, VH = 325;
+const HERO = { center: [-97.74572, 30.26832], zoom: 15.57 - Math.log2(2560 / VW), pitch: 81.6, bearing: -9.2 };
 const run = async (moment, shot) => {
-  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0&moment=${moment}${q}`, { waitUntil: 'load', timeout: 300000 });
@@ -34,23 +37,33 @@ const run = async (moment, shot) => {
     await page.evaluate((h) => window.__v2.map.jumpTo(h), HERO);
     await page.evaluate(() => new Promise((res) => { let k = 0; const f = () => (++k >= 20 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }));
     const png = await page.screenshot({ type: 'png' });
+    if (process.env.SHOT) (await import('node:fs')).writeFileSync(`${process.env.SHOT}-${moment}.png`, png);
     mean = await page.evaluate(async (b64) => {
       const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3;
-      return s / (d.length / 4);
+      // the sky: rows 13-24 %, the middle half of the width (above the skyline at this camera, clear of the page's buttons and title);
+      // the city: the bottom half
+      const band = (y0, y1, x0, x1) => { let t = 0, n = 0; for (let y = Math.floor(y0 * c.height); y < Math.floor(y1 * c.height); y++) for (let x = Math.floor(x0 * c.width); x < Math.floor(x1 * c.width); x++) { const i = (y * c.width + x) * 4; t += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; } return t / n; };
+      return [s / (d.length / 4), band(0.13, 0.24, 0.25, 0.75), band(0.5, 0.95, 0, 1)];
     }, png.toString('base64'));
   }
   const m = await page.evaluate(() => window.__v2.moment());
   await ctx.close();
-  return { exposure: m && m.exposure, el: m && +m.el.toFixed(1), mean: mean == null ? null : +mean.toFixed(1), errs };
+  return { exposure: m && m.exposure, el: m && +m.el.toFixed(1), skySeen: m && m.skySeen, mean: mean == null ? null : +mean[0].toFixed(1), sky: mean == null ? null : +mean[1].toFixed(1), city: mean == null ? null : +mean[2].toFixed(1), errs };
 };
 const night = await run('2026-12-17T19:30', true), noon = await run('2026-12-17T13:00', false), photo = await run('IMG_1855', false);
 console.log(JSON.stringify({ night, noon, photo }));
 await browser.close();
 const fails = [];
 if (!(night.exposure > 1000)) fails.push(`19:30 exposure ${night.exposure} (want > 1000)`);
-if (!(night.mean > 30)) fails.push(`19:30 frame mean ${night.mean} of 255 (want > 30: not black)`);
+if (!(night.city > 30)) fails.push(`19:30 city (bottom half) mean ${night.city} of 255 (want > 30: not black)`);
+// the sky SEEN darkens after dusk (LOOK.MOMENT.NIGHT_SKY_SEEN, docs/night-reference-package.md 4.8: the owner's night skies are sRGB
+// 7-31 against walls of 48-74); before 2026-12-17 the dusk sky stayed all night (19:30 sky ~100 of 255, brighter than the city)
+if (!(night.sky < 25)) fails.push(`19:30 sky (top rows) mean ${night.sky} of 255 (want < 25: a night sky, darker than the city)`);
+if (!(night.sky < night.city)) fails.push(`19:30 sky ${night.sky} not darker than the city ${night.city}`);
+if (photo.skySeen !== 1) fails.push(`IMG_1855 sky factor ${photo.skySeen} (want 1: his dusk photo's fitted sky untouched)`);
+if (noon.skySeen !== 1) fails.push(`13:00 sky factor ${noon.skySeen} (want 1)`);
 if (noon.exposure !== 1) fails.push(`13:00 exposure ${noon.exposure} (want exactly 1)`);
 if (photo.exposure !== 12900) fails.push(`IMG_1855 exposure ${photo.exposure} (want its own 12900)`);
 for (const r of [night, noon, photo]) if (r.errs.length) fails.push('page errors: ' + r.errs.slice(0, 2).join(' | '));
