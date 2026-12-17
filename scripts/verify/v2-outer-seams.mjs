@@ -14,7 +14,7 @@
  *    was judged only in the first frame that holds it, so the south and north frames never saw their share of it: South
  *    Congress below the south bank, the blocks between campus and I-35, the strip between downtown's districts and I-35. Named
  *    buildings there stand; the old Brackenridge hospital (a 2017 outline, a vacant lot in the 2021 scan) does not.
- * On the bake before the first fix, 1 and 2 fail; before the second, 4 fails.
+ * On the bake before the first fix, 1 and 2 fail; before the second, 4 fails; before Dec 17's downtown data edge, 6 fails.
  */
 import { readFile } from 'node:fs/promises';
 
@@ -61,6 +61,13 @@ for (const [name, x, y] of [['Dobie mall block, Guadalupe at 21st (22 m)', -97.7
   ['parking garage on South 1st by Barton Springs Rd (26 m; two small south-bank buildings at its corner)', -97.74683, 30.25364]]) {
   const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
   check(hit.length > 0, `5. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
+}
+// 6. two of downtown's districts reach past the scan's data (Rainey Street down to the lake below 30.2541, the north ones past 30.2813); until
+//    Dec 17 a centre there was left to downtown's bake, which can only measure inside the data, and was nobody's
+for (const [name, x, y] of [['block on the lake by I-35, below Rainey Street (47 m)', -97.7374, 30.25366],
+  ['block by Waterloo Park, east of the scan (18 m)', -97.73075, 30.27398]]) {
+  const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
+  check(hit.length > 0, `6. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
 }
 const doubles = east.rows.filter((r) => { const [x, y] = mid(r); return south.rows.some((s) => inRing(x, y, ring(s))); });
 check(doubles.length === 0, `3. ${doubles.length} east rows with their middle inside a south-bank row (want 0)`);

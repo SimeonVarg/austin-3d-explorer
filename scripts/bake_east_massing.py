@@ -473,11 +473,20 @@ def main():
         big = max(parts, key=lambda g: g.area)
         return [sb_scan.poly_ll(big.simplify(0.3))[0]]
 
+    # downtown's bake measures its districts in the same scan file, so it can only judge a centre inside the scan's DATA. Two of
+    # its districts reach past it (Rainey Street runs down to the lake below 30.2541, the north ones pass 30.2813): until Dec 17 a
+    # centre there was left to downtown, which has no unit for it, and was nobody's (a 47 m 2017 City block on the lake by I-35, below Rainey Street).
+    def downtown_judges(x, y):
+        if not downtown(x, y):
+            return False
+        mx, my = sb_scan.to_m(x, y)
+        return _box[0] + 4 <= mx <= _box[2] - 4 and _box[1] + 4 <= my <= _box[3] - 4
+
     def keep(name, fr, cx, cy, outer, h):
         """None = a row; else the reason it is left out (the same rules for both sources)"""
         if inside(SOUTHBANK_FRAME, cx, cy):
             return "southbank"
-        if downtown(cx, cy):
+        if downtown_judges(cx, cy):
             return "downtown"
         if taken(outer):
             return "taken"
@@ -523,7 +532,7 @@ def main():
                 h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
                 n["scan_corrected"] += 1
             why = keep(name, fr, cx, cy, outer, h)
-            if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown(cx, cy):
+            if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown_judges(cx, cy):
                 part = rest_of(outer)
                 if part:
                     n["taken_rest"] += 1
