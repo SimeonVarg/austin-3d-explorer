@@ -172,8 +172,9 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
   // the rest of the layer waits for: the camera coming down toward street level, or the opening being over (no loading screen, and
   // the camera still for a moment), or a ceiling. A pause between the big steps lets frames be drawn while it builds.
   const later = () => new Promise((go) => setTimeout(go, 0));
-  let sliceT = 0;
-  const slice = async () => { if (performance.now() - sliceT > N.DETAIL_SLICE_MS) { await later(); sliceT = performance.now(); } };
+  // (sliced only when the build was deferred, i.e. runs while a person looks at the city; at load, as before, it runs straight through)
+  let sliceT = 0, sliceOn = false;
+  const slice = async () => { if (sliceOn && performance.now() - sliceT > N.DETAIL_SLICE_MS) { await later(); sliceT = performance.now(); } };
   let lastMove = performance.now();
   const detailGate = () => new Promise((go) => {
     // (a page with no opening, ?intro=0 as every check and tool uses, builds it all at load, as before)
@@ -199,6 +200,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
     if (surf) { for (const r of surf.asphalt) poly('asphalt', r, N.ASPHALT_Y_M); await meshBuckets(mats, false); }
     stats.asphaltMs = Math.round(performance.now()); redraw();
     stats.detailWhy = await detailGate(); stats.detailAt = Math.round(performance.now());
+    sliceOn = stats.detailWhy !== 'not deferred';
     const [d, dOsm, safe, safeOsm, signFaces, lotPaint] = await Promise.all([fetch(DATA).then((r) => r.json()), fetch(DATA_OSM).then((r) => r.json()).catch(() => null),
       loadSafeStreet('safe'), loadSafeStreet('safe_osm'),
       fetch(new URL('./data/street/sign_faces.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null),
