@@ -44,16 +44,20 @@ export function installTrees({ THREE, scene, redraw, renderer, phone = false }) 
   const N = T.NEAR, f = (v) => Number(v).toFixed(4);
   const msaa = !!(renderer && renderer.getContext && renderer.getContext().getContextAttributes().antialias) || new URLSearchParams(location.search).get('glide') === '1';   // (glide.js: the picture is drawn into a multisampled target of its own)
   const nearU = { uTreeNear: { value: params.get('treenear0') === '1' ? 0 : 1 } };   // 0 = the old solid crowns (A/B in one page load)
+  const CROWN_PUSH = params.has('crownpush') ? +params.get('crownpush') : T.CROWN_SHADOW_PUSH;
   function nearShader(mat, cardCut = false) {   // cardCut: a round crown whose card draws past CARDS.FROM_M (a cone has no card)
     mat.alphaToCoverage = msaa;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTreeNear = nearU.uTreeNear;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 uniform float uTreeNear; varying vec3 vTnSurf; varying vec3 vTnWorld; varying float vTnUnder; varying float vTnLow;`)
+        .replace('#include <shadowmap_vertex>', THREE.ShaderChunk.shadowmap_vertex.replace('directionalLightShadows[ i ].shadowNormalBias', '( directionalLightShadows[ i ].shadowNormalBias + tnShadowPush )'))
         .replace('#include <begin_vertex>', `#include <begin_vertex>
+float tnShadowPush = 0.0;
 #ifdef USE_INSTANCING
 {
   vec3 c = instanceMatrix[3].xyz; vec3 s = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  tnShadowPush = ${f(CROWN_PUSH)} * min(s.x, s.y);
   vec3 q = (cameraPosition - c) / s;
   float under = uTreeNear * (1.0 - smoothstep(${f(N.UNDER_R[0])}, ${f(N.UNDER_R[1])}, length(q.xz))) * (1.0 - smoothstep(${f(N.ABOVE[0])}, ${f(N.ABOVE[1])}, q.y));
   vTnSurf = c + transformed * s; vTnUnder = under; vTnLow = 1.0 - smoothstep(-0.3, 0.45, transformed.y);
@@ -101,8 +105,11 @@ float tnNoise(vec3 x) {
     const LIGHTS = THREE.ShaderChunk.lights_fragment_begin
       .replace('vec3 geometryPosition = - vViewPosition;', 'vec3 geometryPosition = tcVP;')
       .replace('normalize( vViewPosition )', 'normalize( - tcVP )')
-      .replace('vDirectionalShadowCoord[ i ] ) : 1.0;', 'directionalShadowMatrix[ i ] * vec4( tcP + tcN * directionalLightShadow.shadowNormalBias, 1.0 ) ) : 1.0;');
-    if (LIGHTS.split('tcVP').length !== 3 || !LIGHTS.includes('tcP + tcN')) console.warn('[v2 trees] the card light patch did not apply (three.js changed)');
+      // the crown's own caster is a flat disc through its middle, turned to the sun: a point of the crown behind that disc would be shaded by
+      // its own crown in a jagged band (seen 2026-12-17 on a phone). Its shade from its own side is Lambert's already, so the shadow is read
+      // from where the point would be if it stood on the disc (moved toward the sun): only OTHER things shade it.
+      .replace('vDirectionalShadowCoord[ i ] ) : 1.0;', 'directionalShadowMatrix[ i ] * vec4( tcP + tcN * directionalLightShadow.shadowNormalBias + tcSunW( directionalLight.direction ) * max( 0.0, - dot( tcP - vTcC, tcSunW( directionalLight.direction ) ) ) * ' + (CROWN_PUSH > 0 ? '1.0' : '0.0') + ', 1.0 ) ) : 1.0;');
+    if (LIGHTS.split('tcVP').length !== 3 || !LIGHTS.includes('tcP + tcN') || !LIGHTS.includes('tcSunW')) console.warn('[v2 trees] the card light patch did not apply (three.js changed)');
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTcC; varying vec3 vTcS; varying vec3 vTcW;')
         .replace('#include <project_vertex>', `
@@ -121,7 +128,8 @@ float tnNoise(vec3 x) {
         .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(tcW, 1.0);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vTcC; varying vec3 vTcS; varying vec3 vTcW;
-uniform mat4 projectionMatrix;`)
+uniform mat4 projectionMatrix;
+vec3 tcSunW(vec3 dView) { return normalize((vec4(dView, 0.0) * viewMatrix).xyz); }   // a view-space direction to world`)
         .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined( V2_DSM )
   uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];   // (main.js declares it itself when the ground shade is on: V2_DSM)

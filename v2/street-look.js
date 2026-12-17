@@ -91,6 +91,11 @@ export const TREE_LOOK = {
   },
   LIGHTNESS_VARIATION: 0.12,
   HUE_VARIATION: 0.02,
+  // A near crown is a coarse ball (80 facets): where its side turns from the sun, its own flat facets shadow the smooth-lit surface in a
+  // jagged dark band. It reads the sun's shadow this share of its smaller radius further out along its normal (a building's shadow on it
+  // moves by the same few decimetres). A far crown (a card) reads it from its own sun-facing disc instead (trees.js cardMaterial).
+  // ?crownpush=0 = both old ways, for an A/B (scripts/verify/v2-crown-band.mjs).
+  CROWN_SHADOW_PUSH: 0.12,
   // Part of the fast mode (look.js FAST, on for a desktop since 2026-11-11; ?treecards=0 turns it off): a round crown farther than FROM_M from the camera is drawn as ONE
   // small card (2 triangles) on which the pixel shader draws the crown's exact ellipsoid: a truly round edge, the ball's own
   // normals, its depth and its shadow. The 80-triangle ball is kept only for the crowns near the camera (the under-a-tree look
