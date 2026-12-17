@@ -7,7 +7,8 @@
       {name: 'DKR Stadium', detail: 'Inside the bowl', center: [-97.73258,30.2831], zoom: 18.35, pitch: 72, bearing: 180},
       {name: 'UT Tower', detail: 'Across the South Mall', center: [-97.73935,30.2848], zoom: 17.1, pitch: 74.5, bearing: 5},
       {name: 'Texas Capitol', detail: 'Dome and grounds', center: [-97.74035,30.2747], zoom: 16.8, pitch: 62, bearing: 0},
-      {name: 'Downtown', detail: 'The Austin skyline', center: [-97.7431,30.2672], zoom: 15.4, pitch: 65, bearing: 330},
+      // the owner's downtown angle, from over Lady Bird Lake (2026-12-16; it landed far off and hazy, the skyline small, before)
+      {name: 'Downtown', detail: 'The skyline from Lady Bird Lake', center: [-97.74572,30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2},
     ],
   };
   let previous = null;
