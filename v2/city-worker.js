@@ -169,6 +169,7 @@ async function buildBuildings() {
   const EXCLUDED = new Set(Object.entries(OVB).filter(([, v]) => v && v.exclude).map(([k]) => k));
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
   const out = new Map();
+  let nGarages = 0;
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0;
 
   // A coarse grid of the campus outlines, so downtown rows that the campus file already has are dropped.
@@ -184,7 +185,7 @@ async function buildBuildings() {
       CO.polyRing.push(CO.ringStart.length - 1); CO.polyTop.push(lv.y1); CO.polyId.push(k);
     }
   };
-  const add = (id, polys, levels, wd, rd, roofLin) => {
+  const add = (id, polys, levels, wd, rd, roofLin, facCls = -1) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
     const buf = tiles(out, keyOf(cx, cz));
@@ -193,7 +194,7 @@ async function buildBuildings() {
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
     const H = Math.max(...levels.map((lv) => lv.y1));
-    let ci = LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
+    let ci = facCls >= 0 ? facCls : LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
     const storeyM = H >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
     for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
@@ -237,7 +238,9 @@ async function buildBuildings() {
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
     }
     const pr = OR.ON && ROOFS[String(r.id)];
-    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null);
+    const garage = r.k === 'parking' && LOOK.FACADE.GARAGE_CLASS != null && LOOK.FACADE.GARAGE_ON !== false;
+    if (garage) nGarages++;
+    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, garage ? LOOK.FACADE.GARAGE_CLASS : -1);
     if (pr) nRoofs++;
     nDown++;
   }
@@ -248,7 +251,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, garages: nGarages, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
