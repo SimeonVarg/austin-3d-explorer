@@ -330,7 +330,8 @@ def main():
                      "g": scan.poly_ll(pm.simplify(0.3)), "lv": lv})
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from bake_east_massing import tag_garages
-    n_garages = tag_garages(rows, osm["elements"])   # k: 'parking' where an OSM parking garage covers the outline (open decks in v2)
+    # k: 'parking' where an OSM parking garage covers the outline (open decks in v2), k: 'retail' where a shop does (a storefront)
+    n_garages, n_shops = tag_garages(rows, osm["elements"])
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks south of Lady Bird Lake, outside data/outer/downtown_massing.json. Written by "
@@ -342,7 +343,8 @@ def main():
                                        "data/outer/downtown_scan_2m.png"},
                    "frame": FRAME, "dials": M,
                    "counts": {"rows": len(rows), "already_downtown": n_dup, "no_scan_no_height": n_noscan,
-                              "city_only": n_city, "city_only_gone_by_2021": n_city_gone, "garages": n_garages},
+                              "city_only": n_city, "city_only_gone_by_2021": n_city_gone, "garages": n_garages,
+                              "shops": n_shops},
                    "rows": rows}, fo, separators=(",", ":"))
     print("%d rows (%d already downtown, %d with neither scan nor height; %d City-only outlines, %d of them gone by 2021 "
           "left out) -> %s (%d KB)" % (len(rows), n_dup, n_noscan, n_city + n_city_gone, n_city_gone, OUT,
