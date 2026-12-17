@@ -888,6 +888,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(VIEW.FAR_M * 2 + 6000, VIE
   new THREE.MeshStandardMaterial({ color: LOOK.GROUND, roughness: 1, metalness: 0, depthWrite: false }));
 ground.position.set(0, 0, 1000);
 ground.receiveShadow = true; ground.renderOrder = ORDER.GROUND;
+ground.userData.v2Plain = true;   // (ground.js skips its pixels under the aerial photograph: GROUND_LOOK.PLAIN_SKIP)
 scene.add(ground);
 
 const flatMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, depthWrite: false });
@@ -997,7 +998,7 @@ const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
-  lodHeight: () => Math.floor(innerHeight * DPR), plain: ground });
+  lodHeight: () => Math.floor(innerHeight * DPR) });
 
 function geometryOf(t, normals) {
   const g = new THREE.BufferGeometry();

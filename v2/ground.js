@@ -26,7 +26,7 @@ const DATA = new URL('./data/aerial/', import.meta.url).href;
 
 // lodHeight: the canvas height in pixels the aerial's detail is chosen for (main.js passes the FULL-resolution height, so the
 // adaptive resolution's smaller canvas in motion does not swap the ground's tiles back and forth)
-export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height, plain = null }) {
+export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height }) {
   addCredits();
   // the street furniture (street.js) comes with the ground, so main.js keeps one hook
   try { installStreet({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 street]', e.message); }
@@ -359,6 +359,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
 //    ?plainskip=0 = off.
   const skip = { value: new THREE.Vector4(0, 0, -1, -1) };   // x0, z0, x1, z1 (x1 < x0 = off)
   let rootBox = null, skipOn = true;
+  const plain = scene.children.find((o) => o.isMesh && o.userData.v2Plain);   // (main.js's plain ground)
   if (plain && G.PLAIN_SKIP && params.get('plainskip') !== '0') {
     const m = plain.material;
     const prevCompile = m.onBeforeCompile;
