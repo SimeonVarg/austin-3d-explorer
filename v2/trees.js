@@ -104,10 +104,10 @@ float tnNoise(vec3 x) {
       .replace('vDirectionalShadowCoord[ i ] ) : 1.0;', 'directionalShadowMatrix[ i ] * vec4( tcP + tcN * directionalLightShadow.shadowNormalBias, 1.0 ) ) : 1.0;');
     if (LIGHTS.split('tcVP').length !== 3 || !LIGHTS.includes('tcP + tcN')) console.warn('[v2 trees] the card light patch did not apply (three.js changed)');
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTcC; varying vec3 vTcS; varying vec3 vTcW;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTcC; attribute vec2 aTcS;\nvarying vec3 vTcC; varying vec3 vTcS; varying vec3 vTcW;')
         .replace('#include <project_vertex>', `
-  vec3 tcC = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-  vec3 tcS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec3 tcC = (modelMatrix * vec4(aTcC, 1.0)).xyz;
+  vec3 tcS = aTcS.xyx;
   vec3 tcV = cameraPosition - tcC; float tcD = length(tcV); tcV /= max(tcD, 1e-4);
   vec3 tcR = cross(vec3(0.0, 1.0, 0.0), tcV); float tcRl = length(tcR); tcR = tcRl > 1e-4 ? tcR / tcRl : vec3(1.0, 0.0, 0.0);
   vec3 tcT = cross(tcV, tcR);
@@ -161,10 +161,10 @@ uniform mat4 projectionMatrix;`)
   function cardDepthMaterial() {
     const mat = new THREE.MeshDepthMaterial();
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTcQ;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTcC; attribute vec2 aTcS;\nvarying vec2 vTcQ;')
         .replace('#include <project_vertex>', `
-  vec3 tcC = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-  vec3 tcS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec3 tcC = (modelMatrix * vec4(aTcC, 1.0)).xyz;
+  vec3 tcS = aTcS.xyx;
   vec3 tcV = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);   // toward the light
   vec3 tcR = cross(vec3(0.0, 1.0, 0.0), tcV); float tcRl = length(tcR); tcR = tcRl > 1e-4 ? tcR / tcRl : vec3(1.0, 0.0, 0.0);
   vec3 tcT = cross(tcV, tcR);
@@ -180,8 +180,33 @@ uniform mat4 projectionMatrix;`)
   // list: [x, y (crown middle), z, r, half height, THREE.Color] of every round crown; trunkAll as below; trunks: the full trunk mesh (kept, hidden)
   function installCards(list, trunkAll, trunks) {
     const C = T.CARDS, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
-    const cards = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), cardMaterial(), list.length);
-    list.forEach((t, i) => { M.compose(P.set(t[0], t[1], t[2]), Q, S.set(t[3], t[4], t[3])); cards.setMatrixAt(i, M); cards.setColorAt(i, t[5]); });
+    // every crown's matrix and colour (the near balls are filled from these)
+    const n = list.length, cm = new Float32Array(n * 16), cc = new Float32Array(n * 3);
+    list.forEach((t, i) => { M.compose(P.set(t[0], t[1], t[2]), Q, S.set(t[3], t[4], t[3])).toArray(cm, i * 16); t[5].toArray(cc, i * 3); });
+    // The cards as ONE plain mesh, four corners per card, each corner carrying its crown's middle, size and colour. Not instanced:
+    // 67,508 instances of a 4-corner card cost this Mac's GPU (Intel, Metal) about 6 ms a frame at 2560 x 1300 even with every card
+    // drawn to nothing; the same corners as one mesh about 1 ms (2026-12-16, scripts/verify/v2-tree-cards-cost.mjs).
+    const corner = new Int8Array(n * 8), cen = new Float32Array(n * 12), size = new Float32Array(n * 8), col = new Float32Array(n * 12), idx = new Uint32Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      const t = list[i];
+      for (let v = 0; v < 4; v++) {
+        const k = i * 4 + v;
+        corner[k * 2] = v & 1 ? 1 : -1; corner[k * 2 + 1] = v & 2 ? 1 : -1;
+        cen[k * 3] = t[0]; cen[k * 3 + 1] = t[1]; cen[k * 3 + 2] = t[2]; size[k * 2] = t[3]; size[k * 2 + 1] = t[4];
+        col.set(cc.subarray(i * 3, i * 3 + 3), k * 3);
+      }
+      idx.set([0, 1, 2, 2, 1, 3].map((k) => k + i * 4), i * 6);   // (the winding of PlaneGeometry: the card faces the camera)
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(corner, 2)); geo.setAttribute('aTcC', new THREE.BufferAttribute(cen, 3));
+    geo.setAttribute('aTcS', new THREE.BufferAttribute(size, 2)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    // the true extent (the corners are only -1..1): the depth sort and the shadow-caster cull in main.js read it
+    const box = new THREE.Box3(); let rMax = 0;
+    for (const t of list) { box.expandByPoint(P.set(t[0], t[1], t[2])); rMax = Math.max(rMax, t[3], t[4]); }
+    geo.boundingBox = box.clone().expandByScalar(rMax * 2.1); geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
+    const cards = new THREE.Mesh(geo, cardMaterial());
+    cards.material.vertexColors = true;
     cards.customDepthMaterial = cardDepthMaterial();
     cards.material.shadowSide = THREE.DoubleSide;   // three.js draws the BACK faces of a front-sided mesh into the shadow map; a card turned to the sun has none (found 2026-11-11: no tree had a shadow)
     cards.castShadow = true; cards.receiveShadow = true; cards.frustumCulled = false; cards.name = 'crown cards';
@@ -200,7 +225,7 @@ uniform mat4 projectionMatrix;`)
     const gridC = new Map(), gridT = new Map();
     list.forEach((t, i) => { const k = key(t[0], t[2]); (gridC.get(k) || gridC.set(k, []).get(k)).push(i); });
     trunkAll.forEach((t, i) => { const k = key(t[0], t[1]); (gridT.get(k) || gridT.set(k, []).get(k)).push(i); });
-    const last = new THREE.Vector3(1e9, 0, 0), tm = trunks.instanceMatrix.array, cm = cards.instanceMatrix.array, cc = cards.instanceColor.array;
+    const last = new THREE.Vector3(1e9, 0, 0), tm = trunks.instanceMatrix.array;
     function fill(mesh, grid, cx, cy, cz, R, srcM, srcC, xzOf, max) {
       let n = 0; const dm = mesh.instanceMatrix.array, dc = srcC && mesh.instanceColor.array, R2 = R * R;
       const i0 = Math.floor((cx - R) / CELL), i1 = Math.floor((cx + R) / CELL), j0 = Math.floor((cz - R) / CELL), j1 = Math.floor((cz + R) / CELL);
