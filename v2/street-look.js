@@ -20,6 +20,11 @@ export const GROUND_LOOK = {
   // fades toward this plain paving colour (mask channel G).
   LEAN_PAVING: '#55534d',       // the plain paving the ground fades to under and round a leaning building (linear ~0.09, the aerial's pavement after GAIN)
   LEAN_STRENGTH: 0.92,
+  // The sky the ground mirrors (three.js's indirect specular; 1 = as a plain rough surface). The photograph already holds the light
+  // the ground really sent back, so a mirror of v2's sky on top counts the sky twice, and at eye height, where the ground is seen
+  // at a grazing angle, that second sky outweighed the ground: a shaded lawn drew navy (26, 44, 57) and pavers blue-grey. 0: the
+  // lawn draws dark green, the Lady Bird Lake view is unchanged (2026-12-17, scripts/verify/v2-ground-eye.mjs). ?groundsky=1 for an A/B.
+  SKY_MIRROR: 0,
 
   // ── streaming (not taste: what keeps it sharp and fast) ───────────────
   LOD_FACTOR: 1.6,              // a tile is split when its pixel is bigger than this many screen pixels at its nearest point
