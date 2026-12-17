@@ -5,8 +5,8 @@
 //   1. every road of the data (not the cycle paths) has its lamps: one per spacing over at least 95 % of the road length;
 //   2. the two Lady Bird Lake crossings in the owner's view carry their lamps at deck height, not on the water under the deck, and
 //      their light stops at the deck's edge;
-//   3. the pools the shader draws keep the measured rule (docs/night-reference-package.md 4.5): about 5x brighter under a lamp than
-//      midway along its kerb, half intensity about a quarter of the spacing from the lamp; stretched far away, the row is its true
+//   3. the pools the shader draws keep the measured rule (docs/night-reference-package.md 4.5): a dark middle between lamps (the
+//      screen's 5x is checked by v2-street-light-screen.mjs), half intensity about a quarter of the spacing from the lamp; stretched far away, the row is its true
 //      mean (so nothing jumps as a road recedes; rule 15) and even (no ripple left to crawl);
 //   4. a pool is ROUND: across the road it falls off as along it, and it reaches past the kerb (a strip cut at the kerb drew bars
 //      with hard edges, 2026-12-17).
@@ -83,8 +83,11 @@ for (const name of ['South Congress Avenue', 'South 1st Street']) {
 // 3. the pools, exactly as v2/street-light.js draws them: a lamp every period (x in periods), a Gaussian of SIGMA periods, its light
 //    kept when it is stretched along the road to sa periods (amplitude SIGMA / sa)
 const row = (x, yM, sa) => { let p = 0; for (let i = -6; i <= 6; i++) { const dx = x - i; if (Math.abs(dx) < L.REACH * sa) p += (L.SIGMA / sa) * Math.exp(-0.5 * (dx * dx / (sa * sa) + (yM * yM) / (L.ACROSS_M * L.ACROSS_M))); } return p; };
+// (the model's ratio is NOT the screen's: neighbouring pools and the far kerb's lamps fill the middle on screen. The screen's 5x is
+//  checked by v2-street-light-screen.mjs in a browser: 5.3-6.3x at SIGMA 0.17, 2x at the model's '5x' of 0.23. Here: the model
+//  keeps the dark middle that the screen needs, at least 10x.)
 const under = row(0, 0, L.SIGMA), mid = row(0.5, 0, L.SIGMA), ratio = under / mid;
-assert(ratio > 3.5 && ratio < 9, `under a lamp / midway along its kerb = ${ratio.toFixed(2)} (owner's frames: about 5)`);
+assert(ratio > 10, `under a lamp / midway along its kerb in the model = ${ratio.toFixed(2)} (want > 10: on screen that is about 5)`);
 let half = 0; for (let x = 0; x <= 0.5; x += 0.0005) if (row(x, 0, L.SIGMA) - mid >= (under - mid) / 2) half = x;
 assert(half > 0.15 && half < 0.35, `half intensity ${half.toFixed(3)} of the spacing from the lamp (want about a quarter)`);
 const N = 4000, meanOf = (sa) => { let s = 0; for (let i = 0; i < N; i++) s += row((i + 0.5) / N, 0, sa); return s / N; };
