@@ -407,7 +407,7 @@ def main():
 
     seen, rows, city_rings = set(), [], []
     n = dict(west_gone=0, west_scan=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
-             scan_corrected=0, taken_rest=0)
+             scan_corrected=0, taken_rest=0, scan_height=0)
     scan = json.load(open(LIDAR_CITY, encoding="utf-8"))["blocks"] if os.path.exists(LIDAR_CITY) else {}
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
 
@@ -531,6 +531,10 @@ def main():
                     and abs(sc["p90"] - h) > CITY_SCAN_DIFF_M:
                 h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
                 n["scan_corrected"] += 1
+            elif h is None and sc and sc.get("used") == "bldg" and sc.get("p90") is not None \
+                    and sc["p50"] >= CITY_SCAN_UNIFORM * sc["p90"]:
+                h, src = sc["p90"], "city21"      # no 2017 height at all (33 outlines over 400 m2): the 2021 scan's roof
+                n["scan_height"] += 1
             why = keep(name, fr, cx, cy, outer, h)
             if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown_judges(cx, cy):
                 part = rest_of(outer)
