@@ -389,9 +389,7 @@ export class Labels {
 
   makeEl() {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'v2-label'; el.tabIndex = -1;
-    // blur: a name is not a Tab stop (tabIndex -1), so only a click focuses it, and the focus stayed: the Esc that closes the card then
-    // counts as keyboard use and the browser drew its blue focus box round the name (and kept it when this element was reused for another)
-    el.addEventListener('click', (e) => { e.stopPropagation(); el.blur(); if (el._it) this.open(el._it); });
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (el._it) this.open(el._it); });
     this.layer.append(el);
     return el;
   }
@@ -440,7 +438,12 @@ export class Labels {
     if (best) this.open(best); else this.close();
   }
   open(it) { this.selected = it; this.dirty = true; this.onCard(it); }
-  close() { this.selected = null; this.dirty = true; this.onCard(null); }
+  // a name is not a Tab stop (tabIndex -1), so only a click focuses it, and the focus stayed: the Esc that closes the card then counts
+  // as keyboard use and the browser drew its blue focus box round the name (kept when the element was reused for another building)
+  close() {
+    this.selected = null; this.dirty = true; this.onCard(null);
+    if (document.activeElement?.classList?.contains('v2-label')) document.activeElement.blur();
+  }
 }
 
 // the label list from what v2 already loads
