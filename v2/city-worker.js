@@ -96,6 +96,16 @@ function pointInRing(x, z, r) {
   }
   return inside;
 }
+// A ring without the corners that sit within tol metres of the line through their neighbours (a straight wall traced in several
+// pieces). The ring itself if that would leave under 3 corners or change its area by over 1 %.
+function dropJogs(r, tol) {
+  const q = r.slice();
+  for (let i = 0; q.length > 3 && i < q.length;) {
+    const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    if (Math.abs((c[0] - a[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (c[1] - a[1])) / L < tol) q.splice(i, 1); else i++;
+  }
+  return Math.abs(area(q) - area(r)) <= 0.01 * Math.abs(area(r)) ? q : r;
+}
 // GeoJSON Polygon coordinates or MultiPolygon coordinates -> [[outer, ...holes], ...] in local metres, outer CCW (+area), holes CW.
 function polysOf(coords) {
   const multi = Array.isArray(coords[0][0][0]);
@@ -161,7 +171,9 @@ async function buildBuildings() {
     if (r.p90 < SB.SMALL_BELOW_M && r.g && Math.abs(area(polysOf(r.g)[0]?.[0] || [])) < SB.SMALL_AREA_M2) { nSmall++; continue; }
     downtown.rows.push(r);
   }
-  for (const r of east.rows || []) downtown.rows.push(r);
+  // the east blocks' City outlines: 29 % of their corners sit on a straight wall (within LOOK.EAST.JOG_M of the line through their
+  // neighbours); each was one more wall quad and roof triangle, ~150,000 triangles in all, for nothing a visitor can see
+  for (const r of east.rows || []) { if (LOOK.EAST.JOG_M) r.jog = LOOK.EAST.JOG_M; downtown.rows.push(r); }
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   const ROOFS = (await roofsP).roofs || {};
@@ -222,7 +234,7 @@ async function buildBuildings() {
 
   for (const r of downtown.rows) {
     if (!r.g) continue;
-    const polys = polysOf(r.g);
+    const polys = r.jog ? polysOf(r.g).map((p) => p.map((q) => dropJogs(q, r.jog))) : polysOf(r.g);
     if (!polys.length) continue;
     const [cx, cz] = centroid(polys[0][0]);
     const near = grid.get(Math.floor(cx / GRID) + ',' + Math.floor(cz / GRID));
