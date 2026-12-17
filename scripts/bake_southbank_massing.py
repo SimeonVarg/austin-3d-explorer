@@ -336,6 +336,11 @@ def main():
     # ...and where OSM does not, from the City's Land Use Inventory (the east bake's box holds this frame)
     n_landuse = tag_landuse(rows, fetch_landuse((-97.7750, 30.2250, -97.6950, 30.3250)))
     n_floors = tag_floors(rows, osm["elements"])   # fl: OSM floor count where it is believable (window rows in v2)
+    # pulled down since: the rows data/outer/gone.json lists (looked at on the City's aerial; see bake_east_massing.py)
+    gone = os.path.join(ROOT, "data", "outer", "gone.json")
+    by_eye = set(json.load(open(gone, encoding="utf-8"))["ids"]["southbank"]) if os.path.exists(gone) else set()
+    n_rows = len(rows)
+    rows[:] = [r for r in rows if r["id"] not in by_eye]
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks south of Lady Bird Lake, outside data/outer/downtown_massing.json. Written by "
@@ -348,7 +353,8 @@ def main():
                    "frame": FRAME, "dials": M,
                    "counts": {"rows": len(rows), "already_downtown": n_dup, "no_scan_no_height": n_noscan,
                               "city_only": n_city, "city_only_gone_by_2021": n_city_gone, "garages": n_garages,
-                              "shops": n_shops, "types": n_types, "landuse": n_landuse, "floors": n_floors},
+                              "shops": n_shops, "types": n_types, "landuse": n_landuse, "floors": n_floors,
+                              "gone_by_eye": n_rows - len(rows)},
                    "rows": rows}, fo, separators=(",", ":"))
     print("%d rows (%d already downtown, %d with neither scan nor height; %d City-only outlines, %d of them gone by 2021 "
           "left out) -> %s (%d KB)" % (len(rows), n_dup, n_noscan, n_city + n_city_gone, n_city_gone, OUT,
