@@ -18,7 +18,7 @@ import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
-import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
+import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, cloudShellGLSL, coverThreshold, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
 import { loadRealSky, placeRealSky, realAt, realSkyGLSL, realSkyUniforms, setAnisotropy } from './sky-real.js';
 import { glassPrepare, glassState, setGlassReal, setGlassFootprintScale } from './glass.js';
 import { clayPrepare, clayState, setRoofGlassData } from './clay.js';
@@ -363,20 +363,42 @@ const lin255 = (c) => { const k = new THREE.Color().setRGB(c[0] / 255, c[1] / 25
 const STOPS = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
 const sunRGB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
 const sunMax = Math.max(...sunRGB);
-function skyMaterial(scale, below, glow, stops = STOPS) {
+// The default sky's clouds (LOOK.DAY_CLOUDS, ?clouds=COVER, ?cloudlit=LIT): the visible dome only. Lit by Light B's sun (its real
+// strength, in the dome's own units) with a moment's cloud phase and ambient (LOOK.MOMENT.CLOUDS: G, AMBIENT, BASE_DARK) from the dome's sky.
+const DAY_CLOUDS = { ...LOOK.DAY_CLOUDS, ...(params.get('clouds') != null ? { COVER: +params.get('clouds') } : {}),
+  ...(params.get('cloudlit') != null ? { LIT: +params.get('cloudlit') } : {}) };
+function cloudUniforms(stops) {
+  const C = DAY_CLOUDS, K = LOOK.MOMENT.CLOUDS, T = coverThreshold({ COVER: C.COVER, SOFT: C.SOFT, OCTAVES: C.OCTAVES });
+  const at = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
+  const mean = [0, 0, 0];
+  for (let i = 0; i < 64; i++) { const c = at((i + 0.5) / 64); for (let k = 0; k < 3; k++) mean[k] += c[k] / 64; }   // over the upper half, by solid angle
+  return {
+    sA: { value: new THREE.Vector4(C.ALT_M, C.SIZE_M, T, C.SOFT) }, sB: { value: new THREE.Vector4(C.OFFSET[0], C.OFFSET[1], C.OCTAVES, C.COVER) },
+    sC: { value: new THREE.Vector4(C.SHADE, C.STEP_M, C.HAZE_M, C.OPACITY) }, cSun: { value: new THREE.Vector3(...sunRGB.map((v) => (v / Math.PI) * C.LIT)) },
+    cK: { value: new THREE.Vector4(1, C.SILVER, K.G, K.AMBIENT) }, cBase: { value: K.BASE_DARK }, skyMean: { value: new THREE.Vector3(...mean) },
+  };
+}
+function skyMaterial(scale, below, glow, stops = STOPS, clouds = false) {
+  clouds = clouds && DAY_CLOUDS.COVER > 0;
   return new THREE.ShaderMaterial({
     name: 'v2-sky',
     uniforms: {
       sines: { value: stops.map((s) => s[0]) }, cols: { value: stops.map((s) => new THREE.Vector3(...s[1])) },
       scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
       sunDir: { value: sunDir }, sunColor: { value: new THREE.Vector3(...sunRGB.map((v) => v / sunMax)) }, glow: { value: glow },
+      ...(clouds ? cloudUniforms(stops) : {}),
     },
-    defines: { N: STOPS.length, HAS_BELOW: below ? 1 : 0 },
+    defines: { N: STOPS.length, HAS_BELOW: below ? 1 : 0, CLOUDS: clouds ? 1 : 0 },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       uniform float sines[N]; uniform vec3 cols[N]; uniform vec3 scale, sunColor, sunDir, below; uniform float glow;
+      #if CLOUDS
+      uniform vec4 sA, sB, sC, cK; uniform vec3 cSun, skyMean; uniform float cBase;
+      ${cloudGLSL}
+      ${cloudShellGLSL}
+      #endif
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
@@ -385,6 +407,10 @@ function skyMaterial(scale, below, glow, stops = STOPS) {
         for (int i = 1; i < N; i++) {
           if (z > sines[i - 1]) c = mix(cols[i - 1], cols[i], clamp((z - sines[i - 1]) / (sines[i] - sines[i - 1]), 0.0, 1.0));
         }
+        #if CLOUDS
+        vec4 cl = v2cloudShell(d, cameraPosition, sA, sB, sC, normalize(sunDir), cSun, cK, cBase, skyMean);
+        c = mix(c, cl.rgb, cl.a);
+        #endif
         c *= scale;
         #if HAS_BELOW
         if (z < -0.01) c = below;
@@ -406,7 +432,7 @@ const domeStops = STOPS.map((s, i) => (i < 2 ? [s[0], STOPS[2][1]] : s));
 // over every pixel it covers, and the ground then covers all of it below the horizon: on the owner's Mac that hidden part was most of
 // the sky shader's 5 ms a frame at full resolution (measured 2026-11-11). The picture is the same. ?skyfull=1: the whole ball (an A/B).
 const SKY_BELOW_DEG = 6;
-const dome = new THREE.Mesh(new THREE.SphereGeometry(VIEW.FAR_M * 0.8, 48, 24, 0, Math.PI * 2, 0, params.get('skyfull') === '1' ? Math.PI : THREE.MathUtils.degToRad(90 + SKY_BELOW_DEG)), skyMaterial(domeScale, null, LOOK.SKY_SUN_GLOW * LOOK.SKY_DOME_GAIN, domeStops));
+const dome = new THREE.Mesh(new THREE.SphereGeometry(VIEW.FAR_M * 0.8, 48, 24, 0, Math.PI * 2, 0, params.get('skyfull') === '1' ? Math.PI : THREE.MathUtils.degToRad(90 + SKY_BELOW_DEG)), skyMaterial(domeScale, null, LOOK.SKY_SUN_GLOW * LOOK.SKY_DOME_GAIN, domeStops, true));
 dome.renderOrder = -10; dome.frustumCulled = false;
 scene.add(dome);
 // fog = the dome's horizon, in the same (pre tone map) units

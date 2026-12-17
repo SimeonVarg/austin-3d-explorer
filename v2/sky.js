@@ -184,7 +184,7 @@ export function cloudAt(C, d) {
 }
 // the noise level above which a point is cloud, so that COVER is the real share of the sky covered (the fbm's own quantile)
 let fbmSorted = null;
-function coverThreshold(C) {
+export function coverThreshold(C) {
   if (C.COVER <= 0) return 2;
   if (!fbmSorted || fbmSorted.oct !== C.OCTAVES) {
     const v = new Float64Array(8192);
@@ -225,6 +225,56 @@ float v2cloud(vec3 d, vec4 cA, vec4 cB, vec2 cH) {
   f /= norm;
   float t = cA.y;   // the threshold (sky.js coverThreshold)
   return smoothstep(t, t + cA.z, f) * smoothstep(cH.x, cH.y, d.y);
+}`;
+// The default sky's fair-weather clouds (main.js skyMaterial, LOOK.DAY_CLOUDS; needs cloudGLSL before it). The layer is a shell
+// ALT_M above a round earth, so a ray meets it at a finite distance all the way down to (and a little under) the level line: the
+// clouds close to the horizon by themselves, with no clamp that would smear them into upright bars, and they stay put in the world
+// as the camera flies (the camera's own position is in p). Each octave fades to its mean as it nears the pixel's footprint, and once
+// even the largest features are under a pixel the layer is its mean cover, not a band of all-cloud or no-cloud (rule 15).
+export const cloudShellGLSL = /* glsl */`
+// fbm (0..1) whose octaves fade to their mean near the pixel's footprint fw; it stops adding octaves as soon as the rest cannot carry f
+// back across [lo, hi] (each octave adds between 0 and its weight): a pixel of clear sky or of solid cloud costs two or three octaves
+float v2fbm(vec2 p, float fw, float oct, float lo, float hi, out float fade0) {
+  float total = 1.0 - exp2(-oct), f = 0.0, a = 0.5, done = 0.0;
+  fade0 = 1.0 - smoothstep(0.25, 0.5, fw);
+  for (int o = 0; o < 8; o++) {
+    if (float(o) >= oct) break;
+    f += a * mix(0.5, v2vnoise(p), 1.0 - smoothstep(0.25, 0.5, fw));
+    done += a;
+    float rest = total - done;
+    if (f + rest < lo * total || f > hi * total) { f += 0.5 * rest; break; }
+    p = p * 2.03 + vec2(17.1, -9.7); fw *= 2.03; a *= 0.5;
+  }
+  return f / total;
+}
+// the distance along d (d.y = its sine) from a point camY above the ground to the shell alt above it (stable in float32)
+float v2shellDist(float dy, float camY, float alt) {
+  const float R = 6371000.0;
+  float b = (R + camY) * dy, k = (alt - camY) * (2.0 * R + alt + camY);
+  float s = sqrt(max(k + b * b, 0.0));
+  return b > 0.0 ? k / (s + b) : s - b;
+}
+// sA: alt, size, threshold, soft; sB: offset.xy, octaves, cover; sC: shade, step, haze distance, opacity
+// cK: sun, silver, g, ambient (as cloudColor); returns the cloud's colour (dome units) and how much of it shows
+vec4 v2cloudShell(vec3 d, vec3 cam, vec4 sA, vec4 sB, vec4 sC, vec3 sunD, vec3 cSun, vec4 cK, float baseDark, vec3 skyMean) {
+  float L = v2shellDist(d.y, cam.y, sA.x);
+  vec2 p = (cam.xz + d.xz * L + sB.xy) / sA.y;
+  vec2 w = fwidth(p);                                   // (before any branch: derivatives need every pixel of the quad)
+  float fw = max(w.x, w.y);
+  // (no clouds under the level line beyond the horizon's dip: the ground covers every such pixel, sqrt(2 h / R) < 0.02 below 1.2 km)
+  if (sB.w <= 0.0 || cam.y > sA.x * 0.9 || d.y < -0.02) return vec4(0.0);
+  float fade0, fd;
+  float f = v2fbm(p, fw, sB.z, sA.z, sA.z + sA.w, fade0);
+  float den = mix(sB.w, smoothstep(sA.z, sA.z + sA.w, f), fade0);
+  if (den < 1e-3) return vec4(0.0);
+  // the side away from the sun: how much cloud lies one step toward the sun (three octaves: it only shades)
+  vec2 toSun = sunD.xz / max(length(sunD.xz), 1e-4) * (sC.y / sA.y);
+  float fs = v2fbm(p + toSun, fw, min(sB.z, 3.0), sA.z, sA.z + 2.0 * sA.w, fd);
+  float thick = clamp((fs - sA.z) / (2.0 * sA.w), 0.0, 1.0) * fade0;
+  float mu = dot(d, sunD), g = cK.z;
+  float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) / (4.0 * 3.141592653589793);
+  vec3 cc = cSun * (cK.x + cK.y * hg) * (1.0 - baseDark * den) * (1.0 - sC.x * thick) + cK.w * skyMean;
+  return vec4(cc, den * sC.w * exp(-L / sC.z));
 }`;
 // the colour of a cloud seen in direction d: lit by the sun (forward scattering toward the sun: bright edges) and the sky; denser = darker base
 export function cloudColor(C, M, d, den) {

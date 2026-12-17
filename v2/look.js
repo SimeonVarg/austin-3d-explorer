@@ -28,6 +28,16 @@ export const LOOK = {
   SUN_STRENGTH: [23.65, 21.64, 18.95],   // linear, measured on site photographs (before LIGHT_B.sun)
   GROUND_MIRROR: [0.024, 0.041, 0.058],  // what glass sees below the level line
   SKY_SUN_GLOW: 0.25,           // the sun's halo in the visible sky dome
+  // fair-weather clouds in the default (Light B) sky dome (main.js skyMaterial, sky.js cloudShellGLSL); ?clouds=0.2 = COVER, 0 = none.
+  // A layer ALT_M up on a round earth (so it closes to the horizon by itself, fixed in the world as the camera flies), features
+  // SIZE_M across, the same value-noise fbm and lighting as a moment's clouds (MOMENT.CLOUDS: SUN, SILVER, G, AMBIENT, BASE_DARK).
+  // LIT: a cloud's sunlit side as a share of a white lambert surface square to Light B's sun (sun / pi; the sky dome and the city are in
+  // the same units, so a lit cloud stands as bright as a pale sunlit wall, not as a grey patch of sky), SILVER x the forward-scattering
+  // halo toward the sun. SHADE: how dark the side away from the sun gets (the noise one STEP_M toward the sun is the cloud's thickness in
+  // the sun's way). HAZE_M: clouds that far away are e^-1 of the way out of the haze (the horizon colour). Under a pixel a cloud's
+  // detail becomes its mean (COVER), not a band (rule 15). Only the visible dome: the light, the shadows and what glass mirrors stay Light B's.
+  DAY_CLOUDS: { COVER: 0, ALT_M: 1800, SIZE_M: 1400, SOFT: 0.12, OCTAVES: 6, OFFSET: [3100, -1700], LIT: 0.3, SILVER: 1.0, SHADE: 0.55,
+                STEP_M: 260, HAZE_M: 45000, OPACITY: 1.0 },
   // a local reflection probe (exact-pilot.js) sees the sky at the mirror's scale (LIGHT_B.mirror), as the environment map does; false = the
   // visible dome's scale (the pilot's first probe, 1.6x darker sky in its glass than the Blender rig's mirrors). ?probemirror=0 = false
   PROBE_MIRROR_SKY: true,
