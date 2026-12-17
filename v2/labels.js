@@ -19,6 +19,10 @@ export const LABELS = {
   NEAR_M: 60, FAR_M: 2600,             // camera distance range a name shows in
   FAR_LANDMARK_M: 4200,                // tall landmarks (over LANDMARK_TOP_M) show further out
   LANDMARK_TOP_M: 60,
+  // An apartment is never a far landmark, however tall (taste, 2026-12-16: at the Lady Bird Lake camera "Union on San Antonio,
+  // 2011 San Antonio Street", a 4 km away West Campus tower, floated in orange in the middle of the downtown skyline). From the air it
+  // shows out to FAR_M like any building (at street level a tall one keeps its landmark range). ?homefar=1 gives apartments the landmark range back, for side-by-side pictures.
+  HOME_LANDMARK: false,
   PAD_PX: 6,                           // free space kept round each name
   // On a phone (taste, 2026-12-16): the second line under a name (a UT code such as "UNB", or an apartment's address) and the
   // free space round each name. ?labelsub=0|1 and ?labelgap=<px> override both, for side-by-side pictures.
@@ -193,6 +197,7 @@ export class Labels {
     const sub = Q.get('labelsub'), gap = Q.get('labelgap');
     this.showSub = sub != null ? sub !== '0' : (phone ? LABELS.SUB_PHONE : true);
     this.pad = gap != null && gap !== '' ? +gap : (phone ? LABELS.PAD_PX_PHONE : LABELS.PAD_PX);
+    const hf = Q.get('homefar'); this.homeLandmark = hf != null ? hf !== '0' : LABELS.HOME_LANDMARK;
   }
   // [{ id, name, sub, kind, x, z, y, top, home, code }]
   add(list) {
@@ -260,7 +265,7 @@ export class Labels {
       if ((it.top || 0) >= LABELS.LANDMARK_TOP_M) this.slideDown(it, W, H);
       const d = Math.hypot(it.x - cam.x, it.y - cam.y, it.z - cam.z);
       const landmark = (it.top || 0) >= LABELS.LANDMARK_TOP_M;
-      const far = low ? (landmark ? LABELS.LOW_LANDMARK_M : lowFar) : (landmark ? LABELS.FAR_LANDMARK_M : LABELS.FAR_M);
+      const far = low ? (landmark ? LABELS.LOW_LANDMARK_M : lowFar) : (landmark && (!it.home || this.homeLandmark) ? LABELS.FAR_LANDMARK_M : LABELS.FAR_M);
       if (d < (low ? LABELS.LOW_NEAR_M : LABELS.NEAR_M) || d > far) continue;
       // a name sits over a roof: at street level one whose point is not above the eye lies on the road (some items carry no height)
       if (low && it.y < cam.y + LABELS.LOW_ABOVE_EYE_M) continue;
