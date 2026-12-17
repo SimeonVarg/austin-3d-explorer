@@ -167,8 +167,12 @@ export const LOOK = {
     STOREYS: [[13, 3.2, 0.42, 0.45, 0.32], [40, 3.4, 0.55, 0.5, 0.3], [1e9, 3.8, 0.8, 0.62, 0.22],
       // a parking garage (outer rows tagged k: 'parking' by the bakes, from OpenStreetMap): open decks, a long low opening on every
       // level between thin columns over a parapet. Never chosen by height (-1); city-worker.js picks it by the tag (GARAGE_CLASS)
-      [-1, 3.0, 0.92, 0.42, 0.38]],
+      [-1, 3.0, 0.92, 0.42, 0.38],
+      // a shop or store (outer rows tagged k: 'retail' by the bakes, from OpenStreetMap): one tall storey (most are 5-10 m: one storey,
+      // 14 m and up: two), a glass storefront about 3 m tall at its foot under a plain wall. Picked by the tag only (RETAIL_CLASS)
+      [-1, 9.0, 0.86, 0.38, 0.04]],
     GARAGE_CLASS: 3,            // the STOREYS entry for garages; ?garages=0 draws them with the windows of their height
+    RETAIL_CLASS: 4,            // the STOREYS entry for shops; ?shops=0 draws them with the windows of their height
     GLASS: '#28323c',           // window glass (linear ~0.02): dark, the sky's mirror adds the rest
     GLASS_ROUGHNESS: 0.25,
     BAND: 0.07,                 // a slab line at each floor, share of the storey (0 = none)
@@ -234,6 +238,7 @@ if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
 if (Q.get('east') === '0') LOOK.EAST.ON = false;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
 if (Q.get('garages') === '0') LOOK.FACADE.GARAGE_ON = false;
+if (Q.get('shops') === '0') LOOK.FACADE.RETAIL_ON = false;
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
 if (Q.get('clay') === '0') LOOK.CLAY.ON = false;
