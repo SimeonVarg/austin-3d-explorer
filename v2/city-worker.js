@@ -273,14 +273,16 @@ function sendRibbons(type, map) {
 
 async function buildRoads() {
   const roads = await getJSON(SOURCES.roads);
+  bridgePlan = planBridges(roads);
   const out = new Map();
   const cols = {};
   for (const [k, v] of Object.entries(LOOK.ROAD)) cols[k] = to8(hexToLinear(v));
   const cycle = to8(hexToLinear(LOOK.CYCLE));
   let n = 0;
-  for (const f of roads.features) {
-    const p = f.properties, g = f.geometry;
+  for (let fi = 0; fi < roads.features.length; fi++) {
+    const f = roads.features[fi], p = f.properties, g = f.geometry;
     if (!g || g.type !== 'LineString' || p.k === 'stopbar') continue;
+    if (bridgePlan && bridgePlan.raised.has(fi)) continue;   // a raised deck replaces its flat strip (no road drawn on the water under it)
     const pts = ringLocalLine(g.coordinates);
     if (pts.length < 2) continue;
     const mid = pts[pts.length >> 1];
@@ -291,6 +293,159 @@ async function buildRoads() {
     n++;
   }
   return { roads: n, tiles: sendRibbons('roads', out) };
+}
+let bridgePlan = null;
+
+// ── bridges (LOOK.BRIDGE) ───────────────────────────────────────────────
+// The OSM bridge=yes road pieces (roads.geojson "bg") are joined into runs (pieces that meet end to end, one piece on each side of a
+// joint). A run of MIN_RUN_M or more is drawn as a deck DECK_M up: a top in the road's colour, a concrete edge on each side, a dark
+// underside, so it casts a shadow on the water. Past each end it comes down along the road that continues there over RAMP_M (when
+// no road continues, inside the run's own ends). The run's own flat road strips are not drawn (buildRoads skips them).
+// planBridges runs first, inside buildRoads, so the strips can be left out; buildBridges then makes the decks.
+function planBridges(roads) {
+  const B = LOOK.BRIDGE;
+  if (!B || !B.ON) return null;
+  const nodeKey = (p) => Math.round(p[0]) + ',' + Math.round(p[1]);
+  const segs = [];
+  for (let fi = 0; fi < roads.features.length; fi++) {
+    const f = roads.features[fi], p = f.properties, g = f.geometry;
+    if (!g || g.type !== 'LineString' || p.k !== 'road') continue;
+    const pts = ringLocalLine(g.coordinates);
+    if (pts.length < 2) continue;
+    const mid = pts[pts.length >> 1];
+    if (mid[0] < ROAD_BOX.minX - 500 || mid[0] > ROAD_BOX.maxX + 500 || mid[1] < ROAD_BOX.minZ - 500 || mid[1] > ROAD_BOX.maxZ + 500) continue;
+    segs.push({ pts, w: (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, c: p.c, name: p.name || '', bg: !!p.bg, fi, a: nodeKey(pts[0]), b: nodeKey(pts[pts.length - 1]) });
+  }
+  const at = new Map();   // node -> segment indices
+  segs.forEach((s, i) => { for (const k of [s.a, s.b]) (at.get(k) || at.set(k, []).get(k)).push(i); });
+  const lenOf = (pts) => { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; };
+  // a segment's points oriented to start at node k
+  const from = (s, k) => (s.a === k ? s.pts : s.pts.slice().reverse());
+  const otherEnd = (s, k) => (s.a === k ? s.b : s.a);
+
+  // runs: walk bridge pieces through joints where exactly two bridge pieces meet
+  const used = new Set(), runs = [];
+  const bridgeAt = (k) => (at.get(k) || []).filter((j) => segs[j].bg);
+  for (let i = 0; i < segs.length; i++) {
+    if (!segs[i].bg || used.has(i)) continue;
+    used.add(i);
+    const members = [i];
+    let pts = segs[i].pts.map((q) => [q[0], q[1], segs[i].w]), a = segs[i].a, b = segs[i].b;
+    const grow = (end) => {
+      for (;;) {
+        const k = end ? b : a, nb = bridgeAt(k);
+        if (nb.length !== 2) return;
+        const j = nb.find((x) => !used.has(x));
+        if (j === undefined) return;
+        used.add(j); members.push(j);
+        const add = from(segs[j], k).map((q) => [q[0], q[1], segs[j].w]);
+        if (end) { pts = pts.concat(add.slice(1)); b = otherEnd(segs[j], k); }
+        else { pts = add.reverse().slice(0, -1).concat(pts); a = otherEnd(segs[j], k); }
+      }
+    };
+    grow(true); grow(false);
+    const L = lenOf(pts);
+    if (L >= B.MIN_RUN_M) runs.push({ pts, a, b, L, c: segs[i].c, name: segs[i].name, members });
+  }
+  const inRun = new Set(runs.flatMap((r) => r.members));
+
+  // the approach past an end: follow road that is not part of a raised run from node k (same name first, else the widest) for up
+  // to RAMP_M (short bridge pieces count as road: the one-way spurs where South 1st Street's bridge meets Riverside are bridges too)
+  const approach = (k, name) => {
+    const out = []; let left = B.RAMP_M, node = k;
+    const seen = new Set();
+    for (let hop = 0; hop < 6 && left > 0; hop++) {
+      const cand = (at.get(node) || []).filter((j) => !inRun.has(j) && !seen.has(j));
+      if (!cand.length) break;
+      cand.sort((x, y) => ((segs[y].name === name) - (segs[x].name === name)) || (segs[y].w - segs[x].w));
+      const j = cand[0]; seen.add(j);
+      const p = from(segs[j], node);
+      for (let t = 1; t < p.length && left > 0; t++) {
+        const q = out.length ? out[out.length - 1] : [p[0][0], p[0][1]];
+        const d = Math.hypot(p[t][0] - q[0], p[t][1] - q[1]);
+        if (d <= left) { out.push([p[t][0], p[t][1], segs[j].w]); left -= d; }
+        else { const f = left / d; out.push([q[0] + (p[t][0] - q[0]) * f, q[1] + (p[t][1] - q[1]) * f, segs[j].w]); left = 0; }
+      }
+      node = otherEnd(segs[j], node);
+    }
+    return out;
+  };
+  return { B, runs, approach, raised: new Set([...inRun].map((j) => segs[j].fi)) };
+}
+async function buildBridges() {
+  if (!bridgePlan) return { bridges: 0 };
+  const { B, runs, approach } = bridgePlan;
+  const cols = {};
+  for (const [k, v] of Object.entries(LOOK.ROAD)) cols[k] = to8(hexToLinear(v));
+  const side = to8(hexToLinear(B.SIDE)), under = to8(hexToLinear(B.UNDER));
+  const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  const out = new Map();
+  for (const r of runs) {
+    const pre = approach(r.a, r.name).reverse(), post = approach(r.b, r.name);
+    // points at most STEP_M apart, so a ramp inside a long straight piece bends where it should (a 260 m piece has two points)
+    const path = [], raw = pre.concat(r.pts, post), STEP_M = 10;
+    let nPre = 0, nRun = 0;
+    for (let i = 0; i < raw.length; i++) {
+      if (i) { const a = raw[i - 1], q = raw[i], n = Math.ceil(Math.hypot(q[0] - a[0], q[1] - a[1]) / STEP_M);
+        for (let t = 1; t < n; t++) path.push([a[0] + (q[0] - a[0]) * t / n, a[1] + (q[1] - a[1]) * t / n, q[2]]); }
+      path.push(raw[i]);
+      if (i === pre.length) nPre = path.length - 1;
+      if (i === pre.length + r.pts.length - 1) nRun = path.length - 1;
+    }
+    // distance along the path; height: up over the approach before, level over the run, down over the approach after
+    const s = [0];
+    for (let i = 1; i < path.length; i++) s.push(s[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+    const s0 = s[nPre], s1 = s[nRun], S = s[s.length - 1];
+    const rin = pre.length ? s0 : Math.min(B.RAMP_M, r.L / 3), rout = post.length ? S - s1 : Math.min(B.RAMP_M, r.L / 3);
+    const h = s.map((v) => B.DECK_M * Math.min(ease(v / Math.max(1, rin)), ease((S - v) / Math.max(1, rout))));
+    // one mesh for every deck top and underside and one for every edge: 18 km of deck is about 22,000 triangles, and on the owner's
+    // Mac a draw call costs about as much as 4,000 (one a map square was 48 calls)
+    deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, cols[r.c] || cols.default, side, under, B.THICK_M);
+  }
+  const list = [], transfer = [];
+  for (const [key, buf] of out) { const o = buf.pack(true); o.key = key; list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); }
+  postMessage({ type: 'bridges', tiles: list }, transfer);
+  return { bridges: runs.length, bridgeM: Math.round(runs.reduce((t, r) => t + r.L, 0)) };
+}
+// A deck along path [x, z, width] at heights h: top and underside into buf, the two edges into edge (they take no shadow: an edge
+// 1.8 m tall right under the deck's rim falls inside the rim's own shadow-map texel and drew dark blue in full sun); each quad wound
+// to face its own normal.
+function deck(top_, edge, path, h, top, side, under, thick) {
+  const n = path.length, L = [], R = [], N = [];
+  for (let i = 0; i < n; i++) {
+    const p = path[i], a = path[Math.max(0, i - 1)], q = path[Math.min(n - 1, i + 1)];
+    let d1x = p[0] - a[0], d1z = p[1] - a[1], d2x = q[0] - p[0], d2z = q[1] - p[1];
+    const l1 = Math.hypot(d1x, d1z) || 1, l2 = Math.hypot(d2x, d2z) || 1;
+    d1x /= l1; d1z /= l1; d2x /= l2; d2z /= l2;
+    if (i === 0) { d1x = d2x; d1z = d2z; }
+    if (i === n - 1) { d2x = d1x; d2z = d1z; }
+    let nx = -(d1z + d2z), nz = d1x + d2x, nl = Math.hypot(nx, nz);
+    if (nl < 1e-6) { nx = -d2z; nz = d2x; nl = 1; }
+    nx /= nl; nz /= nl;
+    const m = p[2] / 2 / Math.max(0.5, nx * -d2z + nz * d2x);
+    L.push([p[0] + nx * m, p[1] + nz * m]); R.push([p[0] - nx * m, p[1] - nz * m]); N.push([nx, nz]);
+  }
+  const quad = (v, nrm, c, buf = top_) => {
+    // v: four [x, y, z] corners in strip order (0-1 one end, 2-3 the other); nrm: four normals
+    const b = buf.n;
+    for (let k = 0; k < 4; k++) { buf.pos.push(...v[k]); buf.nrm.push(...nrm[k].map((x) => Math.round(x * 127))); buf.col.push(...c); }
+    const ux = v[1][0] - v[0][0], uy = v[1][1] - v[0][1], uz = v[1][2] - v[0][2], wx = v[2][0] - v[0][0], wy = v[2][1] - v[0][1], wz = v[2][2] - v[0][2];
+    const gx = uy * wz - uz * wy, gy = uz * wx - ux * wz, gz = ux * wy - uy * wx;
+    const want = nrm[0].map((x, k) => x + nrm[3][k]);
+    if (gx * want[0] + gy * want[1] + gz * want[2] >= 0) buf.idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    else buf.idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+  };
+  const UP = [0, 1, 0], DOWN = [0, -1, 0];
+  const lift = 0.05;   // the deck's top never sits exactly on the ground plane (no fight with the ground photo at the ramp feet)
+  for (let i = 0; i < n - 1; i++) {
+    const t0 = h[i] + lift, t1 = h[i + 1] + lift, b0 = Math.max(lift / 2, h[i] - thick), b1 = Math.max(lift / 2, h[i + 1] - thick);
+    quad([[L[i][0], t0, L[i][1]], [R[i][0], t0, R[i][1]], [L[i + 1][0], t1, L[i + 1][1]], [R[i + 1][0], t1, R[i + 1][1]]], [UP, UP, UP, UP], top);
+    const nl0 = [N[i][0], 0, N[i][1]], nl1 = [N[i + 1][0], 0, N[i + 1][1]], nr0 = nl0.map((x) => -x), nr1 = nl1.map((x) => -x);
+    quad([[L[i][0], t0, L[i][1]], [L[i][0], b0, L[i][1]], [L[i + 1][0], t1, L[i + 1][1]], [L[i + 1][0], b1, L[i + 1][1]]], [nl0, nl0, nl1, nl1], side, edge);
+    quad([[R[i][0], t0, R[i][1]], [R[i][0], b0, R[i][1]], [R[i + 1][0], t1, R[i + 1][1]], [R[i + 1][0], b1, R[i + 1][1]]], [nr0, nr0, nr1, nr1], side, edge);
+    if (h[i] > thick || h[i + 1] > thick)
+      quad([[L[i][0], b0, L[i][1]], [R[i][0], b0, R[i][1]], [L[i + 1][0], b1, L[i + 1][1]], [R[i + 1][0], b1, R[i + 1][1]]], [DOWN, DOWN, DOWN, DOWN], under);
+  }
 }
 function ringLocalLine(coords) {
   const out = [];
@@ -341,6 +496,7 @@ onmessage = async (ev) => {
   // Order = what the eye needs first.
   await step('roads', buildRoads);
   await step('buildings', buildBuildings);
+  await step('bridges', buildBridges);
   await step('sidewalks', buildSidewalks);
   postMessage({ type: 'done', stats, ms: Math.round(performance.now() - t0) });
 };
