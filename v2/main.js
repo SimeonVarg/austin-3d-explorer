@@ -776,10 +776,12 @@ function sortCasters(root, cam) {
   visit(root);
   return missing;
 }
+let shadowHold = false;
 if (SHADOW_CACHE) {
   const drawShadows = renderer.shadowMap.render;
   let lastSig = '', lastShadowDraw = -1e9;
   renderer.shadowMap.render = function (lights, s, cam) {
+    if (shadowHold) return;   // the water's mirror pass (water.js): the main pass's map is current
     if (s !== scene) return drawShadows.call(this, lights, s, cam);
     const t = performance.now();
     const sig = casterSignature(scene);
@@ -998,6 +1000,13 @@ const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () =
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
   lodHeight: () => Math.floor(innerHeight * DPR) });
+// the water (water.js): Lady Bird Lake and the rest as a moving mirror. OFF unless ?water=1 until the owner accepts it.
+let water = null;
+if (params.get('water') === '1') {
+  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE,
+    holdShadows: (on) => { shadowHold = on; }, redraw: () => { dirty = true; } }))
+    .then((w) => { water = w; }).catch((e) => console.warn('[v2 water]', e.message));
+}
 
 function geometryOf(t, normals) {
   const g = new THREE.BufferGeometry();
@@ -1536,6 +1545,7 @@ function frame(now) {
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
   labels.update(now);
+  if (water && water.update(now)) dirty = true;   // water in view moves: keep drawing (water.js, ?water=1)
   // While the film plays (film.js) the canvas is under it. The live city goes on LOADING (tiles.update above) but draws nothing:
   // on the owner's Mac each live frame under the film held the film up (measured 2026-11-12: 234 of 757 film frames dropped,
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
@@ -1789,7 +1799,7 @@ window.__v2 = {
     REAL_SKY = name && name !== 'param' ? await loadRealSky(name, ph, renderer) : null;
     const r = applyMoment(MOMENT); dirty = true; return r;
   },
-  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, flyTo, map, INTRO, skipIntro,
+  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, water: () => water, flyTo, map, INTRO, skipIntro,
   intro: () => introFlight.flight && { ...introFlight.flight }, FILM, film: () => film && { ...film.stats, t: film.timeMs() }, introPoseAt, filmPose, GLIDE, glide: () => glide && { ...glide.stats, busy: glide.busy() }, glideBench: (n) => glide && glide.bench(n),
   labels: () => ({ items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },
