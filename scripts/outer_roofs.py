@@ -47,6 +47,7 @@ CHUNK_PX = 1024         # one /export call
 INSET_M = 1.5           # the outline shrunk by this much before sampling
 MIN_PIXELS = 12
 MAX_HEIGHT_M = 30.0
+LAT_REF = 30.27         # the box grid is fixed (not taken from the data), so a cached box is always the same piece of ground
 R = 6378137.0
 
 
@@ -87,8 +88,7 @@ def main():
         for r in json.load(open(src, encoding="utf-8"))["rows"]:
             if r.get("g") and r.get("p90"):
                 rows.append(r)
-    lat0 = sum(r["g"][0][0][1] for r in rows) / len(rows)
-    k = 1 / math.cos(math.radians(lat0))      # mercator metres per ground metre here
+    k = 1 / math.cos(math.radians(LAT_REF))   # mercator metres per ground metre here
     mpp = M_PER_PX * k
     span = CHUNK_PX * mpp
     chunks = {}
@@ -108,7 +108,7 @@ def main():
         pad = span / 4
         x0, y0 = ix * span - pad, iy * span - pad
         x1, y1 = (ix + 1) * span + pad, (iy + 1) * span + pad
-        path = os.path.join(a.cache, f"{ix}_{iy}.png")
+        path = os.path.join(a.cache, f"{x0:.1f}_{y0:.1f}_{x1:.1f}_{y1:.1f}.png")   # the box itself: a stale file can never be reused
         fetch((x0, y0, x1, y1), path)
         im = Image.open(path).convert("RGB")
         W, H = im.size
