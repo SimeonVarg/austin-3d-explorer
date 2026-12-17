@@ -82,11 +82,17 @@ export const STREET_LOOK = {
 export const TREE_LOOK = {
   // v2's own tree look (look.js TREE_*: crown '#33482a', +-12 % lightness, crown = 62 % of the height), kept, with a colour and a shape
   // per species group. radius = x the baked crown radius; minAspect = the crown is at least this x radius tall.
+  // Colours (2026-12-16): the hue and saturation of the leaves measured on the owner's photographs (v2/data/trees-real/manifest.json
+  // leaf.mid: live oak -> oak, cedar elm + pecan -> broadleaf, crape myrtle -> small, Ashe juniper + bald cypress -> conifer;
+  // saturation x 1.5 as trees-real.js LEAF_SAT, at most 0.30, the live oak's 0.13 raised to 0.15), each group's lightness unchanged. Before, the crowns were a
+  // bluer green (hue 99-114 against the photographs' 62-88) and read pale mint beside the aerial's olive canopy at the Lady Bird
+  // Lake camera. Checked against the aerial (not used to fit): crowns hue 87-93 / saturation 0.09-0.10 against the
+  // aerial's green 89-95 / 0.08-0.10 near to far (before 111-117 / 0.14-0.15), lightness unchanged. Old values: oak #33482a, broadleaf #3d5530, small #4a5d34, conifer #2c3d2a.
   GROUPS: {
-    oak:       { shape: 'round', color: '#33482a', radius: 1.15, crownShare: 0.62, minAspect: 1.1 },   // live oaks: broad, dark
-    broadleaf: { shape: 'round', color: '#3d5530', radius: 1.1, crownShare: 0.66, minAspect: 1.3 },    // elms, pecans, ashes
-    small:     { shape: 'round', color: '#4a5d34', radius: 1.0, crownShare: 0.7, minAspect: 1.4 },     // crape myrtle, redbud, yaupon
-    conifer:   { shape: 'cone', color: '#2c3d2a', radius: 1.0, crownShare: 0.85, minAspect: 2.2 },     // cedars, cypress
+    oak:       { shape: 'round', color: '#3c4130', radius: 1.15, crownShare: 0.62, minAspect: 1.1 },   // live oaks: broad, dark
+    broadleaf: { shape: 'round', color: '#4a5530', radius: 1.1, crownShare: 0.66, minAspect: 1.3 },    // elms, pecans, ashes
+    small:     { shape: 'round', color: '#585c35', radius: 1.0, crownShare: 0.7, minAspect: 1.4 },     // crape myrtle, redbud, yaupon
+    conifer:   { shape: 'cone', color: '#424324', radius: 1.0, crownShare: 0.85, minAspect: 2.2 },     // cedars, cypress
     palm:      { shape: 'round', color: '#4f6436', radius: 0.9, crownShare: 0.22, minAspect: 0.6 },
   },
   LIGHTNESS_VARIATION: 0.12,
