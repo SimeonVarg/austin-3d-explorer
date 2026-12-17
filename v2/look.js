@@ -144,7 +144,7 @@ export const LOOK = {
   SOUTH_BANK: { ON: true, SMALL_BELOW_M: 10, SMALL_AREA_M2: 400 },
   // east of I-35 (data/outer/east_massing.json, the City's 2017 footprints and heights; the bake leaves the houses out by the same
   // two dials): warehouses, apartments and churches stand up instead of lying flat in the photo. ?east=0 = none
-  EAST: { ON: true },
+  EAST: { ON: true, JOG_M: 0.15 },   // JOG_M: an east outline's corners closer than this to a straight wall are dropped (?jogs=1 keeps them)
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
@@ -222,6 +222,7 @@ if (Q.get('shadowaim') === '0') LOOK.SHADOW_AIM.ON = false;
 if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;
 if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
 if (Q.get('east') === '0') LOOK.EAST.ON = false;
+if (Q.get('jogs') === '1') LOOK.EAST.JOG_M = 0;
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
 if (Q.get('clay') === '0') LOOK.CLAY.ON = false;
