@@ -362,7 +362,20 @@ export class TileStreamer {
     const queue = [];
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
     queue.sort((a, b) => (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
-    while (this.active < (this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES) && queue.length) { const q = queue.shift(); this.start(q.s, q.level); }
+    this.pending = queue;
+    this.pump();
+  }
+  // Start the loads that update() queued, up to the limit. Also called on its own between two slices of a glide key picture
+  // (main.js): update() runs only BETWEEN key pictures there (a tile that comes or goes changes the list of draw calls), about
+  // once a second at rest on the owner's Mac, and two loads a time made the downtown tiles at the Lady Bird Lake camera take 19 s
+  // and more to arrive (4 s without glide; 2026-12-17). A load changes nothing that is drawn: what it brings is added by update().
+  pump() {
+    const q = this.pending; if (!q) return;
+    while (this.active < (this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES) && q.length) {
+      const { s, level } = q.shift();
+      if (s.jobs[level] || (level === 'far' ? s.far : s.full) || !this.wanted(s, level)) continue;   // (started, arrived or no longer wanted since)
+      this.start(s, level);
+    }
   }
 
   start(s, level) {

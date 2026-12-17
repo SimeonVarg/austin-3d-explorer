@@ -996,7 +996,7 @@ const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires
 // street lamps (v2/lamps.js): the campus globe lamp and the cobra-head street light, one instanced draw each; ?lamps=0 leaves them out
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
-installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
+const groundLoader = installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
   lodHeight: () => Math.floor(innerHeight * DPR) });
 
 function geometryOf(t, normals) {
@@ -1533,6 +1533,7 @@ function frame(now) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
     if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
+    else tiles.pump();                                                  // (...but its loads start at any time: tiles.js pump)
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
   labels.update(now);
@@ -1541,6 +1542,7 @@ function frame(now) {
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
   if (glide) {
+    groundLoader.tick(GLIDE.GROUND_MS);                         // (the photograph's fetches and uploads go on every display frame, not once a key picture: ground.js tick)
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
       if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
       return;

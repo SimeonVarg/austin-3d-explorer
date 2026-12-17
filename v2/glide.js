@@ -68,6 +68,7 @@ export const GLIDE = {
   // picture), 2.04 (four, 103 px) at 1200 x 1195; 1.71, 1.80 (94 px), 7.09 (187 px) at 2560 x 1300. Hence 80 pixels.
   PASSES: num('glidepasses', 4),     // the most passes a key picture (1 = always one)
   TRAVEL_PX: num('glidetravel', 80), // the picture's travel over the screen during one key picture, at most (pixels)
+  GROUND_MS: num('glideground', 3),  // the aerial photograph's uploads may take this long a display frame, outside the key picture (ground.js tick)
   UPLOADS_X: num('glideuploads', 3),  // the hooks that follow the camera run once a KEY PICTURE, not once a display frame: what they send to the
                                      // graphics card a call (the photograph on the ground's tiles) is this many times more (main.js)
   // A TRIAL THAT DID NOT PAY, kept behind ?glideadd=1: key pictures of DIFFERENT cameras added up. The mean so far is moved

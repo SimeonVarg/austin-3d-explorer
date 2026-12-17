@@ -400,6 +400,20 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   }
 
   const api = {
+    // Start the fetches that wait in the queue, outside a render. Under glide (glide.js) the hooks that follow the camera, and so
+    // update() above, run once a KEY PICTURE (one to three a second at rest on the owner's Mac), not once a display frame: the
+    // fetches went out a handful at a time, and from the Lady Bird Lake camera the photograph was still 47 tiles short after 15 s,
+    // with the old grey road bands on in its place (they go only once the photograph is in). Starting a fetch changes nothing
+    // that is drawn, so it may run between any two slices; what arrives is uploaded and shown at the next key picture, as before.
+    // The same for the uploads that wait (ms = the time they may take this display frame): an upload fills a layer of the array
+    // (or makes a hidden tile mesh), which nothing draws until the next key picture's update() shows it.
+    tick: (ms = 0) => {
+      if (!state.index) return;
+      if (state.queue.length) pump();
+      const t0 = performance.now(); let up = 0;
+      while (state.ready.length && performance.now() - t0 < ms) { const [n, img] = state.ready.shift(); if (n.state === 'loading') { upload(n, img); up++; } else if (img.close) img.close(); }
+      if (up) { state.lastKey = ''; redraw(); }                 // (the next update() selects and shows again)
+    },
     stats: () => ({
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,

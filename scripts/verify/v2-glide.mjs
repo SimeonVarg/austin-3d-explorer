@@ -20,12 +20,14 @@
  *      (A real GPU only.)
  *   4. AT REST THE CLEAN STILL TAKES OVER (rest.js): after a move the key picture settles, the still completes, and then the
  *      page draws nothing. (A real GPU only.)
+ *   5. THE CITY GOES ON LOADING WHILE KEY PICTURES ARE DRAWN: after a jump across the city the photograph on the ground and the
+ *      Blender tiles are in within LOAD_S seconds. (A real GPU only.)
  * Parts 1 to 3 run on any renderer. It does not measure speed (a real GPU only: scripts/verify has no speed check for it yet).
  */
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
-const LIM = { SAME: +(process.env.GLIDE_SAME || 3.5), MOVED: +(process.env.GLIDE_MOVED || 6), SHARE: +(process.env.GLIDE_SHARE || 0.4) };   // (measured values are printed; a missing ground photograph was 4.8, a wrong depth made the move 22 of 22)
+const LIM = { SAME: +(process.env.GLIDE_SAME || 3.5), MOVED: +(process.env.GLIDE_MOVED || 6), SHARE: +(process.env.GLIDE_SHARE || 0.4), LOAD_S: +(process.env.GLIDE_LOAD_S || 5) };   // (measured values are printed; a missing ground photograph was 4.8, a wrong depth made the move 22 of 22)
 const OUT = process.argv[2] || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true });
 const browser = await launch(chromium, { maxMs: 1500000 });
 const fails = [], ok = (c, m) => { console.log(`${c ? 'PASS' : '*FAIL'} ${m}`); if (!c) fails.push(m); };
@@ -37,8 +39,10 @@ const open = async (q) => { const page = await (await browser.newContext({ viewp
   await page.addStyleTag({ content: 'body > *:not(canvas) { visibility: hidden !important; } canvas { visibility: visible !important; }' });
   return page; };
 const pose = (page, az) => page.evaluate((az) => { const v = window.__v2; v.placeCamera({ target: [0, 0, -0.5], distance: 330, polarDeg: 62, azimuthDeg: az }); v.redraw(); }, az);
-const settle = async (page) => { let calm = 0; const t0 = Date.now(); while (calm < 3 && Date.now() - t0 < 400000) { const s = await page.evaluate(() => { window.__v2.redraw(); const g = window.__v2ground ? window.__v2ground.stats() : { missing: 0, loading: 0, waitingUpload: 0 }, t = window.__v2.tiles(), gl = window.__v2.glide ? window.__v2.glide() : null;
-    return t.loading === 0 && !t.fading && (t.wanting || 0) === 0 && g.missing === 0 && g.loading === 0 && g.waitingUpload === 0 && (!gl || !gl.busy); }); calm = s ? calm + 1 : 0; await page.waitForTimeout(calm ? 400 : 200); } await page.waitForTimeout(1200); };
+// (settle asks for frames only while something still loads: each ask starts a new key picture, and where one takes longer than
+// the 400 ms between two asks (four passes, 2.9 s on a busy Mac, 2026-12-17) glide was never idle and the settle never ended)
+const settle = async (page) => { let calm = 0; const t0 = Date.now(); while (calm < 3 && Date.now() - t0 < 400000) { const s = await page.evaluate(() => { const g = window.__v2ground ? window.__v2ground.stats() : { missing: 0, loading: 0, waitingUpload: 0 }, t = window.__v2.tiles(), gl = window.__v2.glide ? window.__v2.glide() : null;
+    const loaded = t.loading === 0 && !t.fading && (t.wanting || 0) === 0 && g.missing === 0 && g.loading === 0 && g.waitingUpload === 0; if (!loaded) window.__v2.redraw(); return loaded && (!gl || !gl.busy); }); calm = s ? calm + 1 : 0; await page.waitForTimeout(calm ? 400 : 200); } await page.waitForTimeout(1200); };
 // the mean difference of two pictures of the page, of 255 (in the page: the pictures are PNG buffers)
 const diff = (page, a, b) => page.evaluate(async ([a, b]) => { const load = async (b64) => { const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
   const A = await load(a), B = await load(b); let s = 0; for (let i = 0; i < A.length; i += 4) s += Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]); return s / (A.length / 4 * 3); }, [a.toString('base64'), b.toString('base64')]);
@@ -93,6 +97,22 @@ if (REAL) {
   }
   ok(!!r1 && !r1.busy && !r1.more && drawn === 0, `4. at rest the key picture settles, the clean still completes (${r1 && r1.rest} frames) and the page then draws nothing (${drawn} frames in 2 s)`);
 } else console.log('(part 4 is for a real GPU: VERIFY_GL=hardware)');
+// 5. THE CITY GOES ON LOADING WHILE KEY PICTURES ARE DRAWN. A jump across the city, to the Lady Bird Lake camera, and no help
+// from the driver (no redraw): the aerial photograph and the Blender tiles there must be in within LOAD_S, the old grey road
+// bands gone (900 x 560: 1.3 s; before, 12.9 s). Before (2026-12-17), the photograph's fetches and uploads and the tiles' load starts ran once a KEY PICTURE (about
+// once a second at rest on the owner's Mac): at 2560 x 1300 the photograph was still 25 to 52 tiles short after 20 s, with the
+// grey bands in its place, and the tiles took 15 to 19 s (4 s without glide). (A real GPU only.)
+if (REAL) {
+  await page.evaluate(() => { window.__sel5 = JSON.stringify(window.__v2ground.selectedList().map((n) => n[0])); window.__t5 = performance.now(); window.__v2.map.jumpTo({ center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 }); });
+  // (first the jump must reach the loaders: the photograph has chosen the new view's tiles)
+  await page.waitForFunction(() => JSON.stringify(window.__v2ground.selectedList().map((n) => n[0])) !== window.__sel5, null, { timeout: 20000 }).catch(() => {});
+  let r5 = null; const t5 = Date.now();
+  while (Date.now() - t5 < 40000) {
+    r5 = await page.evaluate(() => { const g = window.__v2ground.stats(), t = window.__v2.tiles(); let bands = 0; window.__v2.scene.traverse((o) => { if (/^ribbon /.test(o.name) && o.visible) bands++; });
+      return { s: +((performance.now() - window.__t5) / 1000).toFixed(1), loaded: t.loading === 0 && !t.fading && (t.wanting || 0) === 0 && g.missing === 0 && g.loading === 0 && g.waitingUpload === 0 && bands === 0, photoMissing: g.missing, tilesLoading: t.loading + (t.wanting || 0), bands }; });
+    if (r5.loaded) break; await page.waitForTimeout(250); }
+  ok(r5.loaded && r5.s <= LIM.LOAD_S, `5. the city goes on loading while key pictures are drawn: after a jump to the Lady Bird Lake camera the photograph and the tiles are in after ${r5.s} s (limit ${LIM.LOAD_S}; ${JSON.stringify(r5)})`);
+}
 await page.context().close();
 ok(errs.length === 0, `no page errors (${errs.length}${errs.length ? ': ' + [...new Set(errs)].slice(0, 3).join(' | ') : ''})`);
 await browser.close();
