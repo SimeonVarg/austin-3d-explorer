@@ -401,7 +401,6 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   }
 
   const api = {
-    set rush(v) { state.rush = !!v; },   // main.js: the loading screen is up (RUSH_X)
     stats: () => ({
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,
@@ -417,6 +416,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     // what is drawn, nearest first: [key, state, distance m] (for the verify scripts)
     shownList: () => [...state.shown].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
     selectedList: () => [...state.selected].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
+    set rush(v) { state.rush = !!v; },   // main.js: the loading screen is up (RUSH_X)
   };
   window.__v2ground = api;
   return api;
