@@ -2,7 +2,7 @@
  * v2-outer-walls.mjs -- the plain blocks outside downtown (south bank, east, north/south/west frames) take their wall hue from the
  * campus buildings' wall palette (look.js OUTER_WALLS), not one plain wall for all; downtown's rows keep the plain wall.
  *
- * 1. the city worker colours them: city.stats.buildings.outerWalls >= half the outer rows (east_massing + southbank_massing; the
+ * 1. the city worker colours them: city.stats.outerWalls >= half the outer rows (east_massing + southbank_massing; the
  *    south bank's houses stay the photo)
  * 2. the drawn walls of 60 outer blocks are not one colour: at least 8 distinct wall colours
  * 3. ?walls=0: every one of the 60 is the plain wall again (one colour)
@@ -38,7 +38,7 @@ async function load(q) {
       }
       return null;
     };
-    return { stats: city.stats.buildings || {}, outer: a.map(wallOf), down: b.map(wallOf) };
+    return { stats: { outerWalls: city.stats.outerWalls }, outer: a.map(wallOf), down: b.map(wallOf) };
   }, [outerIds, downIds]);
   await ctx.close();
   return res;

@@ -22,7 +22,7 @@ const SOURCES = {
   walk: 'walk_graph.json',
 };
 const DEFAULT_HEIGHT_M = 9;       // an outline with no height anywhere
-let N_OUTER_WALLS = 0;            // outer blocks whose walls LOOK.OUTER_WALLS coloured (stats.buildings.outerWalls)
+let N_OUTER_WALLS = 0;            // outer blocks whose walls LOOK.OUTER_WALLS coloured (stats.outerWalls)
 const MIN_HEIGHT_M = 2.5;
 // Plain massing rows whose upper scan levels belong to a NEIGHBOUR's Blender model, not to them: their levels above this height (m) are
 // left out in v2. w516271470, The Independent's podium: the 2021 scan put The Independent's own east overhang (levels at 116 and 172.6 m)
@@ -390,6 +390,8 @@ onmessage = async (ev) => {
   LOOK = m.look;
   if (m.origin) setOrigin(m.origin.lat, m.origin.lon);
   const stats = {};
+  // LOOK.OUTER_WALLS's count, read when the stats are sent (a getter: no line beside the steps, where other branches add theirs)
+  Object.defineProperty(stats, 'outerWalls', { enumerable: true, get: () => N_OUTER_WALLS });
   const t0 = performance.now();
   const step = async (name, fn) => {
     try { Object.assign(stats, { [name]: await fn() }); postMessage({ type: 'log', msg: `${name} ${Math.round(performance.now() - t0)} ms` }); }
@@ -398,7 +400,6 @@ onmessage = async (ev) => {
   // Order = what the eye needs first.
   await step('roads', buildRoads);
   await step('buildings', buildBuildings);
-  if (stats.buildings) stats.buildings.outerWalls = N_OUTER_WALLS;
   await step('sidewalks', buildSidewalks);
   postMessage({ type: 'done', stats, ms: Math.round(performance.now() - t0) });
 };
