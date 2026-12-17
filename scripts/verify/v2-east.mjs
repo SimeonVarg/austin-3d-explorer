@@ -15,6 +15,9 @@
  *    replaced it: a row there would be a pulled-down building standing inside the new one)
  * 7. at least 10 rows carry the floors of a City new-building permit (src permit: finished after the 2021 scan), the two largest
  *    stand (in check 2's list), and no 2017 City row's middle lies inside one
+ * 8. at least 5 2017 City blocks carry the scan's roof height instead (src city21: off by more than 5 m over a one-height roof,
+ *    data/outer/lidar_city.json), and the largest stands at it (in check 2's list: within 80 %, so a slab at the old height
+ *    would pass 2 but its id shows the new height); on the bake before lidar_city.json, 8 fails (none)
  * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there); on the bake before the scan, 6 fails;
  * on the bake before the permits, 7 fails.
  */
@@ -28,8 +31,9 @@ const inBox = (f, [x, y]) => f.minlon <= x && x <= f.maxlon && f.minlat <= y && 
 const byArea = [...data.rows].sort((a, b) => b.a - a.a);
 const lidar = byArea.filter((r) => r.src === 'lidar21');
 const permit = byArea.filter((r) => r.src === 'permit');
+const city21 = byArea.filter((r) => r.src === 'city21');
 const picks = [...byArea.slice(0, 5), ...Object.values(data.more_frames || {}).map((f) => byArea.find((r) => inBox(f, mid(r)))).filter(Boolean),
-  ...lidar.slice(0, 3), ...permit.slice(0, 2)];
+  ...lidar.slice(0, 3), ...permit.slice(0, 2), ...city21.slice(0, 1)];
 // a point INSIDE the outline (a courtyard block's vertex mean lies in its courtyard): the middle of the widest span of the outline
 // along the line of latitude through its vertex mean
 const inner = (r) => {
@@ -71,10 +75,11 @@ const theirs = [...campus.features.filter((f) => f.geometry).flatMap((f) => ring
 const doubles = data.rows.filter((r) => { const [x, y] = mid(r); return theirs.some((t) => inRing(x, y, t)); });
 check(doubles.length === 0, `rows whose middle is inside a campus outline or a downtown block: ${doubles.length}${doubles.length ? ' (' + doubles.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
 check(lidar.length >= 150, `rows with a 2021 laser-scan height: ${lidar.length}`);
-const stale = data.rows.filter((r) => r.src === 'city' && lidar.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
+const stale = data.rows.filter((r) => (r.src === 'city' || r.src === 'city21') && lidar.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
 check(stale.length === 0, `2017 City rows standing inside a 2021 scan building: ${stale.length}${stale.length ? ' (' + stale.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
+check(city21.length >= 5, `2017 City blocks at their 2021 scan height: ${city21.length}`);
 check(permit.length >= 10, `rows with a City permit's floors: ${permit.length}`);
-const stale2 = data.rows.filter((r) => r.src === 'city' && permit.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
+const stale2 = data.rows.filter((r) => (r.src === 'city' || r.src === 'city21') && permit.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
 check(stale2.length === 0, `2017 City rows standing inside a permit building: ${stale2.length}${stale2.length ? ' (' + stale2.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
 const off = await load('&east=0');
 check(!off.stats.eastRows, `?east=0: ${off.stats.eastRows || 0} rows`);

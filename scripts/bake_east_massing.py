@@ -80,6 +80,9 @@ TILE_DEG = 0.01
 OVERPASS = "https://overpass-api.de/api/interpreter"
 OSM_SLICES = 8      # Overpass is asked in this many bands of latitude
 LIDAR = os.path.join(ROOT, "data", "outer", "lidar_outlines.json")   # scripts/lidar_outlines.py owns it
+LIDAR_CITY = os.path.join(ROOT, "data", "outer", "lidar_city.json")   # scripts/lidar_city.py owns it
+CITY_SCAN_DIFF_M = 5.0    # a 2017 City block whose 2021 scan roof differs by more than this takes the scan's height ...
+CITY_SCAN_UNIFORM = 0.7   # ... where its roof is one height (scan p50 at least this share of p90; else it is a podium + tower)
 PERMITS = os.path.join(ROOT, "data", "outer", "permit_floors.json")   # scripts/permit_floors.py owns it
 LIDAR_UNFINISHED = 0.6   # a scan height under this share of the OSM height/floors = not finished when it was flown
 OSM_STOREY_M = 3.3   # an OSM outline with floors and no height: this many metres a floor (+1 m of roof)
@@ -350,7 +353,7 @@ def replaced_rows(ring, rows):
     out = set()
     x0, y0, x1, y1 = P.bounds
     for r in rows:
-        if r["src"] != "city":
+        if r["src"] not in ("city", "city21"):
             continue
         g = r["g"][0]
         if max(p[0] for p in g) < x0 or min(p[0] for p in g) > x1 or max(p[1] for p in g) < y0 or min(p[1] for p in g) > y1:
@@ -389,7 +392,9 @@ def main():
     taken = taken_outlines()
 
     seen, rows, city_rings = set(), [], []
-    n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0)
+    n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
+             scan_corrected=0)
+    scan = json.load(open(LIDAR_CITY, encoding="utf-8"))["blocks"] if os.path.exists(LIDAR_CITY) else {}
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
 
     def keep(name, fr, cx, cy, outer, h):
@@ -433,11 +438,17 @@ def main():
             n["features"] += 1
             city_rings.append(outer)
             e, b = a.get("ELEVATION"), a.get("BASE_ELEVATION")
-            why = keep(name, fr, cx, cy, outer, None if e is None or b is None else (e - b) * FT)
+            h, src = (None if e is None or b is None else (e - b) * FT), "city"
+            sc = scan.get("e%d" % oid)
+            if h is not None and sc and sc.get("p90") is not None and sc["p50"] >= CITY_SCAN_UNIFORM * sc["p90"] \
+                    and abs(sc["p90"] - h) > CITY_SCAN_DIFF_M:
+                h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
+                n["scan_corrected"] += 1
+            why = keep(name, fr, cx, cy, outer, h)
             if why:
                 n[why] += 1
                 continue
-            rows.append(row("e%d" % oid, "city", [outer] + [r for r in rr if r is not outer], (e - b) * FT))
+            rows.append(row("e%d" % oid, src, [outer] + [r for r in rr if r is not outer], h))
 
     # Buildings finished since 2017: an OpenStreetMap outline that 2017 City outlines cover less than half of. Its height is
     # the 2021 laser scan's where the scan saw a building there (data/outer/lidar_outlines.json), else the OSM height or floor
