@@ -497,7 +497,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.sprintHeld = false; this.setBoost(false);
     this.joyFwd = 0; this.joyStrafe = 0; this.joyId = null;
     if (this.opts.joystick?.knob) this.opts.joystick.knob.style.transform = '';
-    this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null; this.gestureScale = null;
+    this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null;
     this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.touchLogAcc = 0;
     this.inputLatch = false; this.vel.e = 0; this.vel.n = 0; this.lastTs = null;
     this.resetEffectsHard(); this.syncInputActive();
@@ -596,7 +596,7 @@ export class FlyControls extends THREE.EventDispatcher {
       e.preventDefault(); this.markFlying();
     });
     L(window, 'keyup', (e) => { this.sprintHeld = e.shiftKey; this.keys[e.code] = false; });   // always release (controls.js 1471-1484)
-    const blur = () => this.clearInputs();
+    const blur = () => { this.gestureScale = null; this.clearInputs(); };
     L(window, 'blur', blur); L(window, 'pagehide', blur);
     L(document, 'visibilitychange', () => { if (document.hidden) this.clearInputs(); });
     cv.style.touchAction = 'none'; cv.style.cursor = 'crosshair';
