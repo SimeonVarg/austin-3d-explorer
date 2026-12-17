@@ -1,0 +1,75 @@
+/**
+ * v2-phone-chrome.mjs - on a phone, the building card and the Explore menu are whole and nothing sits on top of them.
+ *
+ *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-phone-chrome.mjs
+ *
+ * Found 2026-12-17 by tapping through /v2/ as a first-time visitor on a 390 x 844 phone:
+ *   - a tapped name's card opened 44 px from the bottom, under the joystick, BOOST and the hint line: the stick's knob sat on
+ *     the card's text and BOOST on its "Fly closer" button;
+ *   - the Explore menu began 40 px off the left edge on every screen size ("d your next view", "T Tower"): ../explore.css pulls
+ *     it 56 px left, under the old app's graphics button, and v2 moved the Explore button 56 px left without undoing the pull.
+ *
+ * Asserts:
+ *   1. phone (touch): the card of a shown name lies inside the screen and overlaps none of the joystick, BOOST, the hint line;
+ *   2. phone and desktop: the open Explore menu lies inside the screen (left >= 0, right <= width).
+ * Fails on main of 2026-12-17 (card over joystick 10000 px2, BOOST 4096 px2, hint 8234 px2; menu left -40 px).
+ */
+import { chromium } from 'playwright-core';
+import { launch, BASE } from './chrome.mjs';
+
+const browser = await launch(chromium, { maxMs: 900000 });
+const fails = [], out = {};
+const errs = [];
+const SIZES = [
+  { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  { name: 'desktop', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
+];
+for (const S of SIZES) {
+  const { name, ...opts } = S;
+  const page = await (await browser.newContext(opts)).newPage();
+  page.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
+  await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0`, { waitUntil: 'load', timeout: 180000 });
+  await page.waitForFunction(() => window.__v2 && window.__v2.ready, null, { timeout: 300000 });
+  await page.evaluate(() => window.__v2.ready);
+  await page.waitForFunction(() => window.__v2.labels().shown >= 1, null, { timeout: 300000 });
+  const r = await page.evaluate(async () => {
+    const vis = (e) => e && getComputedStyle(e).display !== 'none' && !e.hidden && e.getBoundingClientRect().height > 0;
+    const box = (e) => { const q = e.getBoundingClientRect(); return { l: Math.round(q.left), t: Math.round(q.top), r: Math.round(q.right), b: Math.round(q.bottom) }; };
+    const W = innerWidth, H = innerHeight, res = { W, H };
+    // 1. the card of a shown name (the name's own click handler)
+    const lab = [...document.querySelectorAll('.v2-label.on')].find((e) => e._it);
+    if (lab) {
+      lab.click(); await new Promise((ok) => setTimeout(ok, 600));
+      const card = document.getElementById('card');
+      if (vis(card)) {
+        const c = card.getBoundingClientRect(); res.card = box(card); res.cardHits = [];
+        for (const id of ['joystick-base', 'joy-boost', 'controls-hint']) {
+          const e = document.getElementById(id); if (!vis(e)) continue; const q = e.getBoundingClientRect();
+          const a = Math.max(0, Math.min(c.right, q.right) - Math.max(c.left, q.left)) * Math.max(0, Math.min(c.bottom, q.bottom) - Math.max(c.top, q.top));
+          if (a > 0) res.cardHits.push(`${id} ${Math.round(a)} px2`);
+        }
+        card.querySelector('.x')?.click(); await new Promise((ok) => setTimeout(ok, 300));
+      }
+    }
+    // 2. the Explore menu, opened by its own button
+    const btn = [...document.querySelectorAll('#explore button')].find((e) => /explore/i.test(e.innerText) && vis(e));
+    if (btn) { btn.click(); await new Promise((ok) => setTimeout(ok, 400)); const p = document.getElementById('explore-panel'); if (vis(p)) res.explore = box(p); }
+    return res;
+  });
+  out[name] = r;
+  const inside = (b) => b && b.l >= 0 && b.t >= 0 && b.r <= r.W && b.b <= r.H;
+  if (name === 'phone') {
+    if (!r.card) fails.push('phone: no card opened for a shown name');
+    else {
+      if (!inside(r.card)) fails.push(`phone: card not inside the screen ${JSON.stringify(r.card)}`);
+      if (r.cardHits.length) fails.push(`phone: card under the drive controls: ${r.cardHits.join(', ')}`);
+    }
+  }
+  if (!r.explore) fails.push(`${name}: the Explore menu did not open`);
+  else if (!inside(r.explore)) fails.push(`${name}: Explore menu not inside the screen ${JSON.stringify(r.explore)}`);
+}
+await browser.close();
+console.log(JSON.stringify(out));
+if (errs.length) console.log('page errors:', errs.slice(0, 5).join(' | '));
+if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
+console.log('PASS v2-phone-chrome: card clear of the joystick/BOOST/hint on a phone; Explore menu on screen (phone, desktop)');
