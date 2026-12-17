@@ -26,6 +26,9 @@
     "v2-bridges.mjs": {
       "est_s": 10
     },
+    "v2-water-decks.mjs": {
+      "est_s": 2
+    },
     "v2-light.mjs": {
       "est_s": 300,
       "timeout_s": 1200

@@ -2,6 +2,7 @@
 """v2 water layer, data: OpenStreetMap water areas around the v2 city -> v2/data/water/osm_water.json (its own ODbL file).
 
     python3 scripts/v2/water_bake.py [CACHE_DIR]
+    python3 scripts/v2/water_bake.py --cut-only    (only cut the footbridge decks out of the existing output; no fetch)
 
 Source: OpenStreetMap (natural=water areas and the older waterway=riverbank areas) through the public Overpass API, anonymous and
 read-only. The output is a Derivative Database of OpenStreetMap and stays under the ODbL 1.0 in ITS OWN FILE (credit:
@@ -14,7 +15,7 @@ flat, so every body is the same plane; LEVELS holds the real normal pools for wh
 """
 import json, os, sys, time, urllib.parse, urllib.request
 
-from shapely.geometry import LineString, MultiPolygon, Polygon, box, mapping
+from shapely.geometry import LineString, MultiPolygon, Polygon, box, mapping, shape
 from shapely.ops import linemerge, polygonize, transform, unary_union
 
 # ── PARAMETERS ──────────────────────────────────────────────────────────
@@ -29,6 +30,14 @@ UA = 'flyover-v2-bake/1 (OpenStreetMap water areas; github.com/SimeonVarg/austin
 # The normal pool of each named lake (metres above sea level), for when v2's ground gets terrain. Not used while the ground is flat.
 LEVELS = {'Lady Bird Lake': 130.6, 'Lake Austin': 150.2}
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'v2', 'data', 'water', 'osm_water.json')
+# Footbridges over the water (the Lady Bird Lake Boardwalk, Melba's Boardwalk): their decks are cut out of the water so the aerial
+# photograph's deck shows. Without this the water drew over the boardwalk and it vanished from the owner's Lady Bird Lake camera.
+# Source: the repo's own OpenStreetMap cache of paths (data/osm_cache/cycleways.json, ODbL like this file): ways tagged bridge=*
+# with highway in DECK_HIGHWAYS, buffered by half their width tag (DECK_W_M where it has none) plus DECK_MARGIN_M a side.
+DECK_SRC = os.path.join(os.path.dirname(__file__), '..', '..', 'data', 'osm_cache', 'cycleways.json')
+DECK_HIGHWAYS = ('cycleway', 'footway', 'path', 'pedestrian')
+DECK_W_M = 3.6
+DECK_MARGIN_M = 0.6
 
 LAT0 = (BOX['s'] + BOX['n']) / 2
 KX = 6378137 * 3.141592653589793 / 180 * __import__('math').cos(LAT0 * 3.141592653589793 / 180)
@@ -83,8 +92,51 @@ def polygons(el):
     return list(outer.geoms) if hasattr(outer, 'geoms') else [outer]
 
 
+def decks():
+    """The footbridge decks, in metres (one shapely geometry, or None)."""
+    if not os.path.exists(DECK_SRC):
+        return None
+    out = []
+    for el in json.load(open(DECK_SRC)).get('elements', []):
+        t = el.get('tags', {})
+        if el.get('type') != 'way' or t.get('bridge', 'no') == 'no' or t.get('highway') not in DECK_HIGHWAYS or len(el.get('geometry', [])) < 2:
+            continue
+        try:
+            w = float(t.get('width', DECK_W_M))
+        except ValueError:
+            w = DECK_W_M
+        out.append(transform(to_m, LineString(ring(el['geometry']))).buffer(w / 2 + DECK_MARGIN_M, cap_style=2))
+    return unary_union(out) if out else None
+
+
+def cut_only():
+    """Cut the decks out of the existing output in place (its other properties kept)."""
+    dk = decks()
+    d = json.load(open(OUT))
+    feats, cut = [], 0
+    for ft in d['features']:
+        pm = transform(to_m, shape(ft['geometry']))
+        if dk is not None and pm.intersects(dk):
+            pm = pm.difference(dk)
+            cut += 1
+        if pm.geom_type == 'GeometryCollection':
+            pm = unary_union([g for g in pm.geoms if g.geom_type in ('Polygon', 'MultiPolygon')])
+        if pm.is_empty or pm.area < 1:
+            continue
+        ft['geometry'] = json.loads(json.dumps(mapping(transform(to_ll, pm))), parse_float=lambda s: round(float(s), 6))
+        ft['properties']['area_m2'] = round(pm.area)
+        feats.append(ft)
+    d['features'] = feats
+    with open(OUT, 'w') as f:
+        json.dump(d, f, separators=(',', ':'))
+    print(f'decks cut from {cut} water areas; {len(feats)} areas, {os.path.getsize(OUT) / 1024:.0f} KB ->', os.path.relpath(OUT))
+
+
 def main():
+    if sys.argv[1:2] == ['--cut-only']:
+        return cut_only()
     d = fetch(sys.argv[1] if len(sys.argv) > 1 else None)
+    dk = decks()
     clip = box(BOX['w'], BOX['s'], BOX['e'], BOX['n'])
     feats = []
     for el in d['elements']:
@@ -96,6 +148,8 @@ def main():
             pm = transform(to_m, p).simplify(SIMPLIFY_M, preserve_topology=True)
             if pm.area < MIN_AREA_M2:
                 continue
+            if dk is not None and pm.intersects(dk):
+                pm = pm.difference(dk)   # the area test above is on the whole body: a deck never drops a lake
             name = t.get('name', '')
             kind = t.get('water') or ('river' if t.get('waterway') == 'riverbank' else 'water')
             x0, y0, x1, y1 = pm.bounds
