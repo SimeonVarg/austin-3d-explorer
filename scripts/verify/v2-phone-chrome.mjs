@@ -10,9 +10,10 @@
  *     it 56 px left, under the old app's graphics button, and v2 moved the Explore button 56 px left without undoing the pull.
  *
  * Asserts:
+ *   0. phone and desktop: no shown name lies under a page button or panel (the "Where should I live?" pill, Explore, the joystick...);
  *   1. phone (touch): the card of a shown name lies inside the screen and overlaps none of the joystick, BOOST, the hint line;
  *   2. phone and desktop: the open Explore menu lies inside the screen (left >= 0, right <= width).
- * Fails on main of 2026-12-17 (card over joystick 10000 px2, BOOST 4096 px2, hint 8234 px2; menu left -40 px).
+ * Fails on main of 2026-12-17 (a name under BOOST 1729 px2; card over joystick 10000 px2, BOOST 4096 px2, hint 8234 px2; menu left -40 px).
  */
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
@@ -36,6 +37,15 @@ for (const S of SIZES) {
     const vis = (e) => e && getComputedStyle(e).display !== 'none' && !e.hidden && e.getBoundingClientRect().height > 0;
     const box = (e) => { const q = e.getBoundingClientRect(); return { l: Math.round(q.left), t: Math.round(q.top), r: Math.round(q.right), b: Math.round(q.bottom) }; };
     const W = innerWidth, H = innerHeight, res = { W, H };
+    // 0. no shown name under a page button or panel (main of 2026-12-17: "The Republic" and "The Austonian" under the
+    //    "Where should I live?" pill on the phone's opening view)
+    const ui = [...document.querySelectorAll('#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-zone, #joy-boost, #fd-pill, #finder, #fd-tray, button:not(.v2-label)')]
+      .filter((e) => vis(e) && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0.05);
+    res.nameHits = [];
+    for (const l of document.querySelectorAll('.v2-label.on')) {
+      const a = l.getBoundingClientRect();
+      for (const e of ui) { const q = e.getBoundingClientRect(); const ov = Math.max(0, Math.min(a.right, q.right) - Math.max(a.left, q.left)) * Math.max(0, Math.min(a.bottom, q.bottom) - Math.max(a.top, q.top)); if (ov > 4) res.nameHits.push(`"${l.firstChild?.textContent || l.textContent}" under #${e.id || e.className} ${Math.round(ov)} px2`); }
+    }
     // 1. the card of a shown name (the name's own click handler)
     const lab = [...document.querySelectorAll('.v2-label.on')].find((e) => e._it);
     if (lab) {
@@ -58,6 +68,7 @@ for (const S of SIZES) {
   });
   out[name] = r;
   const inside = (b) => b && b.l >= 0 && b.t >= 0 && b.r <= r.W && b.b <= r.H;
+  if (r.nameHits.length) fails.push(`${name}: names under page buttons: ${r.nameHits.join(', ')}`);
   if (name === 'phone') {
     if (!r.card) fails.push('phone: no card opened for a shown name');
     else {
@@ -72,4 +83,4 @@ await browser.close();
 console.log(JSON.stringify(out));
 if (errs.length) console.log('page errors:', errs.slice(0, 5).join(' | '));
 if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
-console.log('PASS v2-phone-chrome: card clear of the joystick/BOOST/hint on a phone; Explore menu on screen (phone, desktop)');
+console.log('PASS v2-phone-chrome: names clear of the page buttons; card clear of the joystick/BOOST/hint on a phone; Explore menu on screen (phone, desktop)');
