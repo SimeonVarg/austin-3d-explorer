@@ -33,7 +33,8 @@ City's own import). Overture Maps was tried (its 2026-12 release) and added only
 is not used.
 
 KNOWN GAP. What was finished after the scan (spring 2021) and carries no OSM height stays
-flat photo; a building demolished since 2017 and not rebuilt by 2021 may stand.
+flat photo. A building demolished since 2017 stands unless data/outer/gone.json lists it (rows checked
+by eye on the City's aerial where no OSM or Overture outline covers them; Dec 17: 74 left out).
 
 Source: City of Austin, building footprints 2017 (City of Austin open data); OpenStreetMap contributors (ODbL);
 StratMap 2021 Bexar & Travis lidar (TxGIO, CC0).
@@ -96,6 +97,7 @@ LIDAR_CITY = os.path.join(ROOT, "data", "outer", "lidar_city.json")   # scripts/
 CITY_SCAN_DIFF_M = 5.0    # a 2017 City block whose 2021 scan roof differs by more than this takes the scan's height ...
 CITY_SCAN_UNIFORM = 0.7   # ... where its roof is one height (scan p50 at least this share of p90; else it is a podium + tower)
 PERMITS = os.path.join(ROOT, "data", "outer", "permit_floors.json")   # scripts/permit_floors.py owns it
+GONE = os.path.join(ROOT, "data", "outer", "gone.json")   # written by hand: outlines that no longer stand (looked at)
 LIDAR_UNFINISHED = 0.6   # a scan height under this share of the OSM height/floors = not finished when it was flown
 OSM_STOREY_M = 3.3   # an OSM outline with floors and no height: this many metres a floor (+1 m of roof)
 
@@ -816,6 +818,13 @@ def main():
         rows[:] = [r for r in rows if r["id"] not in gone]
     o["replaced"] = len(gone)
     n["osm"] = o
+    # Pulled down since 2017 or 2021: the rows data/outer/gone.json lists, each looked at on the City's aerial (no data separates
+    # them: OSM never had most of these outlines, and the 2021 scan saw them standing). One stood on an empty lot by Dobie Twenty21
+    # in the app's opening view.
+    by_eye = set(json.load(open(GONE, encoding="utf-8"))["ids"]["east"]) if os.path.exists(GONE) else set()
+    n_rows = len(rows)
+    rows[:] = [r for r in rows if r["id"] not in by_eye]
+    n["gone_by_eye"] = n_rows - len(rows)
     osm_all = fetch_osm()
     n["garages"], n["shops"] = tag_garages(rows, osm_all)
     n["types"] = tag_types(rows, osm_all)
