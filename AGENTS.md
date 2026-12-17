@@ -14,7 +14,8 @@ Checked against `main` on 2026-12-16. Short on purpose; every line was checked b
 4. **Check it:** `npm ci --prefix scripts/verify` once, then
    `VERIFY_URL=http://127.0.0.1:8442 node scripts/verify/<script>.mjs`. Chrome is found by itself (or set
    `CHROME_PATH`). On a Mac, headless Chrome draws on the CPU unless it gets `--use-angle=metal`; the v2 map tools
-   pass it. `scripts/verify/README.md` lists the timing traps; each one cost real hours.
+   pass it; for the others set `VERIFY_GL=hardware` (`v2-flycam.mjs` on the CPU did not finish in 220 s on this repo's
+   Intel Mac; with it, all 20 checks in about 2 minutes). `scripts/verify/README.md` lists the timing traps; each one cost real hours.
 5. **Downtown buildings:** the ranked job list, what each job must show, and a before/after proof that fails on a
    result that did not change are in `docs/astra/` (`DOWNTOWN-JOBS.md`, `scripts/verify/v2-proof.mjs`; added by pull request #686).
 6. **Tiles need inputs that are not in this repo.** `scripts/v2/build_tiles.mjs` reads Blender builds and their
