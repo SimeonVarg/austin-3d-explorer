@@ -14,7 +14,7 @@ const MAP = {
   cedar_elm:    { leaf: 'dark_backlit', trunk: 'trunk_street_oak', note: 'IMG_1778 bottom-right crown (the dark backlit deciduous tree)' },
   pecan:        { leaf: 'sunlit_leafy', trunk: 'trunk_street_oak', note: 'IMG_1779 sunlit leafy tree by the library' },
   crape_myrtle: { leaf: 'sunlit_leafy', trunk: 'trunk_street_oak', note: 'borrowed from IMG_1779: no crape myrtle in the photographs' },
-  bald_cypress: { leaf: 'live_oak_lake', trunk: 'trunk_juniper', note: 'borrowed from the lake-side crowns of IMG_1762: no bald cypress in the photographs' },
+  bald_cypress: { leaf: 'sunlit_leafy', trunk: 'trunk_juniper', note: 'borrowed from IMG_1779 (a near, sunlit deciduous crown): no bald cypress in the photographs. Until 2026-12-17 it was IMG_1762 live_oak_lake (far crowns seen from a hilltop, through haze), which drew the lake-shore row lime-yellow' },
   ashe_juniper: { leaf: 'juniper_slope', trunk: 'trunk_juniper' },
 };
 const colours = {};

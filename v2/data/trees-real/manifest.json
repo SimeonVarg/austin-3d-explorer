@@ -259,15 +259,15 @@
   },
   "bald_cypress": {
    "leaf": {
-    "shaded": "#313210",
-    "mid": "#626234",
-    "sunlit": "#96965c"
+    "shaded": "#303420",
+    "mid": "#51543a",
+    "sunlit": "#7d825a"
    },
    "trunk": "#766f5f",
    "source": {
-    "leaf": "IMG_1762 live_oak_lake",
+    "leaf": "IMG_1779 sunlit_leafy",
     "trunk": "IMG_1759 trunk_juniper",
-    "note": "borrowed from the lake-side crowns of IMG_1762: no bald cypress in the photographs"
+    "note": "borrowed from IMG_1779 (a near, sunlit deciduous crown): no bald cypress in the photographs. Until 2026-12-17 it was IMG_1762 live_oak_lake (far crowns seen from a hilltop, through haze), which drew the lake-shore row lime-yellow"
    },
    "leafCard": "spray.png",
    "atlas": "bald_cypress_atlas.png",
