@@ -32,6 +32,8 @@ export const GROUND_LOOK = {
   LIVE_CONCURRENCY: 6,
   LOCAL_CONCURRENCY: 6,
   UPLOADS_PER_FRAME: 6,
+  RUSH_X: 4,                    // behind the loading screen (main.js sets ground.rush) the baked tiles load and upload this many times
+                                // faster: nobody sees those frames, and the screen waits for the ground (the City's server keeps 6)
   LIVE_FAILS_TO_PAUSE: 8,       // this many City failures in a row pause live tiles for LIVE_PAUSE_MS (the baked levels stay)
   LIVE_PAUSE_MS: 60000,
   ANISOTROPY: 16,               // capped by the graphics card

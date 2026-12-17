@@ -39,12 +39,13 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   const CACHE = phone ? G.CACHE_TILES_PHONE : G.CACHE_TILES;
   const ANISO = Math.min(G.ANISOTROPY, renderer.capabilities.getMaxAnisotropy());
   const LIVE_OFF = params.get('aeriallive') === '0';      // the "City server is down" case, on demand
+  const RUSH_X = params.has('groundrush') ? +params.get('groundrush') : G.RUSH_X;   // (?groundrush=1: no rush, the old pace)
 
   const state = {
     index: null, levels: [], roots: [], nodes: new Map(), selected: [], shown: new Set(),
     loading: 0, liveLoading: 0, localLoading: 0, queue: [], ready: [],
     liveOk: 0, liveFail: 0, localOk: 0, localFail: 0, failRun: 0, livePausedUntil: 0,
-    lastKey: '', baseReady: false, failed: false, frame: 0,
+    lastKey: '', baseReady: false, failed: false, frame: 0, rush: false,
   };
 
   // ── shared pieces ────────────────────────────────────────────────────
@@ -160,7 +161,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       const n = state.queue[i];
       const live = !baked(n.z, n.x, n.y);
       if (live && (LIVE_OFF || now < state.livePausedUntil)) { n.state = 'fail-soft'; n.failAt = now; state.queue.splice(i, 1); continue; }
-      if (live ? state.liveLoading >= G.LIVE_CONCURRENCY : state.localLoading >= G.LOCAL_CONCURRENCY) { i++; continue; }
+      if (live ? state.liveLoading >= G.LIVE_CONCURRENCY : state.localLoading >= G.LOCAL_CONCURRENCY * (state.rush ? RUSH_X : 1)) { i++; continue; }
       state.queue.splice(i, 1);
       n.state = 'loading';
       live ? state.liveLoading++ : state.localLoading++;
@@ -352,7 +353,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     if (!state.index) return;
     state.frame++;
     let up = 0;
-    while (state.ready.length && up < G.UPLOADS_PER_FRAME) { const [n, img] = state.ready.shift(); if (n.state === 'loading') { upload(n, img); up++; } else if (img.close) img.close(); }
+    while (state.ready.length && up < G.UPLOADS_PER_FRAME * (state.rush ? RUSH_X : 1)) { const [n, img] = state.ready.shift(); if (n.state === 'loading') { upload(n, img); up++; } else if (img.close) img.close(); }
     const e = camera.matrixWorld.elements, key = e.map((v) => v.toFixed(2)).join(',') + '|' + lodHeight();
     if (up || key !== state.lastKey) { state.lastKey = key; select(); show(); }
     pump();
@@ -404,6 +405,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,
       loading: state.liveLoading + state.localLoading, waitingUpload: state.ready.length,
+      localLoading: state.localLoading, rush: state.rush,
       missing: state.selected.filter((n) => n.state !== 'ready' && n.state !== 'fail' && n.state !== 'fail-soft').length,
       byZoom: state.selected.reduce((o, n) => ((o[n.z] = (o[n.z] || 0) + 1), o), {}),
       liveOk: state.liveOk, liveFail: state.liveFail, localOk: state.localOk, localFail: state.localFail,
@@ -411,6 +413,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       gpuTiles: [...state.nodes.values()].filter((n) => n.state === 'ready').length,
     }),
     uniforms: U,
+    set rush(v) { state.rush = !!v; },   // main.js: the loading screen is up (RUSH_X)
     // what is drawn, nearest first: [key, state, distance m] (for the verify scripts)
     shownList: () => [...state.shown].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
     selectedList: () => [...state.selected].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
