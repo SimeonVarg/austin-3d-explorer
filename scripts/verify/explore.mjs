@@ -39,7 +39,8 @@ try {
   await page.waitForFunction(()=>!window.__map.isEasing());
   await page.waitForTimeout(4000);
   const out=process.env.VERIFY_OUT;
-  if(out){fs.mkdirSync(out,{recursive:true});await page.click('#explore-toggle');await page.screenshot({path:out+'/explore-desktop.jpg',quality:85});await page.waitForTimeout(900);await page.screenshot({path:out+'/explore-desktop.jpg',quality:85});}
+  await page.click('#explore-toggle');   // open for the phone-fit step below (it was opened only when VERIFY_OUT was set)
+  if(out){fs.mkdirSync(out,{recursive:true});await page.screenshot({path:out+'/explore-desktop.jpg',quality:85});await page.waitForTimeout(900);await page.screenshot({path:out+'/explore-desktop.jpg',quality:85});}
   await page.setViewportSize({width:393,height:852});
   assert.ok(await page.locator('#explore-panel').isVisible());
   const bounds=await page.locator('#explore-panel').boundingBox();
