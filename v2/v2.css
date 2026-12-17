@@ -18,6 +18,8 @@
   /* names over the city (labels.js): the old app's map labels, dark ink with a light halo */
   --label-ink: #1c1712; --label-halo: rgba(255, 252, 244, .92); --label-home: #7a3a00; --label-size: 12.5px; --label-sub: 10.5px;
 }
+/* after dark (main.js applyMoment, LOOK.MOMENT.NIGHT.NAMES_EL): light ink with a dark halo, so a name reads over lit windows */
+body.night-names { --label-ink: #fbf3e4; --label-halo: rgba(14, 11, 8, .88); --label-home: #ffb866; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #101b23; font-family: var(--font); color: var(--ink); }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }

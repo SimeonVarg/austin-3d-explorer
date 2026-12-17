@@ -52,7 +52,10 @@ export const LOOK = {
     // (a night photo is exposed ~10^4 x a day one: IMG_1855 1/9 s ISO 800 vs IMG_1778 1/7143 s ISO 64, so these are tiny in day units)
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
              // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
-             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0] },
+             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // the building names switch to light ink with a dark halo (v2.css body.night-names) once the sun is below this
+             // elevation (degrees): dark ink on a halo reads on a day city, not on a dark one with lit windows behind it
+             NAMES_EL: -4 },
     GROUND_SHADE: true,          // the ground a face looks at, in the shadow of the sun, gives no sun bounce (PR #550 cause 4)
     GROUND_ALBEDO: 0.32,         // = LIGHT_B.ground
     GROUND_MAX_M: 600,           // ...the ground point looked at is at most this far from the face
