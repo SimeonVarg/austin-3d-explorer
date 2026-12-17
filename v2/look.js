@@ -144,7 +144,7 @@ export const LOOK = {
   SOUTH_BANK: { ON: true, SMALL_BELOW_M: 10, SMALL_AREA_M2: 400 },
   // east of I-35 (data/outer/east_massing.json, the City's 2017 footprints and heights; the bake leaves the houses out by the same
   // two dials): warehouses, apartments and churches stand up instead of lying flat in the photo. ?east=0 = none
-  EAST: { ON: true },
+  EAST: { ON: true, JOG_M: 0.15 },   // JOG_M: an east outline's corners closer than this to a straight wall are dropped (?jogs=1 keeps them)
   // the WALLS of those blocks: until Dec 17 every one was BUILDING_WALL, so from the Lady Bird Lake camera the ~7,000 blocks were one even grey-white.
   // Each now takes the hue of one of the campus buildings' wall colours (the curated palette in buildings.detailed.geojson 'wd', in its
   // own shares: tans, buff, brick, grey), picked by its id; TINT is how much of that hue (BUILDING_TINT is the campus's own). ?walls=0
@@ -250,6 +250,7 @@ if (Q.get('shadowaim') === '0') LOOK.SHADOW_AIM.ON = false;
 if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;
 if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
 if (Q.get('east') === '0') LOOK.EAST.ON = false;
+if (Q.get('jogs') === '1') LOOK.EAST.JOG_M = 0;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
 if (Q.get('walls') === '0') LOOK.OUTER_WALLS.ON = false;
 if (Q.get('walltint')) LOOK.OUTER_WALLS.TINT = +Q.get('walltint');
