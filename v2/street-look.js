@@ -153,6 +153,7 @@ export const TREE_REAL_LOOK = {
   RECEIVE_SHADOW: true,         // the cards and trunks take the sun's shadow (?treeshadow=0 turns it off for a test)
   SHADOW_PROXY: true,           // one 20-triangle crown per tree casts the sun's shadow (the cards and impostors cast none)
   SHADOW_PROXY_SHRINK: 0.8,
+  SHADOW_PROXY_CELL_M: 500,     // the proxy is one mesh per square this size, so a shadow redraw skips the squares outside its box (speed only, no look)
 };
 
 export const NEAR_LOOK = {

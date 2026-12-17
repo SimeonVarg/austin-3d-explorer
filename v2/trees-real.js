@@ -343,24 +343,36 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     root.add(imp); far[si] = imp;
   }
 
-  // shadow proxy: one 20-triangle crown per tree stands in for the sun's shadow (drawn into the shadow map only; no colour, no depth)
+  // shadow proxy: one 20-triangle crown per tree stands in for the sun's shadow (drawn into the shadow map only; no colour, no depth).
+  // The crowns are cut into squares of SHADOW_PROXY_CELL_M, one instanced mesh each, so the shadow pass draws only the squares its
+  // box (at most 2.2 km across) reaches. One mesh of every crown in the city cost 10 ms per shadow redraw on a phone and 4 ms at
+  // 2560 x 1300 (Iris 655, Lady Bird Lake camera, 2026-12-17), nearly all of it for crowns outside the box. Same shadows.
+  // ?treeproxycell=0: one mesh, as before (A/B).
   let proxy = null;
   if (L.SHADOW_PROXY) {
-    proxy = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), N);
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
+    proxy = new THREE.Group(); proxy.name = 'tree shadow proxy';
+    const geo = new THREE.IcosahedronGeometry(1, 0), mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    const cellM = params.has('treeproxycell') ? +params.get('treeproxycell') : L.SHADOW_PROXY_CELL_M;
+    const cells = new Map();
     for (let i = 0; i < N; i++) {
-      const sc = manifest.species[speciesNames[SP[i]]].variants[VAR[i]];
-      const ch = H[i] * 0.62, rr = R[i] * 1.1 * L.SHADOW_PROXY_SHRINK;
-      M.compose(P.set(X[i], H[i] - ch / 2, Z[i]), Q, S.set(rr, ch / 2, rr)); proxy.setMatrixAt(i, M);
+      const k = cellM > 0 ? Math.floor(X[i] / cellM) + ':' + Math.floor(Z[i] / cellM) : 'all';
+      let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(i);
     }
-    proxy.castShadow = params.get("treeproxy") !== "0"; proxy.receiveShadow = false; proxy.frustumCulled = false; proxy.name = 'tree shadow proxy'; proxy.computeBoundingSphere();
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
+    const casts = params.get("treeproxy") !== "0";
     // ...and nothing in a colour pass: there it would still run a vertex shader on N x 20 triangles every frame, for no pixel
     // (measured 2026-12-16, hero camera 2560 x 1300: 6.4 ms of a 33.5 ms frame on an Iris 655). The shadow pass calls
     // onBeforeShadow, not onBeforeRender, so the sun's shadow map still gets every crown. ?treeproxymain=1: drawn as before (A/B).
-    if (params.get('treeproxymain') !== '1') {
-      const dr = proxy.geometry.drawRange;
-      proxy.onBeforeRender = () => { dr.count = 0; };
-      proxy.onAfterRender = () => { dr.count = Infinity; };
+    const dr = geo.drawRange, hideInMain = params.get('treeproxymain') !== '1';
+    for (const ids of cells.values()) {
+      const m = new THREE.InstancedMesh(geo, mat, ids.length);
+      ids.forEach((i, j) => {
+        const ch = H[i] * 0.62, rr = R[i] * 1.1 * L.SHADOW_PROXY_SHRINK;
+        M.compose(P.set(X[i], H[i] - ch / 2, Z[i]), Q, S.set(rr, ch / 2, rr)); m.setMatrixAt(j, M);
+      });
+      m.castShadow = casts; m.receiveShadow = false; m.frustumCulled = cellM > 0; m.computeBoundingSphere();
+      if (hideInMain) { m.onBeforeRender = () => { dr.count = 0; }; m.onAfterRender = () => { dr.count = Infinity; }; }
+      proxy.add(m);
     }
     group.add(proxy);
   }
