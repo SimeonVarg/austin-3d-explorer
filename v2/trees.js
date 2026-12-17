@@ -43,7 +43,9 @@ export function installTrees({ THREE, scene, redraw, renderer, phone = false }) 
   const N = T.NEAR, f = (v) => Number(v).toFixed(4);
   const msaa = !!(renderer && renderer.getContext && renderer.getContext().getContextAttributes().antialias) || new URLSearchParams(location.search).get('glide') === '1';   // (glide.js: the picture is drawn into a multisampled target of its own)
   const nearU = { uTreeNear: { value: params.get('treenear0') === '1' ? 0 : 1 } };   // 0 = the old solid crowns (A/B in one page load)
-  function nearShader(mat) {
+  // cardsTakeOver: the mesh is the near balls of round crowns, whose cards draw past CARDS.FROM_M (a cone has no card: it must not be hidden)
+  function nearShader(mat, cardsTakeOver = false) {
+    const hide = CARDS && cardsTakeOver;
     mat.alphaToCoverage = msaa;
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTreeNear = nearU.uTreeNear;
@@ -58,7 +60,7 @@ uniform float uTreeNear; varying vec3 vTnSurf; varying vec3 vTnWorld; varying fl
   vTnSurf = c + transformed * s; vTnUnder = under; vTnLow = 1.0 - smoothstep(-0.3, 0.45, transformed.y);
   if (transformed.y < 0.0) transformed.y += under * ${f(N.DOME)} * max(0.0, 1.0 - dot(transformed.xz, transformed.xz));
   vTnWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-  ${CARDS ? `if (distance(cameraPosition, c) >= ${f(T.CARDS.FROM_M)}) transformed = vec3(0.0);   // its card draws instead` : ''}
+  ${hide ? `if (distance(cameraPosition, c) >= ${f(T.CARDS.FROM_M)}) transformed = vec3(0.0);   // its card draws instead` : ''}
 }
 #endif`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -86,7 +88,7 @@ float tnNoise(vec3 x) {
   }
 }`);
     };
-    mat.customProgramCacheKey = () => 'v2-tree-near' + msaa + CARDS;
+    mat.customProgramCacheKey = () => 'v2-tree-near' + msaa + hide;
     return mat;
   }
 
@@ -186,7 +188,7 @@ uniform mat4 projectionMatrix;`)
     cards.castShadow = true; cards.receiveShadow = true; cards.frustumCulled = false; cards.name = 'crown cards';
     group.add(cards);
     // the balls near the camera: one mesh, refilled as the camera moves (they do not cast: the cards do, for every crown, so the shadow map never changes with the camera)
-    const near = new THREE.InstancedMesh(SHAPES.round(), nearShader(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 })), C.NEAR_MAX);
+    const near = new THREE.InstancedMesh(SHAPES.round(), nearShader(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), true), C.NEAR_MAX);
     near.setColorAt(0, new THREE.Color(1, 1, 1));
     near.count = 0; near.castShadow = false; near.receiveShadow = true; near.frustumCulled = false; near.name = 'crowns near';
     group.add(near);

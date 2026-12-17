@@ -259,8 +259,12 @@ export const QUALITY = {
 //   treecards one card for each far round tree crown (trees.js, street-look.js TREE_LOOK.CARDS; ?treecards=0)
 //   adaptup  no step back UP in resolution inside one motion (main.js; ?adaptup=1 brings the step back)
 // Measured in the opening flight on the owner's Mac, on the live site: 8.8 -> 21 to 24 frames a second, the same picture at rest
-// to under 1 of 255 on average. ON for a desktop. OFF for a phone: the far copies are a second set of textures (about 190 MB on
-// the GPU) and a phone's memory is not measured yet. ?fast=0 is the old path everywhere; ?fast=1 forces it on (a phone too).
+// to under 1 of 255 on average. ON for a desktop. OFF for a phone (except FAST_PHONE_PARTS below): the far copies are a second set of
+// textures (about 190 MB on the GPU) and a phone's memory is not measured yet. ?fast=0 is the old path everywhere; ?fast=1 forces it on (a phone too).
 export const PHONE_QUERY = '(max-width: 600px), (pointer: coarse)';
 export const FAST = Q.has('fast') ? Q.get('fast') !== '0' : typeof matchMedia === 'function' && !matchMedia(PHONE_QUERY).matches;
-export const fastPart = (name) => (Q.has(name) ? Q.get(name) !== '0' : FAST);
+// The parts a phone takes too (2026-12-17): the tree cards carry no textures (each card is drawn from its crown's numbers, about 2 MB
+// for all crowns), so the memory reason above does not apply. Measured at the Lady Bird Lake camera on the phone path (390 x 844):
+// GPU 19.1 -> 15.3 ms a frame, 3.0 M -> 0.96 M triangles; the opening flight at 4x CPU throttle drew 10 % more frames.
+export const FAST_PHONE_PARTS = ['treecards'];
+export const fastPart = (name) => (Q.has(name) ? Q.get(name) !== '0' : Q.has('fast') ? FAST : FAST || FAST_PHONE_PARTS.includes(name));
