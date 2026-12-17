@@ -168,6 +168,11 @@ export const LOOK = {
     MAX_HEIGHT_M: 25,           // taller outlines keep a flat top (a tower's 'pitched' reading is plant and parapets, not a roof)
     MAX_AREA_M2: 450,           // ...and so do larger outlines: the scan calls parking decks (cars, ramps) and plant-covered roofs
                                 // 'pitched' too (Speedway Garage, 4170 m2, drew a hipped roof). Houses here: median 155 m2.
+    // The outer blocks (east, north, south bank) have no roof-shape reading: scripts/outer_pitched.py lists the pitched ones from
+    // their aerial roof colour (white membrane = flat) and, for a large block, the City's land use (residential). Fitted blind on
+    // 130 blocks read by eye in the City's 2025 aerial: small blocks 75 of 83 right, large residential 10 of 11 (its docstring).
+    OUTER: typeof location === 'undefined' || new URLSearchParams(location.search).get('pitchedouter') !== '0',
+    OUTER_MAX_AREA_M2: 3000,    // the shape rules' size limit for a listed outer block (the bake's MAX_AREA_M2)
   },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──

@@ -17,6 +17,7 @@ const SOURCES = {
   southbank: 'outer/southbank_massing.json',
   east: 'outer/east_massing.json',             // east of I-35 (scripts/bake_east_massing.py; houses already left out), same rows   // the south shore under the Lady Bird Lake camera (scripts/bake_southbank_massing.py), same rows
   roofs: 'outer/outer_roofs.json',           // the outer blocks' roof colours from the aerial (scripts/outer_roofs.py)
+  pitched: 'outer/outer_pitched.json',       // the outer blocks with a pitched roof (scripts/outer_pitched.py)
   overrides: 'building_overrides.json',   // its "exclude": true rows (stale footprints, by Overture id) are left out here too
   roads: 'roads.geojson',
   walk: 'walk_graph.json',
@@ -259,6 +260,7 @@ async function buildBuildings() {
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   const ROOFS = (await roofsP).roofs || {};
+  const PO = LOOK.PITCHED && LOOK.PITCHED.ON && LOOK.PITCHED.OUTER ? new Set((await getJSON(SOURCES.pitched).catch(() => ({}))).ids || []) : new Set();
   let nRoofs = 0;
   // stale footprints the repo already excludes (data/building_overrides.json, "exclude": true, keyed by Overture id): not drawn in v2 either
   const OV = await getJSON(SOURCES.overrides).catch(() => ({})); const OVB = OV.buildings || {};
@@ -268,16 +270,25 @@ async function buildBuildings() {
   let nGarages = 0, nShops = 0, nFloors = 0; const nTyped = {};
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0;
   // a pitched roof where the scan measured one (LOOK.PITCHED): one outline, no holes, close to a rectangle, not a tall block
-  const pitchedOf = (s, polys, h) => {
+  const pitchedOf = (s, polys, h, maxArea = LOOK.PITCHED && LOOK.PITCHED.MAX_AREA_M2) => {
     const P = LOOK.PITCHED;
     if (!P || !P.ON || !s || s.roof !== 'pitched' || s.rv || polys.length !== 1 || polys[0].length !== 1 || h > P.MAX_HEIGHT_M) return null;
     const ring = polys[0][0], R = rectOf(ring);
-    if (!R || Math.abs(area(ring)) > P.MAX_AREA_M2) return null;
+    if (!R || Math.abs(area(ring)) > maxArea) return null;
     const parts = R.k >= P.RECT_MIN ? [R] : coverOrtho(ring, R, P.MAX_PARTS);
     if (!parts) return null;
     // the widest part's ridge is the building's top; a narrower wing's ridge is lower by the same pitch
     const bMax = Math.max(...parts.map((q) => q.b)), rise = Math.min(bMax * P.PITCH, h * P.MAX_RISE_SHARE);
     return { parts, eave: h - rise, ridge: (q) => h - rise + rise * q.b / bMax };
+  };
+  // an outer block the bake lists as pitched (outer_pitched.json: a dark roof in the aerial; a large one also on a residential
+  // parcel), one level: pitchedOf's shape rules as above, up to the bake's own size limit (LOOK.PITCHED.OUTER_MAX_AREA_M2)
+  let nPitchedOuter = 0;
+  const outerPitched = (id, polys, levels) => {
+    if (!PO.has(id) || levels.length !== 1 || levels[0].y0 !== 0) return null;
+    const roof = pitchedOf({ roof: 'pitched' }, polys, levels[0].y1, LOOK.PITCHED.OUTER_MAX_AREA_M2);
+    if (roof) nPitchedOuter++;
+    return roof;
   };
 
   // A coarse grid of the campus outlines, so downtown rows that the campus file already has are dropped.
@@ -359,7 +370,7 @@ async function buildBuildings() {
     if (shop) nShops++;
     if (typed != null) nTyped[r.k] = (nTyped[r.k] || 0) + 1;
     if (r.fl > 0 && LOOK.FACADE.OSM_FLOORS !== false) { FLOORS = r.fl; nFloors++; }
-    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, null,
+    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, outerPitched(String(r.id), polys, levels),
       garage ? LOOK.FACADE.GARAGE_CLASS : shop ? LOOK.FACADE.RETAIL_CLASS : typed != null ? typed : -1);
     if (pr) nRoofs++;
     nDown++;
@@ -371,7 +382,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, pitchedOuter: nPitchedOuter, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
