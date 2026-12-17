@@ -648,7 +648,7 @@ function applyMoment(spec) {
   });
   diffuseProbe.sh.copy(sh);
   renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure;
-  document.body.classList.toggle('night-names', M.el < LOOK.MOMENT.NIGHT.NAMES_EL);
+  document.body.classList.toggle('night-names', M.el < LOOK.MOMENT.NAMES_NIGHT_EL);
   sun.shadow.needsUpdate = true;   // (the caller redraws: at load the frame loop is not set up yet)
   return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
     real: R ? { name: R.name, calib: R.calib, k: R.k, fit: R.fit, photo: !!R.photo, photoScale: R.photo ? R.photo.scale : null, Esky, lightSat: sB * LOOK.MOMENT.REAL.LIGHT_SAT } : null };
