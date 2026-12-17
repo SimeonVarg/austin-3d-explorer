@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <script>/* The main address opens the new app (/v2/), the one with the Blender buildings, real water and the aerial ground.
+       This app stays for every link that carries settings or a place (?... or #...) and for a page under a test
+       driver, so old share links and the checks are unchanged; /?v1=1 opens it on purpose; ?home=v2 forces the
+       move (scripts/verify/root-opens-v2.mjs). */
+    (function(){ var q = new URLSearchParams(location.search);
+      if (q.get('home') !== 'v2' && (location.search || location.hash || navigator.webdriver)) return;
+      location.replace('/v2/'); })();</script>
   <script>/* ?clip=1 = cinematic capture: scene only, no chrome (style.css .clip rules).
        ?clip=1&drive=1 additionally keeps the joystick and BOOST, because a
        phone has no WASD and ?clip=1 alone gives it a frame it cannot walk in
