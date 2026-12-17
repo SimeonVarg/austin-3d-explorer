@@ -80,6 +80,7 @@ TILE_DEG = 0.01
 OVERPASS = "https://overpass-api.de/api/interpreter"
 OSM_SLICES = 8      # Overpass is asked in this many bands of latitude
 LIDAR = os.path.join(ROOT, "data", "outer", "lidar_outlines.json")   # scripts/lidar_outlines.py owns it
+PERMITS = os.path.join(ROOT, "data", "outer", "permit_floors.json")   # scripts/permit_floors.py owns it
 LIDAR_UNFINISHED = 0.6   # a scan height under this share of the OSM height/floors = not finished when it was flown
 OSM_STOREY_M = 3.3   # an OSM outline with floors and no height: this many metres a floor (+1 m of roof)
 
@@ -273,6 +274,24 @@ def lidar_heights():
     return out
 
 
+def permit_height():
+    """A function ring -> metres or None, from data/outer/permit_floors.json (scripts/permit_floors.py): the most floors among
+    the City's new-building permits whose point lies inside the outline, x OSM_STOREY_M (+ a roof), as an OSM floor count."""
+    if not os.path.exists(PERMITS):
+        return lambda ring: None
+    from shapely.geometry import Polygon, Point
+    from shapely.strtree import STRtree
+    pp = json.load(open(PERMITS, encoding="utf-8"))["permits"]
+    pts = [Point(p[0], p[1]) for p in pp]
+    tree = STRtree(pts)
+
+    def h(ring):
+        P = Polygon(ring).buffer(0)
+        fl = [pp[i][2] for i in tree.query(P) if P.contains(pts[i])]
+        return max(fl) * OSM_STOREY_M + 1.0 if fl else None
+    return h
+
+
 def taken_outlines():
     """A test: does this outline overlap a building the app already draws from another file (the campus outlines, downtown's
     and the south bank's blocks)? Overlap = its centre or a corner inside one of theirs, or the centre of one of theirs inside
@@ -423,30 +442,38 @@ def main():
     # Buildings finished since 2017: an OpenStreetMap outline that 2017 City outlines cover less than half of. Its height is
     # the 2021 laser scan's where the scan saw a building there (data/outer/lidar_outlines.json), else the OSM height or floor
     # count if no City outline touches it at all (a partly covered outline with only a tag is not trusted over the City's).
-    # A lidar building also takes the place of the City rows it mostly covers: they were pulled down to build it.
+    # A lidar building also takes the place of the City rows it mostly covers: they were pulled down to build it. Finished after
+    # the scan, with no OSM height: the floors of a City new-building permit inside the outline (data/outer/permit_floors.json),
+    # trusted like the scan (it stands even where a 2017 City outline touches it, and replaces the City rows it mostly covers).
     lid = lidar_heights()
+    permit = permit_height()
     city_has = overlap_test(city_rings)
     o = dict(features=0, lidar=0, tag=0, replaced=0, city_has=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0,
-             west_of_i35=0, taken=0)
+             west_of_i35=0, taken=0, permit=0)
     gone = set()
     for w, ring, fr, cover in osm_candidates(frames, city_rings):
         o["features"] += 1
         h, src = lid.get(w["id"]), "lidar21"
         tag = osm_height(w.get("tags") or {})
+        src_tag = "osm"
+        if tag is None:
+            tag, src_tag = permit(ring), "permit"   # finished after the scan: the floors its permit gives
         if h is not None and tag is not None and h < LIDAR_UNFINISHED * tag:
             h = None                   # still being built in spring 2021 (the tag is newer than the flight)
+        if h is None and src_tag == "permit" and tag is not None:
+            h, src = tag, "permit"         # a new-building permit since 2017 inside it: the City outline it touches was pulled down
         if h is None:
             if city_has(ring):
                 o["city_has"] += 1
                 continue
-            h, src = tag, "osm"
+            h, src = tag, src_tag
         cx, cy = centroid(ring)
         why = keep(fr[0], fr[1], cx, cy, ring, h)
         if why:
             o[why] += 1
             continue
-        o["lidar" if src == "lidar21" else "tag"] += 1
-        if src == "lidar21" and cover > 0:
+        o[{"lidar21": "lidar", "osm": "tag"}.get(src, src)] += 1
+        if src in ("lidar21", "permit") and cover > 0:
             gone |= replaced_rows(ring, rows)
         rows.append(row("o%d" % w["id"], src, [ring], h))
     if gone:
@@ -459,7 +486,8 @@ def main():
                            "scripts/bake_east_massing.py; read by v2/city-worker.js like downtown_massing.json.",
                    "sources": {"outlines_and_heights": "City of Austin building footprints 2017 (City of Austin open data)",
                                "since_2017": "OpenStreetMap contributors (ODbL), outlines; heights from StratMap 2021 lidar (TxGIO, CC0) "
-                                             "or the OSM height / building:levels"},
+                                             "or the OSM height / building:levels, or the floors of the City's building permit "
+                                             "(City of Austin Issued Construction Permits, public domain)"},
                    "frame": FRAME, "more_frames": MORE_FRAMES, "dials": M, "counts": dict(n, rows=len(rows)), "rows": rows},
                   fo, separators=(",", ":"))
     print("%d rows; %s -> %s (%d KB)" % (len(rows), n, OUT, os.path.getsize(OUT) // 1024))
