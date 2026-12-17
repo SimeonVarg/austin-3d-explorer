@@ -43,6 +43,14 @@ export const WATER = {
   DISTORT: 0.045,                 // how far a slope of 1 moves the mirror image, in screen widths
   STREAK: 2.6,                    // ...and how much more along the view (up/down on the screen) than across: torn vertical streaks
   DISTORT_NEAR_M: 30,             // the mirror distortion fades in over this distance (no swimming image right under the camera)
+  // Far away the normal maps' mipmaps average the ripples flat, so far water became a perfect mirror: the towers' window grids came
+  // back in the lake as a sharp checker that shimmered in motion. A pixel of far water really averages many ripple slopes, each
+  // moving the image as above: so the mirror is spread by the slope variance the pixel's mip lost (stored with the slopes and read
+  // through the same filtering), across by DISTORT and up the screen by DISTORT x STREAK. 1 = that physics; 0 = the old mirror.
+  // Fitted at 0.35: at 1 the towers' reflections ran out of the far lake almost entirely, while the owner's Lake Austin photograph
+  // mirrors its far shore plainly (docs/v2-water.md); 0.35 keeps them (11 % of the far water changed by the mirror, test 2 of
+  // v2-water-hero.mjs) and still runs the window rows together (row-to-row detail 0.42, 0.38 at 1, 0.74 with the old mirror).
+  SPREAD: 0.35,
   // ── the sun on the water ──
   GLITTER: 1.0,                   // strength of the sun's glitter
   SHININESS: 900,                 // sharpness of one glint close up...
@@ -102,6 +110,7 @@ if (Q.get('waterstill') === '1') WATER.ANIMATE = false;
 WATER.CREEK_MIN_WIDTH_M = num('watercreek', WATER.CREEK_MIN_WIDTH_M);
 
 if (Q.get('watermirror') === '1') WATER.MIRROR_ON_PHONE = true;
+WATER.SPREAD = Q.get('watertruth') === '1' ? 0 : num('waterspread', WATER.SPREAD);
 const MIRROR_OFF = Q.get('watermirror') === '0';
 const REFLECT_LAYER = 7;
 
@@ -134,7 +143,10 @@ function normalTexture(THREE, size, waves, spreadDeg) {
   let ss = 0;
   for (let i = 0; i < size * size; i++) ss += sx[i] * sx[i] + sz[i] * sz[i];
   const rms = Math.sqrt(ss / (2 * size * size)), q = (v) => Math.round(127.5 + Math.max(-1, Math.min(1, v / (4 * rms))) * 127);
-  for (let i = 0; i < size * size; i++) { d[i * 4] = q(sx[i]); d[i * 4 + 1] = q(sz[i]); d[i * 4 + 2] = 255; d[i * 4 + 3] = 255; }
+  // B, A = each slope squared (rms units, to 3 rms) / 9: mipmapped they give the mean square over a pixel's footprint, and less the
+  // square of the mean slope (R, G), the slope variance that footprint averages away (WATER.SPREAD)
+  const q2 = (v) => Math.round(Math.min(1, (v / rms) * (v / rms) / 9) * 255);
+  for (let i = 0; i < size * size; i++) { d[i * 4] = q(sx[i]); d[i * 4 + 1] = q(sz[i]); d[i * 4 + 2] = q2(sx[i]); d[i * 4 + 3] = q2(sz[i]); }
   const t = new THREE.DataTexture(d, size, size, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
@@ -211,7 +223,8 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   for (const [lv, L] of levels) {
     const size = new THREE.Vector2();
     const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: phone ? 0 : WATER.MSAA, depthBuffer: true });
-    rt.texture.generateMipmaps = false; rt.texture.minFilter = THREE.LinearFilter;
+    // mipmapped: far water reads the mirror spread over many ripples (WATER.SPREAD)
+    rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
     const mirrorCam = new THREE.PerspectiveCamera();
     mirrorCam.layers.set(REFLECT_LAYER);
     const textureMatrix = new THREE.Matrix4();
@@ -219,6 +232,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
       tReflect: { value: rt.texture }, tNormal: { value: normalMap }, textureMatrix: { value: textureMatrix },
       time: { value: 0 }, body: { value: bodyNow }, f0: { value: WATER.F0 }, reflGain: { value: WATER.REFLECT_GAIN },
       slope: { value: WATER.SLOPE }, distort: { value: new THREE.Vector2(WATER.DISTORT, WATER.DISTORT * WATER.STREAK) }, distortNear: { value: WATER.DISTORT_NEAR_M },
+      spread: { value: WATER.SPREAD }, mirrorPx: { value: new THREE.Vector2(16, 16) },
       glitter: { value: WATER.GLITTER }, shine: { value: new THREE.Vector2(WATER.SHININESS, WATER.SHININESS_FAR) },
       shineFar: { value: new THREE.Vector2(...WATER.SHINE_FAR_M) },
       sunDir: { value: sunDir }, sunCol: { value: sunCol },
@@ -228,7 +242,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     };
     const mat = new THREE.ShaderMaterial({
       name: 'v2-water', uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]), fog: true, depthWrite: false, side: THREE.DoubleSide,   // the pieces' winding is whatever the triangulation gave; the camera is always above
-      defines: { NL: layers.length, DEBUG: { refl: 1, fresnel: 2 }[Q.get('waterdebug')] || 0 },
+      defines: { NL: layers.length, DEBUG: { refl: 1, fresnel: 2, spread: 3 }[Q.get('waterdebug')] || 0, TRUTH: Q.get('watertruth') === '1' ? 1 : 0 },
       vertexShader: /* glsl */`
         uniform mat4 textureMatrix;
         varying vec4 vRefl; varying vec3 vWorld;
@@ -243,9 +257,9 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
         }`,
       fragmentShader: /* glsl */`
         uniform sampler2D tReflect, tNormal;
-        uniform float time, f0, reflGain, slope, glitter, distortNear;
+        uniform float time, f0, reflGain, slope, glitter, distortNear, spread;
         uniform vec3 body, sunDir, sunCol;
-        uniform vec2 distort, shine, shineFar;
+        uniform vec2 distort, shine, shineFar, mirrorPx;
         uniform float lScale[NL], lSpeed[NL], lAmp[NL]; uniform vec2 lDir[NL];
         uniform float mirrorOn, mirrorFar; uniform samplerCube tSky;
         vec3 skyAt(vec3 d) {      // the visible dome's sky (baked, without the sun's halo): what far water mirrors
@@ -259,28 +273,54 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
           vec3 toEye = cameraPosition - vWorld;
           float dist = length(toEye);
           vec3 V = toEye / dist;
-          // layered wrinkles: each layer's slopes (rotated into its travel direction), scrolled along it
-          vec2 s = vec2(0.0);
-          for (int i = 0; i < NL; i++) {
-            vec2 d = lDir[i];
-            vec2 p = vWorld.xz * lScale[i];
-            vec2 uv = vec2(dot(p, vec2(d.y, -d.x)), dot(p, d)) - vec2(0.0, time * lSpeed[i]);
-            vec2 t = (texture2D(tNormal, uv).rg * 2.0 - 1.0) * 4.0;   // slopes, rms 1
-            s += lAmp[i] * (t.x * vec2(d.y, -d.x) + t.y * d);
-          }
-          s *= slope;
-          vec3 N = normalize(vec3(-s.x, 1.0, -s.y));
           // the mirror, wrinkled: the slope seen on the screen moves the image, more along the view than across it (streaks)
           // across the screen: the slope along the camera's right; up the screen: the slope along the view (a facet tilted toward the
           // eye lifts the reflected ray), which is the one that tears bright points into tall streaks
           vec2 rgt = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0]) + 1e-5);
           vec2 fwd = vec2(-rgt.y, rgt.x);
+          // layered wrinkles: each layer's slopes (rotated into its travel direction), scrolled along it; and the slope variance the
+          // pixel's footprint averages away, along the screen's right (vr) and up it (vf)
+          vec2 s = vec2(0.0); float vr = 0.0, vf = 0.0;
+          for (int i = 0; i < NL; i++) {
+            vec2 d = lDir[i], e = vec2(d.y, -d.x);
+            vec2 p = vWorld.xz * lScale[i];
+            vec2 uv = vec2(dot(p, e), dot(p, d)) - vec2(0.0, time * lSpeed[i]);
+            #if TRUTH == 1
+            vec4 tn = texture2D(tNormal, uv, -16.0);   // (the verify truth: every ripple, unfiltered, to be supersampled)
+            #else
+            vec4 tn = texture2D(tNormal, uv);
+            #endif
+            vec2 t = (tn.rg * 2.0 - 1.0) * 4.0;   // slopes, rms 1
+            s += lAmp[i] * (t.x * e + t.y * d);
+            vec2 lost = max(tn.ba * 9.0 - t * t - 0.03, 0.0) * lAmp[i] * lAmp[i];   // (0.03: the 8-bit floor at full detail)
+            float re = dot(rgt, e), rd = dot(rgt, d);
+            vr += re * re * lost.x + rd * rd * lost.y; vf += rd * rd * lost.x + re * re * lost.y;
+          }
+          s *= slope;
+          vec3 N = normalize(vec3(-s.x, 1.0, -s.y));
           float nearK = smoothstep(0.0, distortNear, dist);
           vec2 ruv = vRefl.xy / vRefl.w + vec2(dot(s, rgt), dot(s, fwd)) * distort * nearK;
+          // the spread, in mirror texels: its smaller part (across) from the mirror's mipmaps, the rest (up the screen) in 7 taps
+          vec2 sg = sqrt(vec2(vr, vf)) * slope * distort * nearK * spread * mirrorPx;
+          // a sideways tilt turns the reflected ray sideways by the sine of the view's angle over the water (an along-view tilt by its
+          // full size): DISTORT's fixed ratio (STREAK) holds where that sine is 1 / STREAK; at the grazing angles of far water the
+          // spread across shrinks with it (the towers stay columns, only their window rows run together)
+          sg.x *= min(1.0, V.y * distort.y / distort.x);
+          float lod = log2(max(sg.x * 2.5, 1.0));
+          float sy = sqrt(max(sg.y * sg.y - sg.x * sg.x, 0.0)) * 0.6 / mirrorPx.y;
           vec3 R = reflect(-V, N);
           float mk = mirrorOn * (1.0 - smoothstep(mirrorFar * 0.75, mirrorFar, dist));
           vec3 refl = skyAt(R);
-          if (mk > 0.0) refl = mix(refl, texture2D(tReflect, ruv).rgb, mk);
+          if (mk > 0.0) {
+            vec3 m = textureLod(tReflect, ruv, lod).rgb;
+            if (sy * mirrorPx.y > 0.25) {
+              m += 0.835 * (textureLod(tReflect, ruv + vec2(0.0, sy), lod).rgb + textureLod(tReflect, ruv - vec2(0.0, sy), lod).rgb);
+              m += 0.487 * (textureLod(tReflect, ruv + vec2(0.0, 2.0 * sy), lod).rgb + textureLod(tReflect, ruv - vec2(0.0, 2.0 * sy), lod).rgb);
+              m += 0.198 * (textureLod(tReflect, ruv + vec2(0.0, 3.0 * sy), lod).rgb + textureLod(tReflect, ruv - vec2(0.0, 3.0 * sy), lod).rgb);
+              m /= 4.04;   // (Gaussian weights at 0.6 sigma a tap)
+            }
+            refl = mix(refl, m, mk);
+          }
           float cosT = clamp(dot(N, V), 0.0, 1.0);
           float F = f0 + (1.0 - f0) * pow(1.0 - cosT, 5.0);
           vec3 col = mix(body, refl * reflGain, F);
@@ -292,6 +332,8 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
           col = refl;
           #elif DEBUG == 2
           col = vec3(F);
+          #elif DEBUG == 3
+          col = vec3(sg / 16.0, 0.0);
           #endif
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -374,7 +416,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     renderer.getDrawingBufferSize(canvasSize);
     const k = Math.min((phone ? WATER.RES_PHONE : WATER.RES), WATER.MAX_PX / canvasSize.x);
     const w = Math.max(64, Math.round(canvasSize.x * k)), h = Math.max(64, Math.round(canvasSize.y * k));
-    if (P.rt.width !== w || P.rt.height !== h) P.rt.setSize(w, h);
+    if (P.rt.width !== w || P.rt.height !== h) { P.rt.setSize(w, h); P.mat.uniforms.mirrorPx.value.set(w, h); }
     // the mirror camera (three.js Reflector's construction, without the oblique near plane: nothing in v2 lies under the water)
     reflPos.set(0, P.level + WATER.LIFT_M, 0);
     camPos.setFromMatrixPosition(cam.matrixWorld);
