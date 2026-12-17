@@ -1726,6 +1726,8 @@ Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
 });
 const cardEl = $('card');
 function showCard(it) {
+  // on a phone the card is a bottom sheet over the joystick and BOOST (v2.css html.card-open)
+  document.documentElement.classList.toggle('card-open', !!it);
   if (!it) { cardEl.hidden = true; return; }
   const kind = it.home ? 'Apartment' : it.kind === 'campus' || it.code ? 'UT building' : 'Building';
   const facts = [];

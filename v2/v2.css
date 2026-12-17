@@ -121,4 +121,6 @@ body.moving .v2-label { pointer-events: none; }
 #card .acts button.go { background: var(--accent); color: #20160a; border-color: transparent; }
 @media (max-width: 600px) {
   #card { top: auto; bottom: calc(44px + var(--safe-bottom)); left: 12px; right: 12px; width: auto; }
+  /* the bottom sheet covers the joystick's corner: the joystick and BOOST (z-index 20 in ../style.css) stand aside while it is open */
+  html.has-touch.card-open #joystick-zone { display: none; }
 }
