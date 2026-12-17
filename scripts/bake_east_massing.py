@@ -44,6 +44,7 @@ The app fetches the output, not the source.
 import json
 import math
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -289,6 +290,46 @@ def is_parking(t):
 def is_shop(t):
     """An OSM building way's tags say it is a shop or a store (a strip of shops, a supermarket, a big box)."""
     return t.get("building") in ("retail", "supermarket", "kiosk") or bool(t.get("shop"))
+
+
+# Not homes: the OSM building types that are not drawn as apartment window rows (k: 'church' tall windows in one high storey,
+# k: 'hall' a warehouse's high window band, k: 'civic' a school's, office's or hospital's tall storeys and wide windows).
+# A rule by size alone was tried first and dropped: of 55 OSM-typed outer blocks over 1,500 m2 and under 10 m, 15 are apartments.
+CHURCH_TYPES = ("church", "chapel", "cathedral", "religious", "mosque", "synagogue", "temple")
+HALL_TYPES = ("warehouse", "industrial", "manufacture", "hangar", "storage")
+CIVIC_TYPES = ("school", "university", "college", "kindergarten", "government", "public", "civic", "hospital", "office",
+               "commercial", "fire_station", "library")
+CIVIC_AMENITIES = ("school", "college", "university", "hospital", "library", "townhall", "fire_station", "police")
+
+
+CHURCH_MAX_M = 20.0   # a taller "church" is a tower or a campus of buildings (Hyde Park Baptist, 48 m): it keeps the windows of its height
+
+
+def is_church(t):
+    return t.get("building") in CHURCH_TYPES or t.get("amenity") == "place_of_worship"
+
+
+def is_hall(t):
+    return t.get("building") in HALL_TYPES
+
+
+def is_civic(t):
+    """Not where people sleep: a hotel typed 'commercial' and a college's residence hall typed 'university' stay homes."""
+    if t.get("tourism") in ("hotel", "motel", "hostel", "apartment", "guest_house") or re.search(r"residen|dorm", t.get("name", ""), re.I):
+        return False
+    return t.get("building") in CIVIC_TYPES or t.get("amenity") in CIVIC_AMENITIES
+
+
+def tag_types(rows, osm):
+    """k: 'church', 'hall', 'civic' on the untagged rows an OSM building of that type covers (after garages and shops, in this order).
+    Returns {kind: how many}."""
+    n = {"church": tag_kind(rows, osm, is_church, "church")}
+    for r in rows:
+        if r.get("k") == "church" and (r.get("p90") or 0) > CHURCH_MAX_M:
+            del r["k"]
+            n["church"] -= 1
+    n["hall"], n["civic"] = tag_kind(rows, osm, is_hall, "hall"), tag_kind(rows, osm, is_civic, "civic")
+    return n
 
 
 def tag_kind(rows, osm, test, kind):
@@ -694,6 +735,7 @@ def main():
     n["osm"] = o
     osm_all = fetch_osm()
     n["garages"], n["shops"] = tag_garages(rows, osm_all)
+    n["types"] = tag_types(rows, osm_all)
     n["floors"] = tag_floors(rows, osm_all)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
