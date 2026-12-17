@@ -3,6 +3,11 @@
 
     python3 scripts/v2/street_trees.py CITY_CACHE [--tiles TILE_CACHE] [--only-cell southmall] [--debug DIR]
     python3 scripts/v2/street_trees.py --extend [--grids south,west,east] [--tiles TILE_CACHE] [--debug DIR]
+    python3 scripts/v2/street_trees.py --refilter
+
+--refilter (2026-12-17) drops the trees in city.json whose trunk is inside an outline the app extrudes NOW (outlines(): campus,
+downtown, south bank and, where data/outer/east_massing.json exists, the outer blocks east, north, south and west of the centre),
+keeping the order and fixing the counts; no detection runs. Then rebuild safe_city.json with street_tree_safety.py.
 
 --extend (2026-12-16) keeps every tree already in city.json and runs only the detection, on EXTRA_GRIDS: the first grid stopped
 at the lake's north edge and at campus's west and east edges, so the south bank (Bouldin, Travis Heights, South Congress), Clarksville
@@ -196,7 +201,7 @@ def outlines():
         if g:
             for poly in (g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]):
                 rings.append([loc(*p[:2]) for p in poly[0]])
-    massing = [os.path.join(REPO, 'data', 'outer', n) for n in ('downtown_massing.json', 'southbank_massing.json')]
+    massing = [os.path.join(REPO, 'data', 'outer', n) for n in ('downtown_massing.json', 'southbank_massing.json', 'east_massing.json')]
     for r in (r for p in massing if os.path.exists(p) for r in json.load(open(p))['rows']):
         if r.get('g'):
             c = r['g']
@@ -326,7 +331,33 @@ def extend(a):
     print(json.dumps({k: v for k, v in city['counts_aerial_extension'].items() if k != 'grids'}))
 
 
+def refilter():
+    """Drop city.json's trees whose trunk is inside an extruded outline (outlines() now), keeping order and the counts' sum."""
+    path = os.path.join(OUT, 'city.json')
+    city = json.load(open(path))
+    nf = len(city['fields'])
+    trees = [city['trees'][i:i + nf] for i in range(0, len(city['trees']), nf)]
+    n = dict(city['counts'])
+    bounds = [('downtown_2013', n['downtown_2013']), ('inventory', n['downtown_2013'] + n['inventory']), ('detected', len(trees))]
+    grid = outlines()
+    keep, dropped = [], {'downtown_2013': 0, 'inventory': 0, 'detected': 0}
+    for i, t in enumerate(trees):
+        if inside(grid, t[0], t[1]):
+            dropped[next(k for k, hi in bounds if i < hi)] += 1
+            continue
+        keep.append(t)
+    for k, v in dropped.items():
+        n[k] -= v
+    n['dropped_inside_buildings'] = n.get('dropped_inside_buildings', 0) + sum(dropped.values())
+    city['counts'] = n
+    city['trees'] = [v for t in keep for v in t]
+    json.dump(city, open(path, 'w'), separators=(',', ':'))
+    print(json.dumps({'refilter_dropped': dropped, 'trees': len(keep)}))
+
+
 def main():
+    if '--refilter' in sys.argv:
+        return refilter()
     if '--extend' in sys.argv:
         ap = argparse.ArgumentParser()
         ap.add_argument('--extend', action='store_true')
