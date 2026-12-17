@@ -40,12 +40,12 @@ export const FLY = {
   // ── altitude (controls.js 149-152) ──
   VERT_GAIN: 0.25,                      // Q / E: x e^0.25 per second
   WHEEL_GAIN: 0.0018,                   // per wheel pixel (one notch of 100 px = x0.84 / x1.2); wheel down = down
+  PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
+  DT_MAX: 0.10, DT_BAIL: 1.0,
   // a trackpad pinch reaches the page as a wheel event with ctrlKey, fingers apart = deltaY < 0, and the browser's own page zoom
   // would be scale = e^(-deltaY / 100): at this gain the height follows the fingers (twice apart = half as high), the way every
   // map zooms. Without it a pinch-out flew the eye UP (it was read as a wheel turned up)
   PINCH_GAIN: 0.01,
-  PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
-  DT_MAX: 0.10, DT_BAIL: 1.0,
   // ── collision (controls.js 162-186) ──
   R_CAM: 6, SKIN: 2.5, SKIN_V: 8, STEP_UP: 12, HARD_CLEAR: 4,
   R_CAM_GROUND: 1.0, SKIN_V_GROUND: 0.8, STEP_UP_GROUND: 0.5,
