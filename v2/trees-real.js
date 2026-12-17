@@ -349,6 +349,14 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
       M.compose(P.set(X[i], H[i] - ch / 2, Z[i]), Q, S.set(rr, ch / 2, rr)); proxy.setMatrixAt(i, M);
     }
     proxy.castShadow = params.get("treeproxy") !== "0"; proxy.receiveShadow = false; proxy.frustumCulled = false; proxy.name = 'tree shadow proxy'; proxy.computeBoundingSphere();
+    // ...and nothing in a colour pass: there it would still run a vertex shader on N x 20 triangles every frame, for no pixel
+    // (measured 2026-12-16, hero camera 2560 x 1300: 6.4 ms of a 33.5 ms frame on an Iris 655). The shadow pass calls
+    // onBeforeShadow, not onBeforeRender, so the sun's shadow map still gets every crown. ?treeproxymain=1: drawn as before (A/B).
+    if (params.get('treeproxymain') !== '1') {
+      const dr = proxy.geometry.drawRange;
+      proxy.onBeforeRender = () => { dr.count = 0; };
+      proxy.onAfterRender = () => { dr.count = Infinity; };
+    }
     group.add(proxy);
   }
 
