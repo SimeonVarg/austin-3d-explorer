@@ -145,16 +145,16 @@ export const LOOK = {
   // east of I-35 (data/outer/east_massing.json, the City's 2017 footprints and heights; the bake leaves the houses out by the same
   // two dials): warehouses, apartments and churches stand up instead of lying flat in the photo. ?east=0 = none
   EAST: { ON: true },
+  // the WALLS of those blocks: until Dec 17 every one was BUILDING_WALL, so from the Lady Bird Lake camera the ~7,000 blocks were one even grey-white.
+  // Each now takes the hue of one of the campus buildings' wall colours (the curated palette in buildings.detailed.geojson 'wd', in its
+  // own shares: tans, buff, brick, grey), picked by its id; TINT is how much of that hue (BUILDING_TINT is the campus's own). ?walls=0
+  OUTER_WALLS: { ON: true, TINT: 0.5 },
   // the roofs of those blocks (south bank, east, north/south/west frames): the colour measured over each one in the City's 2025 aerial
   // (data/outer/outer_roofs.json, scripts/outer_roofs.py), turned into albedo by the ground photo's own rule (street-look.js
   // GROUND_LOOK: GAIN, TINT, SATURATION), so a block's roof matches the photo roofs beside it. STRENGTH 0 = the plain roof. ?roofs=0
   // MIN_PHOTO: a roof darker than this in the photo (linear luminance; the darkest ~20 are small roofs in the January shadow, which
   // would draw near black) is raised to it, hue kept
   OUTER_ROOFS: { ON: true, STRENGTH: 1.0, MIN_PHOTO: 0.05 },
-  // their WALLS: until Dec 17 every one was BUILDING_WALL, so from the Lady Bird Lake camera the ~7,000 blocks were one even grey-white.
-  // Each now takes the hue of one of the campus buildings' wall colours (the curated palette in buildings.detailed.geojson 'wd', in its
-  // own shares: tans, buff, brick, grey), picked by its id; TINT is how much of that hue (BUILDING_TINT is the campus's own). ?walls=0
-  OUTER_WALLS: { ON: true, TINT: 0.5 },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
