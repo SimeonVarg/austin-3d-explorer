@@ -102,36 +102,38 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
   // ── the heads ──
   const H = L.HEAD, hFade = phone ? LAMP_LOOK.FADE_M_PHONE : LAMP_LOOK.FADE_M;
   const uHead = { value: new THREE.Vector3() };
-  const hMat = H && H.ON ? new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: true, depthTest: true,
-    blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide }) : null;
+  // drawn as GL points, one vertex a lamp: as instanced quads (4 vertices a lamp) the same 34,000 heads cost 4.5-5.7 ms a frame on
+  // the Iris 655 at 2560 (the cost followed the instance count, not the pixels); a point costs one vertex
+  const hMat = H && H.ON ? new THREE.PointsMaterial({ color: 0x000000, transparent: true, depthWrite: true, depthTest: true,
+    blending: THREE.AdditiveBlending, fog: true, sizeAttenuation: false }) : null;
   if (hMat) {
     hMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { uRes: uni.uRes, uHead, uLevel: uni.uLevel });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
-attribute vec3 iPos;
 attribute float iCls;
 uniform vec2 uRes; uniform float uLevel[${N}];
-varying vec2 vQ; varying float vAmp;`)
-        // a billboard in view space round the head: sigma R_M, never under MIN_HALF_PX pixels (its light kept), faded in where
-        // v2/lamps.js fades its models out, so near the camera a lamp is never drawn twice
+varying float vAmp;`)
+        // a round point at the head: sigma R_M, never under MIN_HALF_PX pixels (its light kept), faded in where v2/lamps.js fades
+        // its models out, so near the camera a lamp is never drawn twice
         .replace('#include <project_vertex>', `
-  vec4 mvPosition = modelViewMatrix * vec4(iPos + vec3(0.0, ${f(H.Y_M)}, 0.0), 1.0);
+  vec4 mvPosition = modelViewMatrix * vec4(transformed + vec3(0.0, ${f(H.Y_M)}, 0.0), 1.0);
   float hd = max(-mvPosition.z, 1e-3), pxM = projectionMatrix[1][1] * uRes.y * 0.5 / hd;
-  float hs = max(${f(H.R_M)}, ${f(L.MIN_HALF_PX)} / pxM);
-  float hk = ${f(H.R_M)} / hs;
+  float hsPx = max(${f(H.R_M)} * pxM, ${f(L.MIN_HALF_PX)});   // the drawn sigma, in pixels
+  float hk = ${f(H.R_M)} * pxM / hsPx;
   vAmp = hk * hk * pow(uLevel[int(iCls + 0.5)], ${f(H.LEVEL_POW)}) * smoothstep(${f(hFade[0])}, ${f(hFade[1])}, hd);
-  vQ = position.xz * ${f(H.REACH)};
-  mvPosition.xy += vQ * hs;
-  gl_Position = vAmp < 1e-4 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * mvPosition;   // near the camera: clipped away`);
+  gl_Position = vAmp < 1e-4 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * mvPosition;   // near the camera: clipped away`)
+        .replace('gl_PointSize = size;', `gl_PointSize = 2.0 * ${f(H.REACH)} * hsPx;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
 uniform vec3 uHead;
-varying vec2 vQ; varying float vAmp;`)
+varying float vAmp;`)
         .replace('#include <opaque_fragment>', `
-  float r2 = dot(vQ, vQ);
-  if (r2 > ${f(H.REACH ** 2)}) discard;   // only the point writes depth, not its square
+  vec2 hq = (gl_PointCoord * 2.0 - 1.0) * ${f(H.REACH)};
+  float r2 = dot(hq, hq);
+  if (r2 > ${f(H.REACH ** 2)}) discard;   // only the round point writes depth, not its square
   outgoingLight = uHead * (exp(-0.5 * r2) * (1.0 - smoothstep(${f((H.REACH - 0.5) ** 2)}, ${f(H.REACH ** 2)}, r2)) * vAmp);
+  diffuseColor.a = 1.0;
   #include <opaque_fragment>`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
   float hazeK = ${f(haze.MAX)} * (1.0 - exp(-vFogDepth / ${f(haze.DIST_M)}));
@@ -165,14 +167,11 @@ varying vec2 vQ; varying float vAmp;`)
     };
     group.add(mesh);
     if (hMat) {
-      const hg = new THREE.InstancedBufferGeometry();
-      hg.setAttribute('position', g.getAttribute('position')); hg.setIndex(g.getIndex());
-      hg.setAttribute('iPos', g.getAttribute('iPos')); hg.setAttribute('iCls', g.getAttribute('iCls'));
-      hg.instanceCount = g.instanceCount;
-      hMesh = new THREE.Mesh(hg, hMat);
+      const hg = new THREE.BufferGeometry();
+      hg.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); hg.setAttribute('iCls', new THREE.BufferAttribute(d.cls, 1));
+      hMesh = new THREE.Points(hg, hMat);
       hMesh.name = 'street lamp heads'; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
       hMesh.onBeforeRender = mesh.onBeforeRender;
-      stats.tris += d.cls.length * 2;
       group.add(hMesh);
     }
     update();
