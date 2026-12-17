@@ -11,12 +11,13 @@ const params = new URLSearchParams(location.search);
 const ROAD_DROP = SWL.ON && params.get('sidewalk') !== '0' ? SWL.ROAD_DROP_M : 0;   // the street sits one curb below the walk (street_near.js)
 const DATA = new URL('./data/street/', import.meta.url).href;
 
-export function installStreet({ THREE, scene, redraw, phone = false }) {
+export function installStreet({ THREE, scene, redraw, phone = false, renderer = null, camera = null }) {
   if (params.get('street') === '0') return null;
   const group = new THREE.Group(); group.name = 'street furniture';
   scene.add(group);
   const fade = phone ? S.FADE_PHONE : S.FADE;
   const stats = { ready: false };
+  const WARM = !!renderer && params.get('streetwarm') !== '0';   // build this layer's shader programs at load (build() below)
 
   // flat things: alpha fades between fade.flat[0] and fade.flat[1] metres from the camera
   function flatMaterial(color) {
@@ -72,6 +73,8 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
         }
       }
     }
+    // the one kept mesh (WARM below) is never empty: a zero matrix draws nothing, but it is drawn, so its shadow program is built
+    if (!n && k.keep) { dm.fill(0, 0, 16); n = 1; }
     im.count = n; im.visible = n > 0;
     if (n) {
       im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true;
@@ -109,7 +112,10 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
     // Only the instances that can be seen are drawn (NEAR below): the mesh starts empty and is filled round the camera.
     const grid = new Map();
     for (let i = 0; i < rows.length; i++) { const k = cellKey(base[i * 3], base[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-    NEAR.push({ im, all: im.instanceMatrix.array.slice(), base, grid, up, gone: up ? fade.up[1] : fade.flat[1] });
+    // WARM: the shadow map draws every instanced caster with one program of its own, built the first time such a mesh is drawn into
+    // the map. The first shadow-casting mesh here keeps one empty instance (fillNear), so that program is built in the first frames.
+    const keep = WARM && shadow && !NEAR.some((k) => k.keep);
+    NEAR.push({ im, all: im.instanceMatrix.array.slice(), base, grid, up, keep, gone: up ? fade.up[1] : fade.flat[1] });
     im.count = 0; im.visible = false; im.frustumCulled = false; im.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
     lastFill.x = 1e9;
     group.add(im);
@@ -193,6 +199,15 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
       // The near batch draws the supported BUS face with its legend; a missing atlas leaves no blank flag.
     }
     Object.assign(stats, { ready: true, ...(city.counts || {}), signal_poles: sig.length, draws: group.children.length });
+    // Every mesh here starts empty and is filled only when the camera comes near (NEAR above), so its shader program would be built
+    // the first time the camera is close: in the opening flight that is about 10 s in, on the way down, and it cost one frame of
+    // one of the descent's frames (three programs + one shadow program). Build them now, while nothing is near; compile() also prepares the
+    // hidden meshes, for this scene's lights and shadows.
+    if (WARM && camera) {
+      const t = performance.now();
+      try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 street] warm', e.message); }
+      stats.warmMs = +(performance.now() - t).toFixed(1);
+    }
     redraw();
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 street]', e.message); });

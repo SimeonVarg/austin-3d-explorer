@@ -21,7 +21,7 @@ const DATA_OSM = new URL('./data/street/near_osm.json', import.meta.url).href;  
 const SURFACE = new URL('./data/street/surface.json', import.meta.url).href;
 const SURFACE_OSM = new URL('./data/street/surface_osm.json', import.meta.url).href;
 
-export function installStreetNear({ THREE, scene, redraw, phone = false }) {
+export function installStreetNear({ THREE, scene, redraw, phone = false, renderer = null, camera = null }) {
   if (params.get('near') === '0') return null;
   const group = new THREE.Group(); group.name = 'street near';
   scene.add(group);
@@ -396,6 +396,13 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
       }
     }
     Object.assign(stats, { ready: true, draws, triangles: tris, sign_panels: drawnPanels, bus_panels: busPanels, omitted_panels: omittedPanels, ...(d.counts || {}), sign_posts: posts.length, arrows: d.arrows.length });
+    // the layer is hidden from the air, so its programs would be built the first time the camera comes down to the street (a hitch
+    // on the first zoom in, ~6 programs); build them now. compile() prepares hidden meshes too. (?streetwarm=0: the old way)
+    if (renderer && camera && params.get('streetwarm') !== '0') {
+      const t = performance.now();
+      try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 near] warm', e.message); }
+      stats.warmMs = +(performance.now() - t).toFixed(1);
+    }
     redraw();
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 near]', e.message); });

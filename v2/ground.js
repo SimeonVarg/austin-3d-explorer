@@ -29,9 +29,9 @@ const DATA = new URL('./data/aerial/', import.meta.url).href;
 export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height }) {
   addCredits();
   // the street furniture (street.js) comes with the ground, so main.js keeps one hook
-  try { installStreet({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 street]', e.message); }
+  try { installStreet({ THREE, scene, redraw, phone, renderer, camera }); } catch (e) { console.warn('[v2 street]', e.message); }
   try { installTrees({ THREE, scene, redraw, renderer, phone }); } catch (e) { console.warn('[v2 trees]', e.message); }
-  try { installStreetNear({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 near]', e.message); }
+  try { installStreetNear({ THREE, scene, redraw, phone, renderer, camera }); } catch (e) { console.warn('[v2 near]', e.message); }
   if (!G.ON || params.get('aerial') === '0') return null;
 
   const LOD = +(params.get('aeriallod') || (phone ? G.LOD_FACTOR_PHONE : G.LOD_FACTOR));
