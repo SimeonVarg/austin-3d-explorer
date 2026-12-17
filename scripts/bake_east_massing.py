@@ -62,11 +62,11 @@ FRAME = dict(minlon=-97.7450, minlat=30.2250, maxlon=-97.6950, maxlat=30.2950)
 # campus file's or the south bank's: a centre inside or overlapping one of their outlines is left to them, see taken()):
 #   north = north of campus and downtown to 45th St (Hyde Park, North University, the Drag's north end, Hancock, Mueller's west)
 #   south = Bouldin, South Congress, South Lamar, below the south-bank frame to Oltorf
-#   west  = Clarksville and Old West Austin, west of downtown's districts to MoPac
+#   west  = Clarksville and Old West Austin, west of downtown's districts to MoPac, and north to 45th St (Tarrytown's east edge)
 MORE_FRAMES = {
     "north": dict(minlon=-97.7650, minlat=30.2830, maxlon=-97.7000, maxlat=30.3250),
     "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2515),   # up to the south bank's scan edge
-    "west": dict(minlon=-97.7750, minlat=30.2500, maxlon=-97.7560, maxlat=30.2900),
+    "west": dict(minlon=-97.7750, minlat=30.2500, maxlon=-97.7560, maxlat=30.3250),   # to the north frame's top (until Dec 17 30.29: the corner by MoPac was nobody's)
 }
 CAMPUS = os.path.join(ROOT, "data", "snapshots", "2026-09-15", "buildings.detailed.geojson")
 DOWNTOWN = os.path.join(ROOT, "data", "outer", "downtown_massing.json")
