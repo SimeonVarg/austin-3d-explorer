@@ -217,11 +217,7 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     m.customProgramCacheKey = () => 'v2-treetrunk' + msaa; return m;
   };
 
-  // impostor quad + material
-  const quad = new THREE.BufferGeometry();
-  quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-  quad.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-  quad.setIndex([0, 1, 2, 0, 2, 3]);
+  // impostor material (its mesh: one quad per tree, built per species below)
   const EL = manifest.el, AZ = manifest.az, VFAR = L.FAR_VARIANTS, ROWS = VFAR * EL.length;
   const farU = { value: new THREE.Vector2(D2, W2) };   // the mid -> far band, shared by every impostor material (setBands moves it)
   const impostorMaterial = (sp, atlas) => {
@@ -233,19 +229,20 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U); specShader(sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec4 aImp; varying float vFadeV; varying vec3 vToCam; varying vec2 vQ; varying float vVar; uniform float uUpN; varying vec4 vImpC; uniform vec2 uFar;`)
+        attribute vec4 aImp; attribute vec4 aC; varying float vFadeV; varying vec3 vToCam; varying vec2 vQ; varying float vVar; varying float vShade; uniform float uUpN; varying vec4 vImpC; uniform vec2 uFar;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vVar = aImp.y; vQ = position.xy * 0.5 + 0.5;
-        { vec3 cw = (modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz; vec3 tc = cameraPosition - cw; float az = atan(tc.x, tc.z) - aImp.z;
+        vVar = aImp.y; vShade = aImp.w; vQ = position.xy * 0.5 + 0.5;
+        { vec3 cw = (modelMatrix * vec4(aC.xyz, 1.)).xyz; vec3 tc = cameraPosition - cw; float az = atan(tc.x, tc.z) - aImp.z;
           // the far share: the same smoothstep of the same distance (to the tree's mid-height point) as the near and mid bands use on the CPU
           vFadeV = smoothstep(uFar.x - uFar.y, uFar.x + uFar.y, distance(cameraPosition, vec3(cw.x, aImp.x, cw.z)));
-          float el = asin(clamp(tc.y / max(length(tc), 1e-3), -1., 1.)); vToCam = vec3(az, el, 0.); vImpC = vec4(cw, length(instanceMatrix[0].xyz)); }`)
+          float el = asin(clamp(tc.y / max(length(tc), 1e-3), -1., 1.)); vToCam = vec3(az, el, 0.); vImpC = vec4(cw, aC.w); }
+        transformed = vec3(aC.xy + position.xy * aC.w, aC.z);   // the corner where the instance matrix put it: worldpos_vertex (the haze, the shadow chunks) reads it`)
         .replace('#include <defaultnormal_vertex>', `vec3 transformedNormal = normalize(mix(vec3(0.,0.,1.), normalize(mat3(viewMatrix) * vec3(0.,1.,0.)), uUpN));`)
-        .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.);
-        mvPosition.xy += position.xy * length(instanceMatrix[0].xyz); gl_Position = projectionMatrix * mvPosition;
+        .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * vec4(aC.xyz, 1.);
+        mvPosition.xy += position.xy * aC.w; gl_Position = projectionMatrix * mvPosition;
         if (vFadeV <= 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // no far share (the near / mid bands draw it): the quad collapses outside the view`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vFadeV; varying vec3 vToCam; varying vec2 vQ; varying float vVar; uniform sampler2D uAtlas; uniform float uEl[${EL.length}];
+        varying float vFadeV; varying vec3 vToCam; varying vec2 vQ; varying float vVar; varying float vShade; uniform sampler2D uAtlas; uniform float uEl[${EL.length}];
         const float AZN = ${AZ.toFixed(1)}; const float ROWS = ${ROWS.toFixed(1)};
         vec4 cell(float azI, float elI, vec2 dx, vec2 dy) {
           float col = mod(azI, AZN), row = vVar * ${EL.length}.0 + elI;
@@ -264,6 +261,7 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
           vec4 c00 = cell(a0, e0, dx, dy), c10 = cell(a0 + 1.0, e0, dx, dy), c01 = cell(a0, e0 + 1.0, dx, dy), c11 = cell(a0 + 1.0, e0 + 1.0, dx, dy);
           vec4 sampledDiffuseColor = mix(mix(c00, c10, ta), mix(c01, c11, ta), te);
           diffuseColor *= sampledDiffuseColor;
+          diffuseColor.rgb *= vShade;   // the tree's shade (SHADE_JITTER)
         }`)
         .replace('#include <alphatest_fragment>', alphaChunk('vQ * 96.0', L.ALPHA_LOD_FAR))
         // Lit like the mid crown it replaces (no pop at the hand-over, rule 15): the cards' normals point out from the crown's middle
@@ -331,10 +329,16 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     // far: the atlas
     const atlasImg = await imageOf(DATA + info.atlas);
     const at = new THREE.Texture(atlasImg); at.colorSpace = THREE.SRGBColorSpace; at.generateMipmaps = true; at.minFilter = THREE.LinearMipmapLinearFilter; at.magFilter = THREE.LinearFilter; at.anisotropy = aniso; at.flipY = true; at.needsUpdate = true;
-    const imp = new THREE.InstancedMesh(quad.clone(), impostorMaterial(sp, at), Math.max(1, capSp[si]));
-    imp.count = 0; imp.frustumCulled = false; imp.castShadow = false; imp.receiveShadow = L.RECEIVE_SHADOW && L.IMPOSTOR_SHADOW; imp.visible = false; imp.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const ia = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capSp[si]) * 4), 4); ia.setUsage(THREE.DynamicDrawUsage); imp.geometry.setAttribute('aImp', ia); imp.impAttr = ia;
-    imp.setColorAt(0, new THREE.Color(1, 1, 1)); imp.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    // ONE plain mesh of every tree's quad (4 corners each, the tree's data repeated on its corners), not an InstancedMesh: on an
+    // Iris 655 89,000 four-corner instances cost 6-8 ms a frame even with every quad collapsed in the vertex shader, the same quads
+    // as one mesh ~0 (phone 390 x 844, Lady Bird camera, 2026-12-17). Written once below; the picture is the same.
+    const cap = Math.max(1, capSp[si]), fg = new THREE.BufferGeometry();
+    const corner = new Int8Array(cap * 12); for (let j = 0; j < cap; j++) corner.set([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], j * 12);
+    const idx = new Uint32Array(cap * 6); for (let j = 0; j < cap; j++) { const v = j * 4; idx.set([v, v + 1, v + 2, v, v + 2, v + 3], j * 6); }
+    fg.setAttribute('position', new THREE.BufferAttribute(corner, 3)); fg.setIndex(new THREE.BufferAttribute(idx, 1));
+    fg.setAttribute('aC', new THREE.BufferAttribute(new Float32Array(cap * 16), 4)); fg.setAttribute('aImp', new THREE.BufferAttribute(new Float32Array(cap * 16), 4));
+    const imp = new THREE.Mesh(fg, impostorMaterial(sp, at));
+    imp.frustumCulled = false; imp.castShadow = false; imp.receiveShadow = L.RECEIVE_SHADOW && L.IMPOSTOR_SHADOW; imp.visible = false;
     root.add(imp); far[si] = imp;
   }
 
@@ -384,13 +388,15 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     for (let i = 0; i < N; i++) {
       const si = SP[i], vi = VAR[i], info = buckets[si][vi].info, h = H[i], kx = crownK(i, info), f = far[si], j = n[si]++;
       const sz = info.rs * 1.03 * h * (1 + kx) * 0.5;
-      writeM(f.instanceMatrix.array, j * 16, X[i], info.centre[1] * h, Z[i], 1, 0, sz, sz, sz);
-      const ia = f.impAttr.array; ia[j * 4] = h * 0.5; ia[j * 4 + 1] = vi % VFAR; ia[j * 4 + 2] = YAW[i]; ia[j * 4 + 3] = 0;
-      const shade = 1 + (V[i] - 0.5) * 2 * JIT; f.instanceColor.array[j * 3] = f.instanceColor.array[j * 3 + 1] = f.instanceColor.array[j * 3 + 2] = shade;
+      const shade = 1 + (V[i] - 0.5) * 2 * JIT, ac = f.geometry.attributes.aC.array, ia = f.geometry.attributes.aImp.array;
+      for (let c = 0; c < 4; c++) {
+        const o = (j * 4 + c) * 4;
+        ac[o] = X[i]; ac[o + 1] = info.centre[1] * h; ac[o + 2] = Z[i]; ac[o + 3] = sz;
+        ia[o] = h * 0.5; ia[o + 1] = vi % VFAR; ia[o + 2] = YAW[i]; ia[o + 3] = shade;
+      }
     }
     for (let si = 0; si < far.length; si++) {
-      const f = far[si]; f.count = n[si]; f.visible = n[si] > 0;
-      for (const a of [f.instanceMatrix, f.instanceColor, f.impAttr]) { a.setUsage(THREE.StaticDrawUsage); a.needsUpdate = true; }
+      const f = far[si]; f.geometry.setDrawRange(0, n[si] * 6); f.visible = n[si] > 0; f.count = n[si];
     }
   }
   const G = L.GRID_M, gx0 = Math.floor(Math.min(...X) / G), gz0 = Math.floor(Math.min(...Z) / G);
