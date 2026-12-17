@@ -81,6 +81,16 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 Several unnamed city footprints in the north view (`f333e459...`, `9b70e300...`, `30ca19da...`) are the Capitol
 complex's state buildings; run the script with `--names` and look at `north-map.png` to identify them.
 
+**One job out of rank: #12, the Texas State Capitol.** Screen share undersells it. It is the city's best-known building,
+the Explore menu sends visitors straight to it ("Texas Capitol - Dome and grounds"), and there v2 shows a grey block
+with a stack of cylinders for a dome, in default walls, among state office buildings that are already Blender models.
+The older v1 app had an authored Capitol (red granite, dome, wings: `js/capitol.js`, `data/capitol_parts.geojson`), so for
+a visitor who knew v1 this is a step back. Its name is now drawn over the stand-in (branch `studio-a/labels-clear-ui`,
+`LABELS.NAMED_PLACES` in `v2/labels.js`); a model named "Texas State Capitol" takes that name over by itself. It is a
+decorated building: CLAUDE.md rule 16 sends those to the strongest builder, so the owner decides who builds it and when.
+v1's shapes are a check on the plan sizes (wings, rotunda, dome drum), not a look to copy. Done when the model stands on
+outline `w25758443`, the Explore view of it passes the photo audit (`docs/photo-audit.md`), and the owner has seen it.
+
 ## After downtown: the first still picture every visitor gets
 
 Not downtown, and not a job for round 1. It is listed so whoever works after downtown starts at the most-seen frame.
