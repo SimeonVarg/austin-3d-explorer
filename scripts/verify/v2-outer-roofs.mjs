@@ -4,7 +4,8 @@
  *
  * 1. the city worker reads the file: city.stats.buildings.photoRoofs >= 90 % of the measured roofs whose block is drawn
  * 2. the drawn roof of 40 measured blocks (the 20 darkest and 20 brightest in the photo) is the photo's colour by the ground photo's
- *    own rule (street-look.js GROUND_LOOK: x GAIN x TINT, SATURATION) within 3 of 255 on every channel
+ *    own rule (street-look.js GROUND_LOOK: x GAIN x TINT, SATURATION; a roof darker than look.js OUTER_ROOFS.MIN_PHOTO raised to it)
+ *    within 3 of 255 on every channel
  * 3. the drawn roofs of those 40 are not all one colour: the brightest 20's mean luminance is at least 3x the darkest 20's
  * 4. ?roofs=0: every one of the 40 is the plain roof again (look.js BUILDING_ROOF)
  * On the code before this branch 1, 2 and 3 fail (no photoRoofs stat; every roof is BUILDING_ROOF).
@@ -15,10 +16,11 @@ import { chromium } from 'playwright-core';
 import { readFile } from 'node:fs/promises';
 import { launch, BASE } from './chrome.mjs';
 import { GROUND_LOOK as G } from '../../v2/street-look.js';
+import { LOOK } from '../../v2/look.js';
 
 const roofs = JSON.parse(await readFile(new URL('../../data/outer/outer_roofs.json', import.meta.url), 'utf8')).roofs;
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-const want = (m) => { const c = m.map((v, i) => (v / 1000) * G.GAIN * G.TINT[i]), y = lum(c); return c.map((v) => Math.max(0, Math.min(255, Math.round((y + (v - y) * G.SATURATION) * 255)))); };
+const want = (m) => { const k = Math.max(1, LOOK.OUTER_ROOFS.MIN_PHOTO / Math.max(1e-4, lum(m) / 1000)), c = m.map((v, i) => (v / 1000) * k * G.GAIN * G.TINT[i]), y = lum(c); return c.map((v) => Math.max(0, Math.min(255, Math.round((y + (v - y) * G.SATURATION) * 255)))); };
 const sorted = Object.entries(roofs).sort((a, b) => lum(a[1]) - lum(b[1]));
 const dark = sorted.slice(0, 20), bright = sorted.slice(-20);
 const picks = [...dark, ...bright].map(([id, m]) => ({ id, want: want(m) }));

@@ -148,7 +148,9 @@ export const LOOK = {
   // the roofs of those blocks (south bank, east, north/south/west frames): the colour measured over each one in the City's 2025 aerial
   // (data/outer/outer_roofs.json, scripts/outer_roofs.py), turned into albedo by the ground photo's own rule (street-look.js
   // GROUND_LOOK: GAIN, TINT, SATURATION), so a block's roof matches the photo roofs beside it. STRENGTH 0 = the plain roof. ?roofs=0
-  OUTER_ROOFS: { ON: true, STRENGTH: 1.0 },
+  // MIN_PHOTO: a roof darker than this in the photo (linear luminance; the darkest ~20 are small roofs in the January shadow, which
+  // would draw near black) is raised to it, hue kept
+  OUTER_ROOFS: { ON: true, STRENGTH: 1.0, MIN_PHOTO: 0.05 },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:

@@ -49,8 +49,9 @@ const hueOf = (hex, base) => { const c = hexToLinear(hex), k = lum(base) / Math.
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const to8 = (c) => c.map((v) => Math.max(0, Math.min(255, Math.round(v * 255))));
 // a roof measured in the aerial (photo linear rgb x 1000) as albedo, by the ground photo's own rule, so it matches the photo beside it
-function photoRoof(m) {
-  const G = GROUND_LOOK, c = m.map((v, i) => (v / 1000) * G.GAIN * G.TINT[i]), y = lum(c);
+function photoRoof(m, minPhoto) {
+  const k = Math.max(1, minPhoto / Math.max(1e-4, lum(m) / 1000));
+  const G = GROUND_LOOK, c = m.map((v, i) => (v / 1000) * k * G.GAIN * G.TINT[i]), y = lum(c);
   return c.map((v) => y + (v - y) * G.SATURATION);
 }
 
@@ -236,7 +237,7 @@ async function buildBuildings() {
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
     }
     const pr = OR.ON && ROOFS[String(r.id)];
-    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr) : null);
+    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null);
     if (pr) nRoofs++;
     nDown++;
   }
