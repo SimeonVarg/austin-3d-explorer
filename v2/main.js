@@ -196,14 +196,21 @@ ${GROUND_LIT ? 'uniform sampler2D v2GroundLit;' : ''}
 // The haze (LOOK.HAZE_*), for every lit material: the old app's exponential day haze instead of three.js's linear fog. three.js
 // mixes fog into the colour AFTER tone mapping and the output encoding, so the haze colour gets the same tone map and encoding
 // here, and the far city meets the sky dome (drawn through the same two steps) at exactly the dome's colour.
+// three.js uploads fogColor already in the OUTPUT colour space (its own fog mixes after the encoding: getUnlitUniformColorSpace), so
+// on the screen it arrives sRGB-encoded and in a linear render target it arrives linear. It is decoded back to light first: read as
+// light, an encoded dusk haze was 12.9 times too bright (the white line where the ground meets the sky at night, 2026-12-17) and a
+// noon haze paler than the dome it must meet. (?hazefix=0: the old reading, for an A/B.)
+const HAZE_DECODE = params.get('hazefix') !== '0';
 THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
   float hazeK = ${LOOK.HAZE_MAX.toFixed(4)} * (1.0 - exp(-vFogDepth / ${LOOK.HAZE_DIST_M.toFixed(1)}));
   hazeK = mix(hazeK, 1.0, smoothstep(${LOOK.HAZE_EDGE_M[0].toFixed(1)}, ${LOOK.HAZE_EDGE_M[1].toFixed(1)}, vFogDepth));
+  vec3 hazeL = fogColor;${HAZE_DECODE ? `
+  if (linearToOutputTexel(vec4(0.5)).r != 0.5) hazeL = sRGBTransferEOTF(vec4(fogColor, 1.0)).rgb;   // (a constant per program)` : ''}
   #ifdef TONE_MAPPING
-    vec3 hazeC = toneMapping(fogColor);
+    vec3 hazeC = toneMapping(hazeL);
   #else
-    vec3 hazeC = fogColor;
+    vec3 hazeC = hazeL;
   #endif
   hazeC = linearToOutputTexel(vec4(hazeC, 1.0)).rgb;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, hazeK);
