@@ -3,9 +3,10 @@
   'use strict';
   const tune = window.EXPLORE = {
     duration: 2400,
+    widePx: 1800,   // a window at least this wide takes a place's `wide` settings (2560 x 1300: the UT Tower stood small mid-frame)
     places: [
       {name: 'DKR Stadium', detail: 'Inside the bowl', center: [-97.73258,30.2831], zoom: 18.35, pitch: 72, bearing: 180},
-      {name: 'UT Tower', detail: 'Across the South Mall', center: [-97.73935,30.2848], zoom: 17.1, pitch: 74.5, bearing: 5},
+      {name: 'UT Tower', detail: 'Across the South Mall', center: [-97.73935,30.2848], zoom: 17.1, pitch: 74.5, bearing: 5, wide: {zoom: 17.7}},
       {name: 'Texas Capitol', detail: 'Dome and grounds', center: [-97.74035,30.2747], zoom: 16.8, pitch: 62, bearing: 0},
       // the owner's downtown angle, from over Lady Bird Lake (2026-12-16; it landed far off and hazy, the skyline small, before)
       {name: 'Downtown', detail: 'The skyline from Lady Bird Lake', center: [-97.74572,30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2},
@@ -41,7 +42,8 @@
     const c = map.getCenter();
     const current = {center: [c.lng,c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing()};
     map.stop();
-    map.flyTo({...place, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : tune.duration});
+    const {wide, ...pose} = place;
+    map.flyTo({...pose, ...(wide && innerWidth >= tune.widePx ? wide : {}), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : tune.duration});
     previous = returning ? null : current;
     back.disabled = !previous;
     status.textContent = returning ? 'Returning to your previous view.' : 'Exploring ' + place.name + '.';
