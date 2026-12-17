@@ -140,6 +140,10 @@ export const LOOK = {
   // night frames (docs/night-reference-package.md 4.5): warm-neutral pools (lit pavement #9c8d73), about 5x brighter under a lamp than
   // midway, half-intensity edge at about half the spacing, kerbs and pavements lit too; from afar a row of lamps reads as one line.
   // COLOR is the lamps' light, warmer than the lit pavement it makes: that pavement also carries the blue light of the dusk sky.
+  // Tuned 2026-12-16 at the Lady Bird Lake camera, dusk: the brightest 3% of the foreground (the lit arterials) at R/G 1.14 against
+  // the photographs' lit pavement #9c8d73 (1.11); #ffd49c under the camera's white balance read pink (1.20). WB: how much of the
+  // moment's white balance the light takes (0: the photographs' pavement colour is already as the camera saw it). Side streets
+  // (residential, service) are far dimmer than arterials, as in the owner's night frames; at 0.45 they read as bright as the arterials.
   // CLASS: road class -> [lamp spacing m, level]. PAIR_M: a road whose kerb is farther than this from its centre has lamps on both
   // kerbs (opposite), else on one. SIGMA: a pool's radius in spacings; FLOOR: the light between pools. LEVEL: linear radiance of a pool's peak at level 1. EDGE_M: lit pavement beyond
   // each kerb. LIFT_M, PULL: the strip floats LIFT_M up and is drawn nearer the eye along its sight line by [share of the distance,
@@ -147,9 +151,9 @@ export const LOOK = {
   // FADE_FP: rule 15 (a strip never narrower than 1.5 px, its light kept by coverage; the pools fade to their exact average where
   // one period is under about two pixels).
   STREET_LIGHT: {
-    ON: true, COLOR: '#ffd49c', LEVEL: 2.5e-5, EDGE_M: 3, LIFT_M: 0.15, PULL: [0.004, 1, 6], MIN_HALF_PX: 0.75, FADE_FP: [0.3, 0.6], SIGMA: 0.21, FLOOR: 0.06, PAIR_M: 7,
-    CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.45],
-      unclassified: [60, 0.35], living_street: [40, 0.4], service: [50, 0.15], default: [55, 0.35] },
+    ON: true, COLOR: '#ffe0a0', WB: 0, LEVEL: 2.5e-5, EDGE_M: 3, LIFT_M: 0.15, PULL: [0.004, 1, 6], MIN_HALF_PX: 0.75, FADE_FP: [0.3, 0.6], SIGMA: 0.21, FLOOR: 0.06, PAIR_M: 7,
+    CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.2],
+      unclassified: [60, 0.15], living_street: [40, 0.2], service: [50, 0.06], default: [55, 0.15] },
   },
 
   // ── plain buildings (the extrusions the Blender models replace) ─────

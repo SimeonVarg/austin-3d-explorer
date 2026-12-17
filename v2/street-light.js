@@ -22,7 +22,7 @@ export function installStreetLight({ scene, look, night = () => null, haze }) {
   const L = look.STREET_LIGHT;
   if (!L || !L.ON || params.get('streetlight') === '0') return null;
   const keys = Object.keys(L.CLASS), N = keys.length;
-  const c = new THREE.Color(L.COLOR).convertSRGBToLinear(), lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const c = new THREE.Color(); let cHex = null, lum = 1;
   const uni = {
     uRes: { value: new THREE.Vector2(1, 1) },
     uLight: { value: new THREE.Vector3() },
@@ -117,14 +117,16 @@ float v2pool(vec2 d) { return exp(-dot(d, d) / ${f(2 * L.SIGMA * L.SIGMA)}); }`)
   }
   // per frame: the night and white balance of the moment; by day the mesh is not drawn at all
   function update() {
+    if (L.COLOR !== cHex) { cHex = L.COLOR; c.set(cHex).convertSRGBToLinear(); lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
     const M = night(), k = M && M.nightK > 0 ? M.nightK : 0, wb = (M && M.wb) || [1, 1, 1];
     uni.uLight.value.set(c.r, c.g, c.b).multiplyScalar(L.LEVEL * k / Math.max(lum, 1e-6));
-    uni.uLight.value.x *= wb[0]; uni.uLight.value.y *= wb[1]; uni.uLight.value.z *= wb[2];
+    const w = L.WB ?? 1;   // how much of the camera's white balance the light takes (0 = the lamps' own colour on screen)
+    uni.uLight.value.x *= wb[0] ** w; uni.uLight.value.y *= wb[1] ** w; uni.uLight.value.z *= wb[2] ** w;
     if (mesh) mesh.visible = k > 0;
   }
   const prev = scene.onBeforeRender;
   scene.onBeforeRender = function (...a) { if (prev) prev.apply(this, a); update(); };
-  const api = { group, add, update, set(on) { group.visible = !!on; }, stats: () => ({ ...stats, visible: group.visible && !!mesh && mesh.visible }) };
+  const api = { group, add, update, uniforms: uni, set(on) { group.visible = !!on; }, stats: () => ({ ...stats, visible: group.visible && !!mesh && mesh.visible }) };
   window.__v2streetlight = api;
   return api;
 }

@@ -89,4 +89,9 @@ for (const [cls, [sp]] of Object.entries(L.CLASS)) for (const kerbM of [3, 5, 9,
   }
 }
 console.log(`ok  pool profile: under a lamp / midway along its kerb >= ${worst.toFixed(2)}, half intensity about a quarter spacing out, far mean = true mean`);
+// side streets far dimmer than the arterials (owner's night frames; at 0.45 x a primary, residential read as bright as an arterial
+// at the Lady Bird Lake camera, 2026-12-16)
+const lv = (k) => L.CLASS[k][1];
+for (const k of ['residential', 'unclassified', 'service']) assert(lv(k) <= 0.3 * lv('primary'), `${k} light ${lv(k)} is at most 0.3 x a primary road's (${lv('primary')})`);
+console.log(`ok  road classes: residential ${lv('residential')}, service ${lv('service')} against primary ${lv('primary')}`);
 console.log('v2-street-light: all checks passed');
