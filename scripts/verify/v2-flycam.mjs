@@ -19,7 +19,8 @@
  *   a building               flying low at the UT Tower never puts the eye inside it (the camera's point is always above the roof
  *                            under it) and stops it short of the Tower's middle
  *   R                        eases home
- *   phone                    the joystick and BOOST are on the page; the stick moves the camera forward
+ *   phone                    the joystick and BOOST are on the page; the stick moves the camera forward; three quick look flicks
+ *                            turn three times (only a finished tap starts the double-tap altitude drag)
  */
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
@@ -145,6 +146,30 @@ const fly = (page) => page.evaluate(() => window.__v2.fly());
   await page.mouse.move(vis.r[0], vis.r[1]); await page.mouse.down(); await page.mouse.move(vis.r[0], vis.r[1] - 40, { steps: 4 });
   await step(page, 60); await page.mouse.up(); const s1 = await step(page, 60);
   check(s0.z - s1.z > 15, `phone: stick forward moved the eye north ${(s0.z - s1.z).toFixed(1)} m`);
+
+  // quick look flicks stay looks: three flicks 175 ms apart turn the view three times; only a finished TAP starts the
+  // double-tap altitude drag (old: every flick that began within 280 ms of the last one's touch-down was read as one).
+  // Touch pointers dispatched on the canvas, on a virtual performance.now (a starved headless page runs timers late).
+  await page.evaluate(() => {
+    const cv = window.__v2.controls.canvas; let T = performance.now(); performance.now = () => T;
+    const sleep = (ms) => { T += ms; return new Promise((r) => setTimeout(r, 0)); };
+    const ev = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true }));
+    window.__tsleep = sleep; window.__tev = ev;
+    window.__flick = async (id, x, y, dx, dy) => { ev('pointerdown', id, x, y); for (let i = 1; i <= 8; i++) { await sleep(15); ev('pointermove', id, x + dx * i / 8, y + dy * i / 8); } await sleep(15); ev('pointerup', id, x + dx, y + dy); };
+  });
+  const start = { target: [-150, 0, 260], distance: 420, polarDeg: 70, azimuthDeg: 0 };
+  const turn = (a, b) => ((b.bearing - a.bearing + 540) % 360) - 180;
+  let f0 = await place(page, start);
+  await page.evaluate(async () => { await window.__tsleep(1000); await window.__flick(11, 200, 500, 120, 0); });
+  const one = turn(f0, await step(page, 40));
+  f0 = await place(page, start);
+  await page.evaluate(async () => { await window.__tsleep(1000); for (let k = 0; k < 3; k++) { await window.__flick(12 + k, 200 + 3 * k, 500, 120, 0); await window.__tsleep(40); } });
+  const three = turn(f0, await step(page, 40));
+  check(Math.abs(one) > 5 && near(three, 3 * one, 0.05 * Math.abs(one)), `phone: three quick look flicks turn ${three.toFixed(1)} deg = 3 x one flick's ${one.toFixed(1)}`);
+  f0 = await place(page, start);
+  await page.evaluate(async () => { await window.__tsleep(1000); const e = window.__tev; e('pointerdown', 21, 200, 500); await window.__tsleep(60); e('pointerup', 21, 200, 500); await window.__tsleep(90); await window.__flick(22, 202, 502, 0, -100); });
+  const f1 = await step(page, 40);
+  check(f1.alt / f0.alt > 1.3 && Math.abs(turn(f0, f1)) < 0.01, `phone: double-tap and drag up still climbs (alt x${(f1.alt / f0.alt).toFixed(3)}), no turn`);
   if (errs.length) { console.log('page errors:', errs.slice(0, 3)); ok = false; }
   await ctx.close();
 }

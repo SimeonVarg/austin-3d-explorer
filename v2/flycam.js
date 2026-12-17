@@ -520,14 +520,15 @@ export class FlyControls extends THREE.EventDispatcher {
     L(cv, 'pointerdown', (e) => {
       if (!this.enabled) return;
       try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const now = performance.now();
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t0: now, x0: e.clientX, y0: e.clientY, multi: false });
       this.inputLatch = true; this.syncInputActive();
       e.preventDefault();
-      if (this.pointers.size >= 2) { this.lookId = null; this.tapDragId = null; this.rebasePinch(); return; }
-      const now = performance.now();
+      if (this.pointers.size >= 2) { for (const q of this.pointers.values()) q.multi = true; this.lastTapAt = 0; this.lookId = null; this.tapDragId = null; this.rebasePinch(); return; }
+      // double-tap-and-drag = altitude, only after a finished TAP (short, hardly moved): two quick look flicks are two looks
       if (touchy(e) && now - this.lastTapAt < FLY.TAP_MS && Math.hypot(e.clientX - this.lastTapX, e.clientY - this.lastTapY) < FLY.TAP_PX) { this.tapDragId = e.pointerId; this.lookId = null; }
       else this.lookId = e.pointerId;
-      this.lastTapAt = now; this.lastTapX = e.clientX; this.lastTapY = e.clientY;
+      this.lastTapAt = 0;
       cv.style.cursor = 'grabbing';
       this.markFlying();
     });
@@ -549,6 +550,10 @@ export class FlyControls extends THREE.EventDispatcher {
       this.markFlying();
     });
     const release = (e) => {
+      const p = this.pointers.get(e.pointerId), now = performance.now();
+      if (p && !p.multi && e.type === 'pointerup' && e.pointerId !== this.tapDragId && now - p.t0 < FLY.TAP_MS && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < FLY.TAP_PX) {
+        this.lastTapAt = now; this.lastTapX = p.x0; this.lastTapY = p.y0;
+      }
       this.pointers.delete(e.pointerId); this.syncInputActive();
       try { cv.releasePointerCapture(e.pointerId); } catch (err) {}
       if (e.pointerId === this.tapDragId) this.tapDragId = null;
