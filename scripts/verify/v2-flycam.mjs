@@ -13,7 +13,7 @@
  *   Shift+W                  2.5x the speed
  *   drag 100 px right        bearing -100 x 0.20 x 40/58 degrees (the view turns left: you grab the city)
  *   drag 50 px down          pitch +50 x 0.13 x 40/58 (toward the horizon)
- *   wheel 100 px down        altitude x e^(-0.18)
+ *   wheel 100 px down        altitude x e^(-0.18), let out over ~0.35 s (WHEEL_TAU), not in one frame
  *   Q held 1 s               altitude x e^0.25
  *   limits                   pitch 5..88 degrees from straight down, eye 1.7..900 m
  *   a building               flying low at the UT Tower never puts the eye inside it (the camera's point is always above the roof
@@ -89,8 +89,12 @@ const fly = (page) => page.evaluate(() => window.__v2.fly());
 
   // wheel and Q
   s0 = await place(page, start);
-  await page.mouse.move(550, 350); await page.mouse.wheel(0, 100); s1 = await step(page, 3);
-  check(near(s1.alt / s0.alt, Math.exp(-100 * K.WHEEL_GAIN), 0.01), `wheel 100 px down: altitude x${(s1.alt / s0.alt).toFixed(3)} (v1 ${Math.exp(-100 * K.WHEEL_GAIN).toFixed(3)})`);
+  await page.mouse.move(550, 350); await page.mouse.wheel(0, 100);
+  const sw = await step(page, 1);   // one frame later: a mouse notch glides (WHEEL_TAU), it does not jump the whole x0.84 in one frame
+  const wantL = -100 * K.WHEEL_GAIN, firstL = Math.log(sw.alt / s0.alt);
+  check(firstL / wantL > 0.05 && firstL / wantL < 0.45, `wheel notch glides: ${(100 * firstL / wantL).toFixed(0)} % of the step in the first frame (WHEEL_TAU ${K.WHEEL_TAU} s; a one-frame jump is 100 %)`);
+  s1 = await step(page, 60);
+  check(near(s1.alt / s0.alt, Math.exp(wantL), 0.01), `wheel 100 px down: altitude x${(s1.alt / s0.alt).toFixed(3)} after 1 s (v1 ${Math.exp(wantL).toFixed(3)})`);
   s0 = s1; await page.keyboard.down('q'); s1 = await step(page, 60); await page.keyboard.up('q');
   check(near(s1.alt / s0.alt, Math.exp(K.VERT_GAIN), 0.02), `Q 1 s: altitude x${(s1.alt / s0.alt).toFixed(3)} (v1 ${Math.exp(K.VERT_GAIN).toFixed(3)})`);
   await step(page, 600);

@@ -40,6 +40,7 @@ export const FLY = {
   // ── altitude (controls.js 149-152) ──
   VERT_GAIN: 0.25,                      // Q / E: x e^0.25 per second
   WHEEL_GAIN: 0.0018,                   // per wheel pixel (one notch of 100 px = x0.84 / x1.2); wheel down = down
+  WHEEL_TAU: 0.12,                      // a wheel step is spread over ~0.35 s (63 % in this many seconds), not jumped in one frame; 0 = old
   PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
   DT_MAX: 0.10, DT_BAIL: 1.0,
   // ── collision (controls.js 162-186) ──
@@ -226,7 +227,7 @@ export class FlyControls extends THREE.EventDispatcher {
     // state: the eye is the truth (controls.js 319-325)
     this.eye = { x: 0, z: 0 }; this.alt = 0; this.altUser = 0; this.altFloor = 0;
     this.vel = { e: 0, n: 0 }; this.bearing = 0; this.pitch = 60;
-    this.pendingYaw = 0; this.pendingPitch = 0; this.wheelLogAcc = 0; this.touchLogAcc = 0;
+    this.pendingYaw = 0; this.pendingPitch = 0; this.wheelLogAcc = 0; this.wheelLogPend = 0; this.touchLogAcc = 0;
     this.lastTs = null; this.wasDriving = false; this.simTime = 0; this.inputLatch = false;
     this.keys = Object.create(null); this.sprintHeld = false; this.boostOn = false;
     // feel state (output offsets, never part of the eye)
@@ -260,7 +261,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.pitch = clamp(Math.acos(clamp(-d.y, -1, 1)) / D2R, FLY.PITCH_MIN, FLY.PITCH_MAX);
     this.bearing = wrap360(Math.atan2(d.x, -d.z) / D2R);
     this.altUser = this.alt; this.altFloor = 0; this.vel.e = 0; this.vel.n = 0;
-    if (!keepInput) this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.touchLogAcc = 0;
+    if (!keepInput) this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.wheelLogPend = this.touchLogAcc = 0;
     this.placeTargets(this.alt, this.pitch);
     this.fitNear(this.alt);
   }
@@ -347,7 +348,7 @@ export class FlyControls extends THREE.EventDispatcher {
     const latched = this.inputLatch; this.inputLatch = false;
     const inputActive = latched || fwd !== 0 || strafe !== 0 || vertKey !== 0 || this.joyId !== null ||
       this.lookId !== null || this.tapDragId !== null || this.pointers.size >= 2 ||
-      this.pendingYaw !== 0 || this.pendingPitch !== 0 || this.wheelLogAcc !== 0 || this.touchLogAcc !== 0;
+      this.pendingYaw !== 0 || this.pendingPitch !== 0 || this.wheelLogAcc !== 0 || this.wheelLogPend !== 0 || this.touchLogAcc !== 0;
     const resolvedAlt = clamp(Math.max(this.altUser, this.altFloor), FLY.ALT_MIN, FLY.ALT_MAX);
     const realDrive = inputActive || Math.hypot(this.vel.e, this.vel.n) > FLY.V_EPS || (this.wasDriving && Math.abs(this.alt - resolvedAlt) > 0.05);
     const driving = realDrive || this.fxLive;
@@ -373,8 +374,13 @@ export class FlyControls extends THREE.EventDispatcher {
     if (this.pendingPitch) { this.pitch = clamp(this.pitch + this.pendingPitch, FLY.PITCH_MIN, FLY.PITCH_MAX); this.lastPitchInputT = this.simTime; this.pendingPitch = 0; }
 
     // ── altitude (multiplicative: one key-second is the same proportional change at 20 m and at 800 m)
-    let L = vertKey * FLY.VERT_GAIN * dt * sprint + this.wheelLogAcc + this.touchLogAcc;
-    this.wheelLogAcc = 0; this.touchLogAcc = 0;
+    // the wheel: what it asked for is let out over WHEEL_TAU, so a mouse notch glides instead of jumping 20 % in one frame
+    this.wheelLogPend += this.wheelLogAcc; this.wheelLogAcc = 0;
+    let wheelL = this.wheelLogPend;
+    if (FLY.WHEEL_TAU > 0 && Math.abs(wheelL) > 2e-4) wheelL *= 1 - Math.exp(-dt / FLY.WHEEL_TAU);
+    this.wheelLogPend -= wheelL;
+    let L = vertKey * FLY.VERT_GAIN * dt * sprint + wheelL + this.touchLogAcc;
+    this.touchLogAcc = 0;
     const vertActive = L !== 0;
     if (L) this.altUser *= Math.exp(L);
     this.altUser = Math.max(this.altUser, this.alt - FLY.ALT_SLACK);
@@ -494,7 +500,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.joyFwd = 0; this.joyStrafe = 0; this.joyId = null;
     if (this.opts.joystick?.knob) this.opts.joystick.knob.style.transform = '';
     this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null;
-    this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.touchLogAcc = 0;
+    this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.wheelLogPend = this.touchLogAcc = 0;
     this.inputLatch = false; this.vel.e = 0; this.vel.n = 0; this.lastTs = null;
     this.resetEffectsHard(); this.syncInputActive();
     this.canvas.style.cursor = 'crosshair';
