@@ -154,6 +154,16 @@ class Scan:
         self.h = np.array(im).astype(np.float32) / 10.0   # metres above ground; 0 = not building
         self.ny, self.nx = self.h.shape
 
+    def data_box_m(self):
+        """(x0, y0, x1, y1) in metres: the box of cells that hold any building. The PNG's frame is bigger than the scan that
+        was rasterised into it (no data north of 30.2813, south of 30.2541, east of -97.7318) and 0 means both 'no building'
+        and 'no data', so a rule that reads 0 as 'pulled down' may only do so inside this box."""
+        rows = np.where((self.h > 0).any(axis=1))[0]
+        cols = np.where((self.h > 0).any(axis=0))[0]
+        f, c = self.f, self.f["cell_m"]
+        return (f["x0_m"] + cols.min() * c, f["y_top_m"] - (rows.max() + 1) * c,
+                f["x0_m"] + (cols.max() + 1) * c, f["y_top_m"] - rows.min() * c)
+
     def to_m(self, lon, lat):
         f = self.f
         return (lon - f["origin_lon"]) * f["m_per_deg_lon"], (lat - f["origin_lat"]) * f["m_per_deg_lat"]

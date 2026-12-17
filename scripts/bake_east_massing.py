@@ -64,8 +64,8 @@ FRAME = dict(minlon=-97.7450, minlat=30.2250, maxlon=-97.6950, maxlat=30.2950)
 #   south = Bouldin, South Congress, South Lamar, below the south-bank frame to Oltorf
 #   west  = Clarksville and Old West Austin, west of downtown's districts to MoPac, and north to 45th St (Tarrytown's east edge)
 MORE_FRAMES = {
-    "north": dict(minlon=-97.7650, minlat=30.2830, maxlon=-97.7000, maxlat=30.3250),
-    "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2515),   # up to the south bank's scan edge
+    "north": dict(minlon=-97.7650, minlat=30.2810, maxlon=-97.7000, maxlat=30.3250),   # from the scan's north data edge (30.2813)
+    "south": dict(minlon=-97.7750, minlat=30.2250, maxlon=-97.7350, maxlat=30.2545),   # up to the scan's south data edge (30.2541)
     "west": dict(minlon=-97.7750, minlat=30.2500, maxlon=-97.7560, maxlat=30.3250),   # to the north frame's top (until Dec 17 30.29: the corner by MoPac was nobody's)
 }
 CAMPUS = os.path.join(ROOT, "data", "snapshots", "2026-09-15", "buildings.detailed.geojson")
@@ -76,7 +76,11 @@ SOUTHBANK = os.path.join(ROOT, "data", "outer", "southbank_massing.json")
 # (-97.7640, 30.2500 to -97.7320, 30.2640), and the strip it cannot measure (South Lamar's Gibson Flats and the Alamo
 # Drafthouse; the blocks just north of 30.2514 on South Congress) was nobody's: flat photo. A centre in the thin seam is
 # safe both ways: taken() drops an outline that overlaps one of the south bank's.
-SOUTHBANK_FRAME = dict(minlon=-97.7577, minlat=30.2515, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
+# Later on Dec 17: the scan file's frame is bigger than its DATA (no data north of 30.2813, south of 30.2541, east of -97.7318;
+# 0 there reads as 'no building'), so the south edge moved up to the data edge, the north and south frames reach it, and the
+# 'scan decides' rule below uses the data box. Before, the Dobie mall block on Guadalupe at 21st (a 2017 outline, standing in
+# the 2025 aerial) was read as pulled down, and the south bank's blocks between 30.2515 and 30.2541 were nobody's.
+SOUTHBANK_FRAME = dict(minlon=-97.7577, minlat=30.2545, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
 # I-35's east edge (data/roads.geojson, the I 35 ways: the largest longitude in each 0.005-degree band of latitude): a centre
 # west of it is downtown's or campus's, never this bake's (north of downtown the highway bends east past the stadium)
 I35_EAST = [[30.24, -97.73584], [30.245, -97.73455], [30.25, -97.73488], [30.255, -97.73616], [30.26, -97.73545], [30.265, -97.73386], [30.27, -97.73166], [30.275, -97.72975], [30.28, -97.72747], [30.285, -97.72409], [30.29, -97.72168], [30.295, -97.71763], [30.3, -97.71607]]
@@ -414,8 +418,7 @@ def main():
     import bake_southbank_massing as SB
     from shapely.geometry import Polygon as _Poly
     sb_scan = SB.Scan()
-    _f = sb_scan.f
-    _box = (_f["x0_m"], _f["y_top_m"] - sb_scan.ny * _f["cell_m"], _f["x0_m"] + sb_scan.nx * _f["cell_m"], _f["y_top_m"])
+    _box = sb_scan.data_box_m()   # where the scan has data (its PNG frame is bigger: 0 there is 'no data', not 'no building')
 
     def scan_levels(cx, cy, outer):
         """None = not this rule's (east of I-35, or the scan does not reach); else (levels or None if gone, cover)"""
