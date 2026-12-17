@@ -58,6 +58,10 @@ export const LOOK = {
              // no clipped pixel. The first pass (2e-4, 1.5e-4, 0.9e-4) drew every lit window white, 14 % of them clipped, and every
              // glass tower as one white block (?nightwin=2,1.5,0.9 brings it back)
              WINDOWS: [7.3e-5, 5.0e-5, 1.9e-5], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // lit windows come in units, and floors differ (the same document: whole 3-window groups lit 9x as often as chance,
+             // lit share per floor SD ~.26): UNIT_BAYS windows share one choice (2.5 = units of 2 and 3), and each floor's share is
+             // LIT_SHARE +- FLOOR_BIAS, changing every FLOOR_RUN_BAYS bays along the wall (1, 0, any = one window at a time, as before)
+             UNIT_BAYS: 2.5, FLOOR_BIAS: 0.25, FLOOR_RUN_BAYS: 12,
              // ...and the part of a glass storey that can be lit: [sill, height] as shares of CELL_M's storey (the rest is the slab
              // and the ceiling void behind the glass; [0, 1] = the whole storey, as before 2026-12-16)
              GLASS_VISION: [0.25, 0.6] },

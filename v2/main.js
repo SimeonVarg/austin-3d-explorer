@@ -34,6 +34,8 @@ if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
 if (params.get('sunel')) LOOK.SUN_ELEVATION_DEG = +params.get('sunel');
 // a night moment's lit-window radiance, in units of 1e-4 (?nightwin=2,1.5,0.9 = the first pass of 2026-10, before 2026-12-16)
 { const w = (params.get('nightwin') || '').split(',').map(Number); if (w.length === 3 && w.every((v) => isFinite(v) && v >= 0)) LOOK.MOMENT.NIGHT.WINDOWS = w.map((v) => v * 1e-4); }
+// ...and how they group: ?nightunit=<windows per unit>,<floor bias> (?nightunit=1,0 = one window at a time, before 2026-12-16)
+{ const u = (params.get('nightunit') || '').split(',').map(Number); if (u.length === 2 && u[0] >= 1 && u[1] >= 0 && u[1] <= 1) Object.assign(LOOK.MOMENT.NIGHT, { UNIT_BAYS: u[0], FLOOR_BIAS: u[1] }); }
 
 // The sky of a moment (sky.js): ?moment=2026-10-24T17:07 (Austin's clock) or ?moment=IMG_1778 (v2/data/moments.json), with optional
 // &haze= &cover= &exposure= &sun= overrides. Without ?moment nothing below runs and the light is Light B as before.
@@ -913,10 +915,16 @@ function nightWindowsGLSL(cell, footprint, cover, f) {
   const N = momentNow && momentNow.nightK > 0 ? momentNow.night : null;
   if (!N) return '';
   const k = momentNow.nightK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
+  // lit or dark is decided per unit of UNIT_BAYS windows (an apartment or an office bay, never one pane), at a share that each
+  // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1); the fade to the
+  // mean share is the same as before, so nothing here is finer than the old random cells
   return `
   {
-    float v2h = fract(sin(dot(${cell}, vec2(12.9898, 78.233))) * 43758.5453);
-    float v2lit = mix(step(${f(1 - N.LIT_SHARE)}, v2h), ${f(N.LIT_SHARE)}, smoothstep(${f(LOOK.FACADE.NIGHT_FADE_PX[0])}, ${f(LOOK.FACADE.NIGHT_FADE_PX[1])}, ${footprint}));
+    vec2 v2cell = ${cell};
+    float v2h = fract(sin(dot(vec2(floor(v2cell.x / ${f(N.UNIT_BAYS)}), v2cell.y), vec2(12.9898, 78.233))) * 43758.5453);
+    float v2fb = fract(sin(dot(vec2(floor(v2cell.x / ${f(N.FLOOR_RUN_BAYS)}), v2cell.y), vec2(39.3468, 11.1351))) * 24634.6345);
+    float v2s = clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * v2fb - 1.0), 0.0, 1.0);
+    float v2lit = mix(step(1.0 - v2s, v2h), ${f(N.LIT_SHARE)}, smoothstep(${f(LOOK.FACADE.NIGHT_FADE_PX[0])}, ${f(LOOK.FACADE.NIGHT_FADE_PX[1])}, ${footprint}));
     totalEmissiveRadiance += vec3(${W.map((v) => v.toExponential(4)).join(', ')}) * ${cover} * v2lit;
   }`;
 }

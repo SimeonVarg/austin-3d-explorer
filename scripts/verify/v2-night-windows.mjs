@@ -12,7 +12,7 @@
  * plain buildings and the Blender tiles) must:
  *   1. hold at most CLIP of clipped pixels (any channel >= 250);
  *   2. be warm where they are brightest: the brightest tenth's median R - B at least WARM (cream #a29671 is +49; white is ~0).
- * Fails on the first pass: V2_QUERY=nightwin=2,1.5,0.9 node scripts/verify/v2-night-windows.mjs
+ * Fails on the first pass: V2_QUERY="nightwin=2,1.5,0.9&nightvision=0,1&nightunit=1,0" node scripts/verify/v2-night-windows.mjs
  * Runs on any renderer (it reads colours, not speed).
  */
 import fs from 'node:fs';
