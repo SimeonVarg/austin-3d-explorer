@@ -53,6 +53,13 @@ for (const [name, x, y, want] of [['Housing Authority block, South Congress (21 
   const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
   check((hit.length > 0) === want, `4. ${name} ${want ? 'stands' : 'stays down'}: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
 }
+// 5. the scan file's frame is bigger than its data (none north of 30.2813, south of 30.2541): 0 there is 'no data', and until
+//    Dec 17 (later) the bakes read it as 'pulled down' or left it to a bake that cannot see it
+for (const [name, x, y] of [['Dobie mall block, Guadalupe at 21st (22 m)', -97.74059, 30.2829],
+  ['South Lamar / Barton Springs block (15 m)', -97.7473, 30.2527], ['block below the south bank, west of South 1st (25 m)', -97.7512, 30.2521]]) {
+  const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
+  check(hit.length > 0, `5. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
+}
 const doubles = east.rows.filter((r) => { const [x, y] = mid(r); return south.rows.some((s) => inRing(x, y, ring(s))); });
 check(doubles.length === 0, `3. ${doubles.length} east rows with their middle inside a south-bank row (want 0)`);
 process.exit(fails ? 1 : 0);
