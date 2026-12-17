@@ -3,7 +3,7 @@
  * the aerial; a large one also on a residential parcel) take a pitched roof (v2/city-worker.js outerPitched, look.js PITCHED.OUTER);
  * white membrane stays flat.
  *
- * 1. the worker counts them: city.stats.buildings.pitchedOuter >= 1500
+ * 1. the worker counts them: city.stats.buildings.pitchedOuter >= 2000
  * 2. of 12 one-level, near-rectangular rows with a DARK measured roof, at least 10 draw sloped faces (one may sit inside a campus
  *    outline and be dropped, or be a small south bank house left to the ground photo)
  * 3. none of 12 rows with a WHITE measured roof does
@@ -57,7 +57,7 @@ async function load(q) {
   return { stats: res.stats, dark: res.sloped.slice(0, dark.length), white: res.sloped.slice(dark.length), drawn: res.drawn };
 }
 const on = await load(''), off = await load('&pitchedouter=0');
-check((on.stats.pitchedOuter || 0) >= 1500, `outer blocks drawn pitched: ${on.stats.pitchedOuter} (stats.buildings.pitchedOuter)`);
+check((on.stats.pitchedOuter || 0) >= 2000, `outer blocks drawn pitched: ${on.stats.pitchedOuter} (stats.buildings.pitchedOuter)`);
 check(on.dark.filter((n) => n > 0).length >= 10, `dark roofs with sloped faces: ${on.dark.filter((n) => n > 0).length} of ${dark.length} (want >= 10) ${JSON.stringify(on.dark)}`);
 check(white.length >= 6 && on.white.every((n) => n === 0), `white roofs kept flat: ${on.white.filter((n) => n === 0).length} of ${white.length} ${JSON.stringify(on.white)}`);
 check(off.dark.every((n) => n === 0), `?pitchedouter=0: dark roofs sloped ${off.dark.filter((n) => n > 0).length} (want 0)`);

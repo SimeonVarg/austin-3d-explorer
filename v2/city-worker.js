@@ -179,8 +179,8 @@ function rectOf(r) {
 // the few largest rectangles that cover it, overlapping where its wings meet: each gets its own hipped roof, and where they cross
 // they make the cross-hips and valleys of a real roof (the narrower wing's ridge is lower). null if the outline is not right-angled
 // or needs more than maxParts rectangles. R = rectOf of the outline (its axes); the parts come back in rectOf's form.
-function coverOrtho(r, R, maxParts) {
-  const [ux, uz] = R.u, vx = -uz, vz = ux, TOL = 0.4, SIMPLIFY_M = 0.6;
+function coverOrtho(r, R, maxParts, SIMPLIFY_M = 0.6, ANGLE_TOL = 0.17) {
+  const [ux, uz] = R.u, vx = -uz, vz = ux, TOL = 0.4;
   let q = r.map((p) => [(p[0] - R.c[0]) * ux + (p[1] - R.c[1]) * uz, (p[0] - R.c[0]) * vx + (p[1] - R.c[1]) * vz]);
   for (let again = true; again && q.length > 4;) {
     again = false;
@@ -192,7 +192,7 @@ function coverOrtho(r, R, maxParts) {
   for (let i = 0; i < q.length; i++) {
     const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length];
     const e = [b[0] - a[0], b[1] - a[1]], f = [c[0] - b[0], c[1] - b[1]];
-    if (Math.abs(e[0] * f[0] + e[1] * f[1]) > 0.17 * Math.hypot(...e) * Math.hypot(...f)) return null;
+    if (Math.abs(e[0] * f[0] + e[1] * f[1]) > ANGLE_TOL * Math.hypot(...e) * Math.hypot(...f)) return null;
   }
   const uniq = (v) => { const o = []; for (const x of [...v].sort((m, n) => m - n)) if (!o.length || x - o[o.length - 1] > TOL) o.push(x); return o; };
   const xs = uniq(q.map((p) => p[0])), ys = uniq(q.map((p) => p[1])), nx = xs.length - 1, ny = ys.length - 1;
@@ -270,12 +270,12 @@ async function buildBuildings() {
   let nGarages = 0, nShops = 0, nFloors = 0; const nTyped = {};
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0;
   // a pitched roof where the scan measured one (LOOK.PITCHED): one outline, no holes, close to a rectangle, not a tall block
-  const pitchedOf = (s, polys, h, maxArea = LOOK.PITCHED && LOOK.PITCHED.MAX_AREA_M2) => {
+  const pitchedOf = (s, polys, h, maxArea = LOOK.PITCHED && LOOK.PITCHED.MAX_AREA_M2, simplifyM, angleTol, maxParts) => {
     const P = LOOK.PITCHED;
     if (!P || !P.ON || !s || s.roof !== 'pitched' || s.rv || polys.length !== 1 || polys[0].length !== 1 || h > P.MAX_HEIGHT_M) return null;
     const ring = polys[0][0], R = rectOf(ring);
     if (!R || Math.abs(area(ring)) > maxArea) return null;
-    const parts = R.k >= P.RECT_MIN ? [R] : coverOrtho(ring, R, P.MAX_PARTS);
+    const parts = R.k >= P.RECT_MIN ? [R] : coverOrtho(ring, R, maxParts || P.MAX_PARTS, simplifyM, angleTol);
     if (!parts) return null;
     // the widest part's ridge is the building's top; a narrower wing's ridge is lower by the same pitch
     const bMax = Math.max(...parts.map((q) => q.b)), rise = Math.min(bMax * P.PITCH, h * P.MAX_RISE_SHARE);
@@ -286,7 +286,8 @@ async function buildBuildings() {
   let nPitchedOuter = 0;
   const outerPitched = (id, polys, levels) => {
     if (!PO.has(id) || levels.length !== 1 || levels[0].y0 !== 0) return null;
-    const roof = pitchedOf({ roof: 'pitched' }, polys, levels[0].y1, LOOK.PITCHED.OUTER_MAX_AREA_M2);
+    const P = LOOK.PITCHED;
+    const roof = pitchedOf({ roof: 'pitched' }, polys, levels[0].y1, P.OUTER_MAX_AREA_M2, P.OUTER_SIMPLIFY_M, P.OUTER_ANGLE_TOL, P.OUTER_MAX_PARTS);
     if (roof) nPitchedOuter++;
     return roof;
   };
@@ -321,7 +322,7 @@ async function buildBuildings() {
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
     const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / (FLOORS || Math.max(1, Math.round(H / cls[1]))) : 0;
     FLOORS = 0;
-    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
+    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, !LOOK.PITCHED.LID); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
   };

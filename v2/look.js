@@ -173,6 +173,14 @@ export const LOOK = {
     // 130 blocks read by eye in the City's 2025 aerial: small blocks 75 of 83 right, large residential 10 of 11 (its docstring).
     OUTER: typeof location === 'undefined' || new URLSearchParams(location.search).get('pitchedouter') !== '0',
     OUTER_MAX_AREA_M2: 3000,    // the shape rules' size limit for a listed outer block (the bake's MAX_AREA_M2)
+    // ...and their outlines (the City's traced footprints: many small jogs) are read more loosely than the campus ones: jogs under
+    // OUTER_SIMPLIFY_M dropped, corners within OUTER_ANGLE_TOL (cosine; 0.26 = 15 deg) of square, up to OUTER_MAX_PARTS wings. Measured on
+    // the listed blocks: +659 roofed; roof outside the walls p90 3.7 % of its area (campus rule 3.6 %), outline not under a roof p90 5.5 %.
+    OUTER_SIMPLIFY_M: 1.0,
+    OUTER_ANGLE_TOL: 0.26,
+    OUTER_MAX_PARTS: 6,
+    LID: true,                  // walls under a pitched roof get a flat top at the eave: hidden under the roof, it closes the corners
+                                // a roof part does not reach (they were holes into the building)
   },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
