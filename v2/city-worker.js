@@ -298,13 +298,14 @@ async function buildRoads() {
 let bridgePlan = null;
 
 // ── street light (LOOK.STREET_LIGHT, drawn by v2/street-light.js) ─────────
-// Each road (and each raised deck, at its height) as one strip for its lamps' light: per vertex the centre point, the offset to the
-// strip's edge (signed: the two sides), and [distance along the road (m), road class index, side]. The page widens the strip about
-// its centre where it is under MIN_HALF_PX on screen, so the offset stays separate from the centre.
-const lights = { pos: [], off: [], u: [], idx: [] }, lightRoads = [];
-// Light adds, so where roads cross their strips would double the light over the junction. At a junction the lesser road (the
-// narrower; on a tie, the more north-south one) stops its strip at the other's lit edge (half width + EDGE_M). Only an END of a
-// strip is trimmed, and only against a road that meets it at an angle: a road that continues as the next map piece is untouched.
+// The lamps of every road (and of each raised deck, at its height): one point per lamp, a lamp every spacing (by road class) on one
+// kerb, and one opposite it where the road is wide. Per lamp: its place, the road's direction there and the road class index. The page
+// draws each lamp's pool as one soft splat, so the light has no strip edges or square ends, and where pools overlap it adds. On a raised
+// deck the light stops at the deck's edge (edge: the side the lamp stands on, +-1; 0 on the ground, where it spills past the kerb).
+const lights = { pos: [], dir: [], cls: [], edge: [] }, lightRoads = [];
+// Where roads cross, the lamps of both would crowd the junction. At a junction the lesser road (the narrower; on a tie, the more
+// north-south one) stops at the other's lit edge (half width + EDGE_M). Only an END of a road is trimmed, and only against a road that
+// meets it at an angle: a road that continues as the next map piece is untouched.
 function lightJunctions() {
   const L = LOOK.STREET_LIGHT;
   if (!L || !L.ON) return;
@@ -341,37 +342,34 @@ function lightJunctions() {
     const r0 = reach(i, h, unit(pts[0], pts[1]), pts[0]), r1 = reach(i, h, unit(pts[n - 2], pts[n - 1]), pts[n - 1]);
     let p = r0 > 0 ? cut(pts, r0) : pts;
     if (p && p.length >= 2 && r1 > 0) { const q = cut(p.slice().reverse(), r1); p = q && q.reverse(); }
-    if (p && p.length >= 2) lightStrip(p.map((q) => [q[0], 0, q[1]]), w, c);
+    if (p && p.length >= 2) lampRow(p.map((q) => [q[0], 0, q[1]]), w, c);
   });
   lightRoads.length = 0;
 }
-function lightStrip(pts, w, cls) {
+function lampRow(pts, w, cls, deck = false) {
   const L = LOOK.STREET_LIGHT;
   if (!L || !L.ON || pts.length < 2) return;
   const keys = Object.keys(L.CLASS), ci = Math.max(0, keys.indexOf(cls in L.CLASS ? cls : 'default'));
-  const h = w / 2 + L.EDGE_M, b = lights.pos.length / 3;
-  let u = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], a = pts[Math.max(0, i - 1)], n = pts[Math.min(pts.length - 1, i + 1)];
-    if (i) u += Math.hypot(p[0] - a[0], p[2] - a[2]);
-    let d1x = p[0] - a[0], d1z = p[2] - a[2], d2x = n[0] - p[0], d2z = n[2] - p[2];
-    const l1 = Math.hypot(d1x, d1z) || 1, l2 = Math.hypot(d2x, d2z) || 1;
-    d1x /= l1; d1z /= l1; d2x /= l2; d2z /= l2;
-    if (i === 0) { d1x = d2x; d1z = d2z; }
-    if (i === pts.length - 1) { d2x = d1x; d2z = d1z; }
-    let nx = -(d1z + d2z), nz = d1x + d2x, nl = Math.hypot(nx, nz);
-    if (nl < 1e-6) { nx = -d2z; nz = d2x; nl = 1; }
-    nx /= nl; nz /= nl;
-    const m = h / Math.max(0.8, nx * -d2z + nz * d2x);   // a short mitre: overlapping light adds, so a long spike would show
-    for (const sd of [1, -1]) { lights.pos.push(p[0], p[1], p[2]); lights.off.push(nx * m * sd, nz * m * sd); lights.u.push(u, ci, sd); }
+  const sp = L.CLASS[keys[ci]][0], kerb = w / 2, pair = kerb > L.PAIR_M;
+  // the first lamp half a spacing in from the start, so a road's lamps do not stand on the junction it starts at
+  let next = sp / 2, u = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (l < 1e-6) continue;
+    const dx = (b[0] - a[0]) / l, dz = (b[2] - a[2]) / l;
+    while (next <= u + l) {
+      const f = (next - u) / l, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, z = a[2] + (b[2] - a[2]) * f;
+      for (const sd of pair ? [1, -1] : [1]) { lights.pos.push(x - dz * kerb * sd, y, z + dx * kerb * sd); lights.dir.push(dx, dz); lights.cls.push(ci); lights.edge.push(deck ? sd : 0); }
+      next += sp;
+    }
+    u += l;
   }
-  for (let i = 0; i < pts.length - 1; i++) { const k = b + i * 2; lights.idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
 }
 function sendLights() {
-  if (!lights.idx.length) return { verts: 0 };
-  const o = { pos: new Float32Array(lights.pos), off: new Float32Array(lights.off), u: new Float32Array(lights.u), idx: new Uint32Array(lights.idx) };
-  postMessage({ type: 'lights', data: o }, [o.pos.buffer, o.off.buffer, o.u.buffer, o.idx.buffer]);
-  return { verts: o.pos.length / 3, tris: o.idx.length / 3 };
+  if (!lights.cls.length) return { lamps: 0 };
+  const o = { pos: new Float32Array(lights.pos), dir: new Float32Array(lights.dir), cls: new Float32Array(lights.cls), edge: new Float32Array(lights.edge) };
+  postMessage({ type: 'lights', data: o }, [o.pos.buffer, o.dir.buffer, o.cls.buffer, o.edge.buffer]);
+  return { lamps: o.cls.length };
 }
 
 // ── bridges (LOOK.BRIDGE) ───────────────────────────────────────────────
@@ -479,7 +477,7 @@ async function buildBridges() {
     // one mesh for every deck top and underside and one for every edge: 18 km of deck is about 22,000 triangles, and on the owner's
     // Mac a draw call costs about as much as 4,000 (one a map square was 48 calls)
     deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, cols[r.c] || cols.default, side, under, B.THICK_M);
-    lightStrip(path.map((q, i) => [q[0], h[i] + 0.05, q[1]]), path.reduce((t, q) => t + q[2], 0) / path.length, r.c);
+    lampRow(path.map((q, i) => [q[0], h[i] + 0.05, q[1]]), path.reduce((t, q) => t + q[2], 0) / path.length, r.c, true);
   }
   const list = [], transfer = [];
   for (const [key, buf] of out) { const o = buf.pack(true); o.key = key; list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); }

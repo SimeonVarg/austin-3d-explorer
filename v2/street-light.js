@@ -1,19 +1,21 @@
 // v2 street light after dusk (LOOK.STREET_LIGHT): the pools of the street lamps along every road, as light added over the ground.
-//   The strips come from city-worker.js (lightStrip: every road of roads.geojson, and every raised bridge deck at its height).
-//   ?streetlight=0 leaves the layer out. window.__v2streetlight.set(false|true) hides / shows it in a loaded page (A/B).
+//   The lamps come from city-worker.js (lampRow: a lamp every spacing along every road of roads.geojson, on one kerb or both, and along
+//   every raised bridge deck at its height). ?streetlight=0 leaves the layer out. window.__v2streetlight.set(false|true) hides / shows
+//   it in a loaded page (A/B).
 //
-// What it draws (docs/night-reference-package.md 4.5, from the owner's night frames): along a road, a pool under each lamp every
-// SPACING metres (by road class; one kerb, or both where the road is wide), about 5x brighter under the lamp than midway, its
-// half-intensity edge at about a quarter of the spacing from the lamp;
-// across, the carriageway and EDGE_M of pavement each side, softening at the edge. The light is ADDED and scaled by the moment's
-// night (nightK, 0 by day) and white balance, and dimmed by the app's haze like everything else at that distance.
+// What it draws (docs/night-reference-package.md 4.5, from the owner's night frames): under each lamp a soft pool, a Gaussian of
+// SIGMA spacings along the road (ACROSS_M metres across it, narrower, as a street head throws its light), so that along a kerb it is about 5x brighter under a lamp than midway and half as bright about a quarter of the
+// spacing out; where pools overlap the light adds. One splat per lamp: the light has no strip edges and no square ends, and it spills
+// softly past the kerb as a real pool does. The light is ADDED, scaled by the moment's night (nightK, 0 by day) and white balance, and
+// dimmed by the app's haze like everything else at that distance.
 //
-// Rule 15 (no shimmer, and not a blur):
-//  - along the road, the pools are box-filtered: where one lamp period is under about two pixels (FADE_FP, from the screen derivative
-//    of the distance along the road) the pattern becomes its exact average, so a far road is one even warm line, as a far row of
-//    lamps reads in the photographs;
-//  - across, a strip narrower than 1.5 px would be hit or missed pixel by pixel. As v2/wires.js and v2/lamps.js do, the strip is
-//    widened about its centre line to MIN_HALF_PX each side on screen and its light scaled by (true width) / (drawn width).
+// Rule 15 (no shimmer, and not a blur): a pool smaller than a pixel would be hit or missed pixel by pixel and crawl in motion. So
+//  - along the road, where one lamp period comes under FADE_FP (periods per pixel) on screen, each pool is stretched along the road
+//    toward SPREAD spacings with its light kept (amplitude x old / new width): the row's sum becomes its exact mean, an even warm line,
+//    as a far row of lamps reads in the photographs;
+//  - across, a pool is never drawn narrower than MIN_HALF_PX pixels a sigma, with its light kept the same way (as v2/wires.js and
+//    v2/lamps.js treat thin things).
+//  Close up nothing is stretched.
 import * as THREE from 'three';
 
 const params = new URLSearchParams(location.search);
@@ -32,27 +34,34 @@ export function installStreetLight({ scene, look, night = () => null, haze }) {
   const f = (v) => (+v).toFixed(5);
   const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: false, depthTest: true,
     blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide });
+  const R = f(L.REACH);   // a splat's half size, in its own sigmas
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-attribute vec2 aOff;           // centre -> edge of the strip (m), signed by side
-attribute vec3 aU;             // distance along the road (m), class index, side (+-1)
+attribute vec3 iPos;           // the lamp, on the kerb (m)
+attribute vec2 iDir;           // the road's direction there (unit, x z)
+attribute float iCls;          // road class index
+attribute float iEdge;         // on a raised deck the side the lamp stands on (+-1): its light stops at that edge; 0 on the ground
 uniform vec2 uRes; uniform float uSpacing[${N}]; uniform float uLevel[${N}];
-varying float vX; varying float vS; varying float vCov; varying float vLevel; varying float vWide; varying float vHalf; varying float vSp;`)
+varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
   {
-    int ci = int(aU.y + 0.5);
-    vec4 cc = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    vec4 oc = projectionMatrix * modelViewMatrix * vec4(position + vec3(aOff.x, 0.0, aOff.y), 1.0);
-    float k = 1.0;
-    if (cc.w > 0.0 && oc.w > 0.0) {
-      float px = length((oc.xy / oc.w - cc.xy / cc.w) * 0.5 * uRes);
-      k = max(1.0, ${f(L.MIN_HALF_PX)} / max(px, 1e-4));
+    int ci = int(iCls + 0.5);
+    float sp = uSpacing[ci], sg = ${f(L.SIGMA)} * sp, sx = ${f(L.ACROSS_M)}, sa = sg, sc = sx;
+    vec3 t = vec3(iDir.x, 0.0, iDir.y), n = vec3(-iDir.y, 0.0, iDir.x);
+    mat4 pmv = projectionMatrix * modelViewMatrix;
+    vec4 c0 = pmv * vec4(iPos, 1.0), ca = pmv * vec4(iPos + t * sp, 1.0), cn = pmv * vec4(iPos + n * sx, 1.0);
+    if (c0.w > 0.0 && ca.w > 0.0 && cn.w > 0.0) {
+      vec2 s0 = c0.xy / c0.w * 0.5 * uRes;
+      float pxA = length(ca.xy / ca.w * 0.5 * uRes - s0);   // one lamp period along the road, in pixels
+      float pxC = length(cn.xy / cn.w * 0.5 * uRes - s0);   // one sigma across, in pixels
+      sa = mix(sg, ${f(L.SPREAD)} * sp, smoothstep(${f(L.FADE_FP[0])}, ${f(L.FADE_FP[1])}, 1.0 / max(pxA, 1e-4)));
+      sc = sx * max(1.0, ${f(L.MIN_HALF_PX)} / max(pxC, 1e-4));
     }
-    transformed = position + vec3(aOff.x, ${f(L.LIFT_M)}, aOff.y) * vec3(k, 1.0, k);
-    vX = aU.x / uSpacing[ci]; vS = aU.z; vCov = 1.0 / k; vLevel = uLevel[ci]; vWide = clamp(k - 1.0, 0.0, 1.0);
-    vHalf = length(aOff); vSp = uSpacing[ci];
+    transformed = iPos + t * (position.x * ${R} * sa) + n * (position.z * ${R} * sc) + vec3(0.0, ${f(L.LIFT_M)}, 0.0);
+    vQ = position.xz * ${R}; vAmp = (sg / sa) * (sx / sc); vLevel = uLevel[ci];
+    vOut = iEdge == 0.0 ? -1e4 : position.z * ${R} * sc * iEdge;   // metres outward past the lamp's kerb (decks only)
   }`)
       // pulled toward the eye along its own sight line: the same pixel, only nearer in depth, so the street ground of the Blender tiles
       // (and their far copies), which lies a little over y = 0, does not hide it, while a building in front still does
@@ -65,25 +74,12 @@ varying float vX; varying float vS; varying float vCov; varying float vLevel; va
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform vec3 uLight;
-varying float vX; varying float vS; varying float vCov; varying float vLevel; varying float vWide; varying float vHalf; varying float vSp;
-// one lamp's pool at (along, across) offset d, in lamp periods: a round Gaussian of sigma SIGMA periods
-float v2pool(vec2 d) { return exp(-dot(d, d) / ${f(2 * L.SIGMA * L.SIGMA)}); }`)
+varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
       .replace('#include <opaque_fragment>', `
-  // a lamp every period on the +side kerb, and one opposite it on the -side kerb where the road is wide (kerb over PAIR_M from the
-  // centre); the kerb is EDGE_M inside the strip's edge. Along a kerb this is the measured profile (about 5x under a lamp / midway).
-  float kerbM = max(vHalf - ${f(L.EDGE_M)}, 0.0), kerb = kerbM / vSp, y = vS * vHalf / vSp, pair = step(${f(L.PAIR_M)}, kerbM);
-  float n0 = floor(vX + 0.5), pool = ${f(L.FLOOR)};
-  for (int i = -1; i <= 1; i++) {
-    float dx = vX - (n0 + float(i));
-    pool += v2pool(vec2(dx, y - kerb)) + pair * v2pool(vec2(dx, y + kerb));
-  }
-  // ...and its exact mean along the road where one period is under about two pixels
-  float g1 = exp(-(y - kerb) * (y - kerb) / ${f(2 * L.SIGMA * L.SIGMA)}), g2 = exp(-(y + kerb) * (y + kerb) / ${f(2 * L.SIGMA * L.SIGMA)});
-  float mean = ${f(L.FLOOR)} + ${f(L.SIGMA * Math.sqrt(2 * Math.PI))} * (g1 + pair * g2);
-  pool = mix(pool, mean, smoothstep(${f(L.FADE_FP[0])}, ${f(L.FADE_FP[1])}, fwidth(vX)));
-  float edge = 1.0 - smoothstep(0.35, 1.0, abs(vS));   // the light thins out over the pavement, no hard edge at the strip's border
-  pool *= mix(edge, 0.7, vWide);               // a widened strip (the true width is under a pixel) carries its mean across
-  outgoingLight = uLight * (vLevel * pool * vCov);
+  // the pool: a round Gaussian in its own sigmas (stretched in the vertex shader where it is under a pixel), to nothing at the splat's edge
+  float r2 = dot(vQ, vQ), pool = exp(-0.5 * r2) * (1.0 - smoothstep(${f((L.REACH - 0.5) ** 2)}, ${f(L.REACH ** 2)}, r2));
+  pool *= 1.0 - smoothstep(${f(L.DECK_EDGE_M)} - fwidth(vOut), ${f(L.DECK_EDGE_M)} + fwidth(vOut), vOut);   // a deck's light ends at its edge, one pixel soft
+  outgoingLight = uLight * (vLevel * pool * vAmp);
   #include <opaque_fragment>`)
       // the haze: what is added is seen through the same haze as the ground under it (main.js fog_fragment), so it is dimmed, not hazed
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
@@ -98,17 +94,20 @@ float v2pool(vec2 d) { return exp(-dot(d, d) / ${f(2 * L.SIGMA * L.SIGMA)}); }`)
   const group = new THREE.Group(); group.name = 'street light';
   scene.add(group);
   const size = new THREE.Vector2();
-  const stats = { verts: 0, tris: 0 };
+  const stats = { lamps: 0, tris: 0 };
   function add(d) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
-    g.setAttribute('aOff', new THREE.BufferAttribute(d.off, 2));
-    g.setAttribute('aU', new THREE.BufferAttribute(d.u, 3));
-    g.setIndex(new THREE.BufferAttribute(d.idx, 1));
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1]), 3));
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(d.pos, 3));
+    g.setAttribute('iDir', new THREE.InstancedBufferAttribute(d.dir, 2));
+    g.setAttribute('iCls', new THREE.InstancedBufferAttribute(d.cls, 1));
+    g.setAttribute('iEdge', new THREE.InstancedBufferAttribute(d.edge, 1));
+    g.instanceCount = d.cls.length;
     mesh = new THREE.Mesh(g, mat);
     mesh.name = 'street light'; mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.castShadow = false; mesh.receiveShadow = false;
-    stats.verts = d.pos.length / 3; stats.tris = d.idx.length / 3;
-    mesh.onBeforeRender = (r, s, cam, geo, m, grp) => {
+    stats.lamps = d.cls.length; stats.tris = d.cls.length * 2;
+    mesh.onBeforeRender = (r) => {
       const rt = r.getRenderTarget();
       if (rt) uni.uRes.value.set(rt.width, rt.height); else { r.getDrawingBufferSize(size); uni.uRes.value.copy(size); }
     };
