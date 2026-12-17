@@ -988,7 +988,7 @@ if (vFac.x >= 0.0) {
   }
 }
 
-const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], trees: null, hidden: new Set(), stats: null };
+const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], bridges: [], trees: null, hidden: new Set(), stats: null };
 const cityGroup = new THREE.Group(); cityGroup.name = 'city';
 scene.add(cityGroup);
 // thin round parts of Blender builds (cables, rails) as coverage-faded ribbons (v2/wires.js); ?wires=0 leaves them out
@@ -1019,6 +1019,17 @@ function addRibbons(list, order, into) {
     const n = new Int8Array((t.pos.length / 3) * 3); for (let i = 1; i < n.length; i += 3) n[i] = 127;
     m.geometry.setAttribute('normal', new THREE.BufferAttribute(n, 3, true));
     cityGroup.add(m); into.push(m);
+  }
+}
+// raised bridge decks (city-worker.js buildBridges, LOOK.BRIDGE): solid, lit by their own normals, cast shadows (the edges take none); not
+// hidden with the flat ribbons when the ground photograph comes in. ?bridges=0 leaves them out.
+if (params.get('bridges') === '0') LOOK.BRIDGE.ON = false;   // before the worker starts: it then draws the bridges as flat strips again
+const bridgeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+function addBridges(list) {
+  for (const t of list) {
+    const m = new THREE.Mesh(geometryOf(t, true), bridgeMaterial);
+    m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key;
+    cityGroup.add(m); city.bridges.push(m);
   }
 }
 const idKeys = (id) => { id = String(id); return id.length > 8 && /^[0-9a-f]{8}-/.test(id) ? [id, id.slice(0, 8)] : [id]; };
@@ -1142,6 +1153,7 @@ const cityReady = new Promise((resolve) => {
     if (m.type === 'file') { try { window.loaderData?.(m.url, m.phase); } catch (e) {} return; }
     if (m.type === 'roads') { addRibbons(m.tiles, ORDER.ROADS, city.roads); timings.roads = performance.now() - timings.start; status('Roads in, raising buildings…'); }
     else if (m.type === 'sidewalks') { addRibbons(m.tiles, ORDER.SIDEWALKS, city.sidewalks); timings.sidewalks = performance.now() - timings.start; }
+    else if (m.type === 'bridges') addBridges(m.tiles);
     else if (m.type === 'buildings') { addBuildings(m.tiles); timings.buildings = performance.now() - timings.start; status('Buildings in, planting trees…'); }
     else if (m.type === 'collide') { field.setFootprints(m.data); applyBlenderTops(); coverLate(); labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1; }
     else if (m.type === 'trees') { addTrees(m.data); timings.trees = performance.now() - timings.start; }

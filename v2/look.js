@@ -130,6 +130,11 @@ export const LOOK = {
   CYCLE_WIDTH_M: 1.6,
   SIDEWALK: '#76726a',
   SIDEWALK_WIDTH_M: 2.2,
+  // ── road bridges (city-worker.js buildBridges): every OSM bridge=yes road run at least MIN_RUN_M long (the Lady Bird Lake
+  // crossings, I-35's upper deck) is a raised deck with a concrete edge, an underside and a shadow, instead of a flat strip on the
+  // water. The ground is flat at y = 0 (no elevation model), so the deck stands DECK_M above it and comes down over RAMP_M of the
+  // road that continues past each end (an approach embankment). Shorter bridges (creek crossings at street grade) stay flat.
+  BRIDGE: { ON: true, MIN_RUN_M: 100, DECK_M: 6, THICK_M: 1.8, RAMP_M: 70, SIDE: '#9a968d', UNDER: '#4a4844' },
 
   // ── plain buildings (the extrusions the Blender models replace) ─────
   // linear ~0.15 / ~0.12: under the Standard view (#512) the old 0.20 / 0.16 (#7d7a73 / #6f6c66, picked under Neutral's highlight
