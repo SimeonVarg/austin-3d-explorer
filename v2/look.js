@@ -50,6 +50,11 @@ export const LOOK = {
     // after dusk: what single scattering leaves out (airglow + the city's light on the haze), dome units, faded in as the sun sinks
     // from FROM_EL[1] to FROM_EL[0] degrees; GLOW falls off with the sine of the height as e^(-sine / GLOW_SINE)
     // (a night photo is exposed ~10^4 x a day one: IMG_1855 1/9 s ISO 800 vs IMG_1778 1/7143 s ISO 64, so these are tiny in day units)
+    // A moment with no exposure of its own (a clock time, ?moment=2026-12-17T19:30) exposes like a phone camera: the light on the
+    // ground (green, Light B units) x exposure is kept at least AUTO_EXPOSURE, else exposure 1. The value is his dusk photo's own
+    // camera (IMG_1855: ground 6.88e-5 x exposure 12900 = 0.887), so a night by the clock looks like that photo, not black; in day
+    // light (ground >= 0.887, the sun above about +5 degrees) nothing changes. 0 = off (exposure 1, the old black night). ?autoexp=0
+    AUTO_EXPOSURE: 0.887,
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
              // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
              WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0] },

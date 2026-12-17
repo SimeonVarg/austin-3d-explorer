@@ -47,6 +47,7 @@ if (params.get('moment')) {
       spec = { name: m, ...all.moments[m] };
     }
     for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
+    if (params.get('autoexp') === '0') LOOK.MOMENT.AUTO_EXPOSURE = 0;
     if (params.get('wb')) { const [r, b] = params.get('wb').split(',').map(Number); spec.wb = [r, 1, b]; }   // ?wb=1.1,0.9: the camera's white balance
     spec.utcMs = austinToUtc(spec.time);
     if (!Number.isFinite(spec.utcMs)) throw new Error('cannot read the time ' + spec.time);
@@ -627,6 +628,9 @@ function applyMoment(spec) {
   const groundE = M.sunRGB.map((v, c) => v * sinEl + Esky[c]);
   const bounceM = groundE.map((e) => (LOOK.LIGHT_B.ground * e) / Math.PI);
   const groundEB = sunRGB.map((v, c) => v * Math.sin(THREE.MathUtils.degToRad(LOOK.MOMENT.REF.EL)) + Math.PI * 0.5 * (zenithAvg[c] + STOPS[3][1][c] * skyLightScale[c]));
+  // a moment with no exposure of its own exposes like a phone camera (LOOK.MOMENT.AUTO_EXPOSURE; not with a real captured sky, whose
+  // fit above has already used the exposure)
+  if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) M.exposure = Math.max(1, LOOK.MOMENT.AUTO_EXPOSURE / Math.max(groundE[1], 1e-9));
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
   const fog = [0, 0, 0];
   for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
@@ -649,7 +653,7 @@ function applyMoment(spec) {
   diffuseProbe.sh.copy(sh);
   renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure;
   sun.shadow.needsUpdate = true;   // (the caller redraws: at load the frame loop is not set up yet)
-  return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
+  return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, groundEB, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
     real: R ? { name: R.name, calib: R.calib, k: R.k, fit: R.fit, photo: !!R.photo, photoScale: R.photo ? R.photo.scale : null, Esky, lightSat: sB * LOOK.MOMENT.REAL.LIGHT_SAT } : null };
 }
 // Light B's sky -> light chroma relation (see applyMoment): s with grey(E) + s (E - grey(E)) ~ the colour of E x SKY_GAIN, over the stops' irradiance
