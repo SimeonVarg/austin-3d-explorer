@@ -996,7 +996,7 @@ const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires
 // street lamps (v2/lamps.js): the campus globe lamp and the cobra-head street light, one instanced draw each; ?lamps=0 leaves them out
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
-const groundLayer = installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
+const groundLoader = installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
   lodHeight: () => Math.floor(innerHeight * DPR) });
 
 function geometryOf(t, normals) {
@@ -1534,7 +1534,7 @@ function frame(now) {
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
     if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
   }
-  groundLayer.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';   // (the ground photograph too: street-look.js RUSH_X; a phone gained nothing measurable)
+  groundLoader.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';   // (the ground photograph too: street-look.js RUSH_X; a phone gained nothing measurable)
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
   labels.update(now);
   // While the film plays (film.js) the canvas is under it. The live city goes on LOADING (tiles.update above) but draws nothing:

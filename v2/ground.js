@@ -36,10 +36,10 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
 
   const LOD = +(params.get('aeriallod') || (phone ? G.LOD_FACTOR_PHONE : G.LOD_FACTOR));
   const MAXZ = Math.min(+(params.get('aerialmaxz') || (phone ? G.MAX_ZOOM_PHONE : G.MAX_ZOOM)), 20);
+  const RUSH_X = params.has('groundrush') ? +params.get('groundrush') : G.RUSH_X;   // (?groundrush=1: no rush, the old pace)
   const CACHE = phone ? G.CACHE_TILES_PHONE : G.CACHE_TILES;
   const ANISO = Math.min(G.ANISOTROPY, renderer.capabilities.getMaxAnisotropy());
   const LIVE_OFF = params.get('aeriallive') === '0';      // the "City server is down" case, on demand
-  const RUSH_X = params.has('groundrush') ? +params.get('groundrush') : G.RUSH_X;   // (?groundrush=1: no rush, the old pace)
 
   const state = {
     index: null, levels: [], roots: [], nodes: new Map(), selected: [], shown: new Set(),
@@ -401,6 +401,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   }
 
   const api = {
+    set rush(v) { state.rush = !!v; },   // main.js: the loading screen is up (RUSH_X)
     stats: () => ({
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,
@@ -413,7 +414,6 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       gpuTiles: [...state.nodes.values()].filter((n) => n.state === 'ready').length,
     }),
     uniforms: U,
-    set rush(v) { state.rush = !!v; },   // main.js: the loading screen is up (RUSH_X)
     // what is drawn, nearest first: [key, state, distance m] (for the verify scripts)
     shownList: () => [...state.shown].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
     selectedList: () => [...state.selected].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
