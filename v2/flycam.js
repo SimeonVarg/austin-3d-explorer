@@ -236,7 +236,7 @@ export class FlyControls extends THREE.EventDispatcher {
     // feel state (output offsets, never part of the eye)
     Object.assign(this, { yawRate: 0, rollNow: 0, fovKickNow: 0, bobGain: 0, settleT: Infinity, peakSpeed: 0, prevSpeed: 0, pitchSpdNow: 0,
       lastRealInputT: -1e9, lastPitchInputT: -1e9, fxAltOff: 0, fxPitchOff: 0, fxLive: false, trunkStuck: false });
-    this.pointers = new Map(); this.lookId = null; this.pinchDist = null; this.pinchCy = 0;
+    this.pointers = new Map(); this.lookId = null; this.pinchDist = null; this.pinchCy = 0; this.gestureScale = null;
     this.lastTapAt = 0; this.lastTapX = 0; this.lastTapY = 0; this.tapDragId = null;
     this.joyId = null; this.joyFwd = 0; this.joyStrafe = 0; this.joyOx = 0; this.joyOy = 0;
     this.flyingSince = 0; this.flyingTimer = 0;
@@ -497,7 +497,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.sprintHeld = false; this.setBoost(false);
     this.joyFwd = 0; this.joyStrafe = 0; this.joyId = null;
     if (this.opts.joystick?.knob) this.opts.joystick.knob.style.transform = '';
-    this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null;
+    this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null; this.gestureScale = null;
     this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.touchLogAcc = 0;
     this.inputLatch = false; this.vel.e = 0; this.vel.n = 0; this.lastTs = null;
     this.resetEffectsHard(); this.syncInputActive();
@@ -567,9 +567,23 @@ export class FlyControls extends THREE.EventDispatcher {
       e.preventDefault();
       let px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
       px = clamp(px, -240, 240);
+      if (e.ctrlKey && this.gestureScale != null) return;   // Safari's gesture events below already carry this pinch
       this.wheelLogAcc += e.ctrlKey ? px * FLY.PINCH_GAIN : -px * FLY.WHEEL_GAIN;   // ctrlKey: a trackpad pinch (FLY.PINCH_GAIN)
       this.markFlying();
     }, { passive: false });
+    // Safari on a Mac sends a trackpad pinch as its own gesture events (e.scale from 1 at the start), not as a Ctrl wheel, and zooms
+    // the whole PAGE unless they are cancelled. Same rule as the touch pinch: the height follows the fingers. On a phone the same
+    // events come with two touch pointers, which the touch pinch above already reads, so they are only cancelled there
+    const gesture = (e) => {
+      e.preventDefault();
+      if (e.type === 'gestureend') { this.gestureScale = null; return; }
+      const s = e.scale > 0 ? e.scale : 1;
+      if (e.type === 'gesturechange' && this.enabled && this.gestureScale != null && this.pointers.size === 0) {
+        this.wheelLogAcc += Math.log(this.gestureScale / s); this.markFlying();
+      }
+      this.gestureScale = s;
+    };
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) L(cv, t, gesture, { passive: false });
     L(cv, 'contextmenu', (e) => e.preventDefault());
     L(window, 'keydown', (e) => {
       this.sprintHeld = e.shiftKey;

@@ -1393,9 +1393,24 @@ function initControls(map, scene) {
            : e.deltaMode === 2 ? e.deltaY * window.innerHeight
            : e.deltaY;
     px = clamp(px, -240, 240);
+    if (e.ctrlKey && gestureScale != null) return;   // Safari's gesture events below already carry this pinch
     // a trackpad pinch arrives as a wheel event with ctrlKey, fingers apart = deltaY < 0: closer, as on every map (it flew UP before)
     wheelLogAcc += e.ctrlKey ? px * PINCH_GAIN : -px * WHEEL_GAIN;
     markFlying();
+  }
+
+  // Safari on a Mac sends a trackpad pinch as its own gesture events (e.scale from 1 at the start), not as a Ctrl wheel, and
+  // zooms the whole PAGE unless they are cancelled. The height follows the fingers, like the touch pinch. On a phone the same
+  // events come with two touch pointers, which the touch pinch already reads, so there they are only cancelled
+  let gestureScale = null;
+  function onGesture(e) {
+    e.preventDefault();
+    if (e.type === 'gestureend') { gestureScale = null; return; }
+    const s = e.scale > 0 ? e.scale : 1;
+    if (e.type === 'gesturechange' && gestureScale != null && pointerCount() === 0) {
+      wheelLogAcc += Math.log(gestureScale / s); markFlying();
+    }
+    gestureScale = s;
   }
 
   // ── Keyboard ──────────────────────────────────────────────────────
@@ -1902,6 +1917,7 @@ function initControls(map, scene) {
   canvas.addEventListener('pointercancel', releasePointer);
   canvas.addEventListener('lostpointercapture', releasePointer);
   canvas.addEventListener('wheel', onWheel, { passive: false });
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) canvas.addEventListener(t, onGesture, { passive: false });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   window.addEventListener('keydown', onKeyDown);
@@ -2051,6 +2067,7 @@ function initControls(map, scene) {
     canvas.removeEventListener('pointercancel', releasePointer);
     canvas.removeEventListener('lostpointercapture', releasePointer);
     canvas.removeEventListener('wheel', onWheel);
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) canvas.removeEventListener(t, onGesture);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
