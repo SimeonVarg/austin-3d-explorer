@@ -77,6 +77,10 @@ export const WATER = {
   MIRROR_MIN_BODY_M2: 100000,
   ANIMATE_FAR_M: 3000,
   REFLECT_GROUPS: ['city', 'blender-tiles', 'trees'],   // the scene's top-level groups the mirror shows (plus the sky)            // the app keeps redrawing (moving water) only while water in view is nearer than this
+  // A creek's channel (OpenStreetMap 'stream' / 'river') narrower than this on average is left to the aerial photo: from the owner's
+  // Lady Bird Lake camera Bouldin Creek, under its trees, drew as a hard navy line (2026-12-17). Measured per body (2 x area / outline):
+  // Bouldin, Shoal and Waller Creek 6-9 m; kept: the Waller delta 16 m, Barton Creek 29 m, the river below the dam 39 m, the lakes 85 m.
+  CREEK_MIN_WIDTH_M: 14,
   LIFT_M: 0.03,                   // the surface sits this far over the flat ground (under the roads: bridges stay on top)
   RENDER_ORDER: 0.8,              // over the aerial ground (0.5-0.7), under the modelled asphalt (0.9) and the roads (1)
   ANIMATE: true,                  // the water moves (the app redraws every frame while water is in view)
@@ -95,6 +99,7 @@ WATER.MIRROR_FAR_M = num('waterfar', WATER.MIRROR_FAR_M);
 // ?waterwaves=6.5,2.2,23: the layers' lengths in metres (the first set, for the check's failing run: scripts/verify/v2-water-hero.mjs)
 if (Q.get('waterwaves')) Q.get('waterwaves').split(',').map(Number).forEach((m, i) => { if (WATER.LAYERS[i] && m > 0) WATER.LAYERS[i][0] = m; });
 if (Q.get('waterstill') === '1') WATER.ANIMATE = false;
+WATER.CREEK_MIN_WIDTH_M = num('watercreek', WATER.CREEK_MIN_WIDTH_M);
 
 if (Q.get('watermirror') === '1') WATER.MIRROR_ON_PHONE = true;
 const MIRROR_OFF = Q.get('watermirror') === '0';
@@ -141,9 +146,20 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   const url = new URL('./data/water/osm_water.json', import.meta.url).href;
   const data = await fetch(url).then((r) => r.json());
 
+  // ── narrow creeks: each body's mean width (2 x its area / its outline, summed over its pieces; a piece names its body by body_m2) ──
+  const bodies = new Map(), M_LON = 96100, M_LAT = 110900;   // metres a degree, at Austin
+  for (const f of data.features) {
+    const p = f.properties, k = p.body_m2 || p.area_m2, b = bodies.get(k) || bodies.set(k, { a: 0, l: 0 }).get(k);
+    b.a += p.area_m2 || 0;
+    for (const rings of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
+      for (const r of rings) for (let i = 1; i < r.length; i++) b.l += Math.hypot((r[i][0] - r[i - 1][0]) * M_LON, (r[i][1] - r[i - 1][1]) * M_LAT);
+  }
+  const creek = (p) => (p.kind === 'stream' || p.kind === 'river') && (() => { const b = bodies.get(p.body_m2 || p.area_m2); return b.l > 0 && (2 * b.a) / b.l < WATER.CREEK_MIN_WIDTH_M; })();
+
   // ── meshes: one per baked piece (500 m squares), grouped by level, so the camera's frustum culls the water it does not see ──
   const levels = new Map();
   for (const f of data.features) {
+    if (creek(f.properties)) continue;
     const lv = f.properties.level || 0;
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
     const pos = [], idx = [];
