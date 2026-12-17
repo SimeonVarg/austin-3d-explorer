@@ -91,6 +91,40 @@ decorated building: CLAUDE.md rule 16 sends those to the strongest builder, so t
 v1's shapes are a check on the plan sizes (wings, rotunda, dome drum), not a look to copy. Done when the model stands on
 outline `w25758443`, the Explore view of it passes the photo audit (`docs/photo-audit.md`), and the owner has seen it.
 
+## Small job: 19 downtown plain blocks that no longer stand (no taste, about 15 minutes)
+
+`data/outer/downtown_massing.json` draws these 2017 City outlines as blocks, but the City's 2025 aerial shows a car park, an empty
+lot, a lawn or a building site there. Found 2026-12-17 the way the outer blocks' list was (`data/outer/gone.json` on branch
+`studio-a/outer-garages`): every downtown row from a City outline that no OpenStreetMap or Overture outline covers (59) was
+looked at on an aerial crop with its outline drawn; only plainly open ground is listed. The two that matter on screen are the
+first two (a 4,220 m2 block by Red River at 15th, a 1,242 m2 one east of Congress); the rest are sheds and kiosks.
+
+| Row id | Height (m) | Area (m2) | Lon, lat |
+|---|---|---|---|
+| `c550711` | 12.3 | 4220 | -97.73258, 30.28064 |
+| `c506528` | 17.5 | 1242 | -97.73909, 30.26622 |
+| `c528667` | 7.9 | 445 | -97.74157, 30.27798 |
+| `c653152` | 4.6 | 265 | -97.74908, 30.27638 |
+| `c506230` | 6.7 | 210 | -97.73773, 30.26376 |
+| `c732493` | 7.2 | 167 | -97.74972, 30.27496 |
+| `c611429` | 6.9 | 117 | -97.73759, 30.26369 |
+| `c720406` | 4.5 | 93 | -97.73866, 30.26617 |
+| `c624564` | 4.6 | 83 | -97.73747, 30.26366 |
+| `c594572` | - | 68 | -97.73771, 30.25621 |
+| `c485196` | 4.0 | 65 | -97.7378, 30.25587 |
+| `c512851` | 4.2 | 64 | -97.73571, 30.27937 |
+| `c575846` | 4.1 | 62 | -97.73575, 30.27944 |
+| `c588260` | 3.2 | 62 | -97.7364, 30.27659 |
+| `c639844` | - | 61 | -97.73678, 30.27639 |
+| `c573687` | - | 54 | -97.73821, 30.26813 |
+| `c675864` | - | 47 | -97.74973, 30.27157 |
+| `c573683` | - | 46 | -97.73795, 30.25629 |
+| `c505495` | 3.6 | 43 | -97.74898, 30.27653 |
+
+The job: let `scripts/bake_downtown_massing.py` read the `"downtown"` key of `data/outer/gone.json` (the outer bakes read
+`"east"` and `"southbank"` the same way) and leave these rows out; rebake; check that only these rows left. This is a fix of the
+data, not of a facade, so it may be done by whoever owns that bake; it is listed here because downtown is Astra's round.
+
 ## After downtown: the first still picture every visitor gets
 
 Not downtown, and not a job for round 1. It is listed so whoever works after downtown starts at the most-seen frame.
