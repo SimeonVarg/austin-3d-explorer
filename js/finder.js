@@ -297,6 +297,7 @@ function boot() {
 
   const root = el('aside'); root.id = 'finder'; root.hidden = true;
   root.setAttribute('aria-label', C.title);
+  root.tabIndex = -1;   // focus target when the pill opens it (below), so its Escape key works at once
   root.innerHTML = `
     <button class="fd-handle" type="button" aria-label="${C.expand}"><span></span></button>
     <header class="fd-head">
@@ -472,6 +473,10 @@ function boot() {
     if (byUser && FINDER.firstVisit.rememberClosed) { prefs.closed = !shown; savePrefs(); }
     // Hiding the panel must not drop keyboard focus on the page: it goes to the pill that now stands in for it (I13).
     if (v === 'pill' && byUser) requestAnimationFrame(() => pill.focus());
+    // ...and opening it from the pill moves focus into the panel: the pill that held it is hidden now, so focus fell to the
+    // page and Escape did nothing until the visitor clicked inside the panel (2026-12-16). The panel itself, not the major
+    // search, takes it: a phone must not pop its keyboard.
+    else if (shown && byUser && (document.activeElement === pill || document.activeElement === document.body)) requestAnimationFrame(() => root.focus({ preventScroll: true }));
     if (shown && isPhone()) window.dispatchEvent(new CustomEvent('menus:close-panels'));
     if (shown) { if (S.loaded) renderAll(); else ensureLoaded(); }
     else { clearCity(); tray.hidden = true; }
