@@ -116,6 +116,8 @@ function polysOf(coords) {
 // n = round(L / bay) equal bays, bay runs 0..n along it; storey = height / the building's storey height. A wall too short for
 // one bay, and every roof, gets [-1, -1]: no windows.
 let FAC_CLASS = 0;
+// the next add()'s floor count from the data (the bakes' fl, from OpenStreetMap); 0 = guess it from the height. add() uses it once
+let FLOORS = 0;
 function extrude(buf, rings, y0, y1, wallC, roofC, storeyM, noTop = false) {
   if (y1 - y0 < 0.05) return;
   for (const r of rings) {
@@ -263,7 +265,7 @@ async function buildBuildings() {
   const EXCLUDED = new Set(Object.entries(OVB).filter(([, v]) => v && v.exclude).map(([k]) => k));
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
   const out = new Map();
-  let nGarages = 0, nShops = 0;
+  let nGarages = 0, nShops = 0, nFloors = 0;
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0;
   // a pitched roof where the scan measured one (LOOK.PITCHED): one outline, no holes, close to a rectangle, not a tall block
   const pitchedOf = (s, polys, h) => {
@@ -306,7 +308,8 @@ async function buildBuildings() {
     const top = Math.max(...levels.map((lv) => lv.y1)), H = roof ? roof.eave : top;
     let ci = facCls >= 0 ? facCls : LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
-    const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
+    const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / (FLOORS || Math.max(1, Math.round(H / cls[1]))) : 0;
+    FLOORS = 0;
     if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
@@ -353,6 +356,7 @@ async function buildBuildings() {
     const shop = r.k === 'retail' && LOOK.FACADE.RETAIL_CLASS != null && LOOK.FACADE.RETAIL_ON !== false;
     if (garage) nGarages++;
     if (shop) nShops++;
+    if (r.fl > 0 && LOOK.FACADE.OSM_FLOORS !== false) { FLOORS = r.fl; nFloors++; }
     add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, null,
       garage ? LOOK.FACADE.GARAGE_CLASS : shop ? LOOK.FACADE.RETAIL_CLASS : -1);
     if (pr) nRoofs++;
@@ -365,7 +369,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, garages: nGarages, shops: nShops, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, garages: nGarages, shops: nShops, osmFloors: nFloors, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────

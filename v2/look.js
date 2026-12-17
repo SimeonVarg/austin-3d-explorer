@@ -191,6 +191,7 @@ export const LOOK = {
       [-1, 9.0, 0.86, 0.38, 0.04]],
     GARAGE_CLASS: 3,            // the STOREYS entry for garages; ?garages=0 draws them with the windows of their height
     RETAIL_CLASS: 4,            // the STOREYS entry for shops; ?shops=0 draws them with the windows of their height
+    OSM_FLOORS: true,           // an outer block with a floor count in OpenStreetMap (the bakes' fl) draws that many window rows; ?floors=0 guesses from the height
     GLASS: '#28323c',           // window glass (linear ~0.02): dark, the sky's mirror adds the rest
     GLASS_ROUGHNESS: 0.25,
     BAND: 0.07,                 // a slab line at each floor, share of the storey (0 = none)
@@ -257,6 +258,7 @@ if (Q.get('east') === '0') LOOK.EAST.ON = false;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
 if (Q.get('garages') === '0') LOOK.FACADE.GARAGE_ON = false;
 if (Q.get('shops') === '0') LOOK.FACADE.RETAIL_ON = false;
+if (Q.get('floors') === '0') LOOK.FACADE.OSM_FLOORS = false;
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
 if (Q.get('clay') === '0') LOOK.CLAY.ON = false;

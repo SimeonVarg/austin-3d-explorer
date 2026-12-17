@@ -318,6 +318,43 @@ def tag_kind(rows, osm, test, kind):
     return n
 
 
+FLOORS_MIN_OVERLAP = 0.5      # a row takes an OSM building's floor count when that building covers this share of its outline
+FLOORS_STOREY_M = (2.6, 6.0)  # ...and only when the row's height over that count is a believable storey (else the count is wrong)
+
+
+def tag_floors(rows, osm):
+    """fl: the floor count OpenStreetMap records (building:levels) on each row an OSM building with one covers by FLOORS_MIN_OVERLAP,
+    when p90 / fl is a believable storey (v2/city-worker.js then draws that many window rows, not a count guessed from the height).
+    Returns how many."""
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+    polys, levels = [], []
+    for w in osm:
+        g, lv = w.get("geometry"), w.get("tags", {}).get("building:levels")
+        try:
+            lv = int(float(lv))
+        except (TypeError, ValueError):
+            continue
+        if g and len(g) >= 4 and lv >= 1:
+            p = Polygon([(q["lon"], q["lat"]) for q in g])
+            if p.is_valid and p.area > 0:
+                polys.append(p); levels.append(lv)
+    if not polys:
+        return 0
+    tree, n = STRtree(polys), 0
+    for r in rows:
+        p = Polygon(r["g"][0])
+        if not p.is_valid or p.area <= 0 or not r.get("p90"):
+            continue
+        for i in tree.query(p):
+            if polys[i].intersection(p).area >= FLOORS_MIN_OVERLAP * p.area:
+                if FLOORS_STOREY_M[0] <= r["p90"] / levels[i] <= FLOORS_STOREY_M[1]:
+                    r["fl"] = levels[i]
+                    n += 1
+                break
+    return n
+
+
 def tag_garages(rows, osm=None):
     """k: 'parking' on each row an OpenStreetMap parking garage covers (v2/city-worker.js draws open garage decks, not apartment
     windows), then k: 'retail' on each row a shop or store covers (a storefront under a blank wall). Returns (garages, shops)."""
@@ -655,7 +692,9 @@ def main():
         rows[:] = [r for r in rows if r["id"] not in gone]
     o["replaced"] = len(gone)
     n["osm"] = o
-    n["garages"], n["shops"] = tag_garages(rows)
+    osm_all = fetch_osm()
+    n["garages"], n["shops"] = tag_garages(rows, osm_all)
+    n["floors"] = tag_floors(rows, osm_all)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "
