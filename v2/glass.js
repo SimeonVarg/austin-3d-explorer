@@ -63,35 +63,49 @@ export function paneIds(geo, mat) {
     const a = find(idx ? idx[i] : i), b = find(idx ? idx[i + 1] : i + 1), c = find(idx ? idx[i + 2] : i + 2);
     par[b] = a; par[c] = a;
   }
-  const v = new THREE.Vector3();
-  const lo = new Map(), hi = new Map();
+  // (typed arrays, no object per vertex: the same arithmetic in the same order as Vector3.applyMatrix4 / min / max, so the same
+  //  numbers bit for bit. The Vector3 and Map version took 100+ ms of the main thread for one downtown tile as it arrived.)
+  const root = new Int32Array(n), slot = new Int32Array(n).fill(-1);
+  let k = 0;
+  for (let i = 0; i < n; i++) { const r = find(i); root[i] = r; if (slot[r] < 0) slot[r] = k++; }
+  const e = mat.elements, lo = new Float64Array(k * 3), hi = new Float64Array(k * 3), seen = new Uint8Array(k);
   const world = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mat); world.set([v.x, v.y, v.z], i * 3);
-    const r = find(i);
-    if (!lo.has(r)) { lo.set(r, v.clone()); hi.set(r, v.clone()); } else { lo.get(r).min(v); hi.get(r).max(v); }
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+    const vx = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w, vy = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w, vz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+    world[i * 3] = vx; world[i * 3 + 1] = vy; world[i * 3 + 2] = vz;
+    const q = slot[root[i]], j = q * 3;
+    if (!seen[q]) { seen[q] = 1; lo[j] = hi[j] = vx; lo[j + 1] = hi[j + 1] = vy; lo[j + 2] = hi[j + 2] = vz; }
+    else {
+      lo[j] = Math.min(lo[j], vx); lo[j + 1] = Math.min(lo[j + 1], vy); lo[j + 2] = Math.min(lo[j + 2], vz);
+      hi[j] = Math.max(hi[j], vx); hi[j + 1] = Math.max(hi[j + 1], vy); hi[j + 2] = Math.max(hi[j + 2], vz);
+    }
   }
-  const inv = new THREE.Matrix4().copy(mat).invert();
-  const a = new Float32Array(n * 4), s = new Float32Array(n * 2);
-  const info = new Map();
-  for (const [r, l] of lo) {
-    const h = hi.get(r), mid = l.clone().add(h).multiplyScalar(0.5), size = h.clone().sub(l);
-    const horiz = Math.hypot(size.x, size.z), vert = size.y;
+  // per pane: its middle, half sizes in metres and seed
+  const mid = new Float64Array(k * 3), hw = new Float64Array(k), hh = new Float64Array(k), seed = new Float64Array(k);
+  for (let q = 0; q < k; q++) {
+    const j = q * 3;
+    mid[j] = (lo[j] + hi[j]) * 0.5; mid[j + 1] = (lo[j + 1] + hi[j + 1]) * 0.5; mid[j + 2] = (lo[j + 2] + hi[j + 2]) * 0.5;
+    const sx = hi[j] - lo[j], sy = hi[j + 1] - lo[j + 1], sz = hi[j + 2] - lo[j + 2];
+    const horiz = Math.hypot(sx, sz), vert = sy;
     const big = Math.max(horiz, vert) > GLASS_REAL.MAX_PANE_M;
-    info.set(r, { mid, hw: horiz / 2, hh: vert / 2, seed: big ? -1 : seedOf(mid.x, mid.y, mid.z) });
+    hw[q] = horiz / 2; hh[q] = vert / 2; seed[q] = big ? -1 : seedOf(mid[j], mid[j + 1], mid[j + 2]);
   }
+  const ie = new THREE.Matrix4().copy(mat).invert().elements;
+  const a = new Float32Array(n * 4), s = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const p = info.get(find(i));
+    const q = slot[root[i]], j = q * 3;
     // the offset from the pane's middle, back in the mesh's own units (the shader turns it to metres with modelViewMatrix)
-    v.set(world[i * 3] - p.mid.x, world[i * 3 + 1] - p.mid.y, world[i * 3 + 2] - p.mid.z);
+    const vx = world[i * 3] - mid[j], vy = world[i * 3 + 1] - mid[j + 1], vz = world[i * 3 + 2] - mid[j + 2];
     // exact inverse of the linear part (transformDirection normalises, so use the 3x3 directly)
-    const e = inv.elements, ox = e[0] * v.x + e[4] * v.y + e[8] * v.z, oy = e[1] * v.x + e[5] * v.y + e[9] * v.z, oz = e[2] * v.x + e[6] * v.y + e[10] * v.z;
-    a.set([ox, oy, oz, p.seed], i * 4);
-    s.set([Math.max(p.hw, 0.05), Math.max(p.hh, 0.05)], i * 2);
+    a[i * 4] = ie[0] * vx + ie[4] * vy + ie[8] * vz; a[i * 4 + 1] = ie[1] * vx + ie[5] * vy + ie[9] * vz; a[i * 4 + 2] = ie[2] * vx + ie[6] * vy + ie[10] * vz;
+    a[i * 4 + 3] = seed[q];
+    s[i * 2] = Math.max(hw[q], 0.05); s[i * 2 + 1] = Math.max(hh[q], 0.05);
   }
   geo.setAttribute('v2pane', new THREE.BufferAttribute(a, 4));
   geo.setAttribute('v2paneS', new THREE.BufferAttribute(s, 2));
-  return info.size;
+  return k;
 }
 
 const f = (x) => Number(x).toFixed(5);
