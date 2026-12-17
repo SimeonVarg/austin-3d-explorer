@@ -5,9 +5,8 @@
  *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-glass-panes.mjs
  *
  * 2026-12-17: paneIds ran once per glass mesh of every Blender tile that arrived, on the main thread, with a Vector3 per vertex, a
- * Map per pane and an array per vertex written: 100+ ms of one frame for a downtown tile, so every flight across the city and the
- * whole of it ran under the loading screen for the first view's tiles. It now uses typed arrays,
- * the same arithmetic in the same order.
+ * Map per pane and an array per vertex written: 100+ ms of one frame for a downtown tile, a cost in every flight across the city,
+ * and for the first view's tiles all of it under the loading screen. It now uses typed arrays, the same arithmetic in the same order.
  *
  * The check: open the app at the downtown towers (many glass tiles), wait for the tiles, then for every glass mesh loaded run the
  * FIRST version (REFERENCE below, kept here as the definition of the right answer) and the app's paneIds on the same geometry and
@@ -71,7 +70,7 @@ await page.waitForFunction(() => window.__v2 && window.__v2.ready, null, { timeo
 await page.evaluate(() => window.__v2.ready);
 await page.evaluate(() => window.cancelGraphicsAutoDetect && window.cancelGraphicsAutoDetect());
 await page.evaluate(() => window.__v2.placeCamera({ target: [-339, 0, 2172], distance: 320, polarDeg: 62, azimuthDeg: 160 }));
-await page.waitForFunction(() => { const t = window.__v2.tiles(); return t && t.planned && !t.loading && !t.fading; }, null, { timeout: 600000, polling: 1000 }).catch(() => {});
+await page.waitForFunction(() => { const t = window.__v2.tiles(); return t && t.planned && !t.loading && !t.fading; }, null, { timeout: 240000, polling: 1000 }).catch(() => {});   // (then compare what has come)
 const r = await page.evaluate(async ([REF, SEED]) => {
   const v = window.__v2, THREE = v.THREE;
   const glass = await import(new URL('./glass.js', location.href).href);
