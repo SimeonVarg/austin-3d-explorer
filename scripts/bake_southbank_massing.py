@@ -329,10 +329,12 @@ def main():
         rows.append({"id": "c%d" % oid, "st": "city2017+scan", "cov": round(cov, 2), "p90": lv[-1][0],
                      "g": scan.poly_ll(pm.simplify(0.3)), "lv": lv})
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from bake_east_massing import tag_garages, tag_floors, tag_types
+    from bake_east_massing import tag_garages, tag_floors, tag_types, tag_landuse, fetch_landuse
     # k: 'parking' where an OSM parking garage covers the outline (open decks in v2), k: 'retail' where a shop does (a storefront)
     n_garages, n_shops = tag_garages(rows, osm["elements"])
     n_types = tag_types(rows, osm["elements"])     # k: church / hall / civic where OSM says so (not apartment windows)
+    # ...and where OSM does not, from the City's Land Use Inventory (the east bake's box holds this frame)
+    n_landuse = tag_landuse(rows, fetch_landuse((-97.7750, 30.2250, -97.6950, 30.3250)))
     n_floors = tag_floors(rows, osm["elements"])   # fl: OSM floor count where it is believable (window rows in v2)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
@@ -346,7 +348,7 @@ def main():
                    "frame": FRAME, "dials": M,
                    "counts": {"rows": len(rows), "already_downtown": n_dup, "no_scan_no_height": n_noscan,
                               "city_only": n_city, "city_only_gone_by_2021": n_city_gone, "garages": n_garages,
-                              "shops": n_shops, "types": n_types, "floors": n_floors},
+                              "shops": n_shops, "types": n_types, "landuse": n_landuse, "floors": n_floors},
                    "rows": rows}, fo, separators=(",", ":"))
     print("%d rows (%d already downtown, %d with neither scan nor height; %d City-only outlines, %d of them gone by 2021 "
           "left out) -> %s (%d KB)" % (len(rows), n_dup, n_noscan, n_city + n_city_gone, n_city_gone, OUT,
