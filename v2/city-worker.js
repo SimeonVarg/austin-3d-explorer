@@ -289,9 +289,10 @@ async function buildRoads() {
     if (mid[0] < ROAD_BOX.minX || mid[0] > ROAD_BOX.maxX || mid[1] < ROAD_BOX.minZ || mid[1] > ROAD_BOX.maxZ) continue;
     const buf = tiles(out, ribbonKey(mid[0], mid[1]));
     if (p.k === 'cycle') ribbon(buf, pts, LOOK.CYCLE_WIDTH_M, cycle);
-    else { ribbon(buf, pts, (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, cols[p.c] || cols.default); lightStrip(pts.map((q) => [q[0], 0, q[1]]), (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, p.c); }
+    else { ribbon(buf, pts, (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, cols[p.c] || cols.default); lightRoads.push([pts, (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, p.c]); }
     n++;
   }
+  lightJunctions();
   return { roads: n, tiles: sendRibbons('roads', out) };
 }
 let bridgePlan = null;
@@ -300,7 +301,50 @@ let bridgePlan = null;
 // Each road (and each raised deck, at its height) as one strip for its lamps' light: per vertex the centre point, the offset to the
 // strip's edge (signed: the two sides), and [distance along the road (m), road class index, side]. The page widens the strip about
 // its centre where it is under MIN_HALF_PX on screen, so the offset stays separate from the centre.
-const lights = { pos: [], off: [], u: [], idx: [] };
+const lights = { pos: [], off: [], u: [], idx: [] }, lightRoads = [];
+// Light adds, so where roads cross their strips would double the light over the junction. At a junction the lesser road (the
+// narrower; on a tie, the more north-south one) stops its strip at the other's lit edge (half width + EDGE_M). Only an END of a
+// strip is trimmed, and only against a road that meets it at an angle: a road that continues as the next map piece is untouched.
+function lightJunctions() {
+  const L = LOOK.STREET_LIGHT;
+  if (!L || !L.ON) return;
+  const key = (q) => Math.round(q[0] * 2) + ',' + Math.round(q[1] * 2), at = new Map();
+  const unit = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+  lightRoads.forEach(([pts, w], i) => {
+    for (let t = 0; t < pts.length; t++) {
+      const k = key(pts[t]), d = unit(pts[Math.max(0, t - 1)], pts[Math.min(pts.length - 1, t + 1)]);
+      (at.get(k) || at.set(k, []).get(k)).push([i, w / 2 + L.EDGE_M, d]);
+    }
+  });
+  const ANGLE_COS = Math.cos(35 * Math.PI / 180);
+  // how far the end of road i (half width h, direction d) at point q gives way
+  const reach = (i, h, d, q) => {
+    let r = 0;
+    for (const [j, hj, dj] of at.get(key(q)) || []) {
+      if (j === i || Math.abs(d[0] * dj[0] + d[1] * dj[1]) > ANGLE_COS) continue;
+      if (hj > h + 1e-6 || (Math.abs(hj - h) <= 1e-6 && Math.abs(dj[0]) > Math.abs(d[0]))) r = Math.max(r, hj);
+    }
+    return r;
+  };
+  // drop length d from the start of a polyline (null when nothing is left)
+  const cut = (pts, d) => {
+    let left = d;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], s = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (s > left) { const f = left / s; return [[a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], ...pts.slice(i)]; }
+      left -= s;
+    }
+    return null;
+  };
+  lightRoads.forEach(([pts, w, c], i) => {
+    const h = w / 2 + L.EDGE_M, n = pts.length;
+    const r0 = reach(i, h, unit(pts[0], pts[1]), pts[0]), r1 = reach(i, h, unit(pts[n - 2], pts[n - 1]), pts[n - 1]);
+    let p = r0 > 0 ? cut(pts, r0) : pts;
+    if (p && p.length >= 2 && r1 > 0) { const q = cut(p.slice().reverse(), r1); p = q && q.reverse(); }
+    if (p && p.length >= 2) lightStrip(p.map((q) => [q[0], 0, q[1]]), w, c);
+  });
+  lightRoads.length = 0;
+}
 function lightStrip(pts, w, cls) {
   const L = LOOK.STREET_LIGHT;
   if (!L || !L.ON || pts.length < 2) return;
