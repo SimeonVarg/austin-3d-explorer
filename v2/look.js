@@ -144,7 +144,7 @@ export const LOOK = {
   SOUTH_BANK: { ON: true, SMALL_BELOW_M: 10, SMALL_AREA_M2: 400 },
   // east of I-35 (data/outer/east_massing.json, the City's 2017 footprints and heights; the bake leaves the houses out by the same
   // two dials): warehouses, apartments and churches stand up instead of lying flat in the photo. ?east=0 = none
-  EAST: { ON: true },
+  EAST: { ON: true, JOG_M: 0.15 },   // JOG_M: an east outline's corners closer than this to a straight wall are dropped (?jogs=1 keeps them)
   // the roofs of those blocks (south bank, east, north/south/west frames): the colour measured over each one in the City's 2025 aerial
   // (data/outer/outer_roofs.json, scripts/outer_roofs.py), turned into albedo by the ground photo's own rule (street-look.js
   // GROUND_LOOK: GAIN, TINT, SATURATION), so a block's roof matches the photo roofs beside it. STRENGTH 0 = the plain roof. ?roofs=0
@@ -228,6 +228,7 @@ if (Q.get('shadowaim') === '0') LOOK.SHADOW_AIM.ON = false;
 if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;
 if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
 if (Q.get('east') === '0') LOOK.EAST.ON = false;
+if (Q.get('jogs') === '1') LOOK.EAST.JOG_M = 0;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
