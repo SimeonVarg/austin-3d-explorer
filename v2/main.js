@@ -965,7 +965,7 @@ function nightGlass(obj) {
       if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || ''))) continue;
       m.userData.v2Night = true;
       const prev = m.onBeforeCompile, C = momentNow.night.CELL_M, f = (v) => v.toFixed(5);
-      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX;
+      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX, WNY = params.get('glasswall') === '0' ? [2, 3] : momentNow.night.GLASS_WALL_NY || [2, 3];   // ?glasswall=0: glass roofs lit too, as before
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
         if (NIGHT_BAND_TENT) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${pulseGLSL()}`);
@@ -980,7 +980,8 @@ function nightGlass(obj) {
     // I(x) = floor(x) (b - a) + clamp(fract(x), a, b) - a, faded to its share at 2-4 pixels a storey (?nightband=box, as before)
     float v2bw = max(v2w.y, 1e-4), v2y0 = v2c.y - 0.5 * v2bw, v2y1 = v2c.y + 0.5 * v2bw;
     float v2vis = (floor(v2y1) * ${f(vb - va)} + clamp(fract(v2y1), ${f(va)}, ${f(vb)}) - floor(v2y0) * ${f(vb - va)} - clamp(fract(v2y0), ${f(va)}, ${f(vb)})) / v2bw;
-    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));`}${nightWindowsGLSL('v2c', 'v2w', 'vec2(0.0)', 'v2vis', f)}
+    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));`}
+    v2vis *= 1.0 - smoothstep(${f(WNY[0])}, ${f(WNY[1])}, abs(inverseTransformDirection(normal, viewMatrix).y));${nightWindowsGLSL('v2c', 'v2w', 'vec2(0.0)', 'v2vis', f)}
   }
 #include <lights_fragment_begin>`);
       };

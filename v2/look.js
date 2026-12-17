@@ -64,7 +64,11 @@ export const LOOK = {
              UNIT_BAYS: 2.5, FLOOR_BIAS: 0.25, FLOOR_RUN_BAYS: 12,
              // ...and the part of a glass storey that can be lit: [sill, height] as shares of CELL_M's storey (the rest is the slab
              // and the ceiling void behind the glass; [0, 1] = the whole storey, as before 2026-12-16)
-             GLASS_VISION: [0.25, 0.6] },
+             GLASS_VISION: [0.25, 0.6],
+             // ...and only glass that faces sideways is a storey with rooms behind it: lit cells fade out as the face's normal turns up
+             // over this range of its height (|n.y|), so a glass roof or skylight is not drawn with lit office windows (2026-12-16, the
+             // sloped glass roof at Congress Ave by the river)
+             GLASS_WALL_NY: [0.35, 0.65] },
     GROUND_SHADE: true,          // the ground a face looks at, in the shadow of the sun, gives no sun bounce (PR #550 cause 4)
     GROUND_ALBEDO: 0.32,         // = LIGHT_B.ground
     GROUND_MAX_M: 600,           // ...the ground point looked at is at most this far from the face
