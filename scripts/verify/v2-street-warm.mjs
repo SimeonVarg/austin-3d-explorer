@@ -15,7 +15,12 @@
  * a few frames are drawn, then put the camera 150 m over Guadalupe Street (the Drag), where signals stand and paint lies. Asserts:
  *   1. both layers are drawn there (furniture instances near the camera; the near street switched on);
  *   2. no program built after the move belongs to a mesh of the 'street furniture' or 'street near' group, and no new shadow-depth
- *      program is built (an instanced caster's first draw into the shadow map).
+ *      program is built (an instanced caster's first draw into the shadow map);
+ *   3. before the move, every furniture mesh and one near-street mesh of each material and layout was DRAWN once (?drawwarm=0: it
+ *      fails). Building the programs was not enough on a Mac: ANGLE over Metal makes the GPU's pipeline at the first draw, and that
+ *      left a 150-210 ms frame at ~10 s and ~11 s of the opening flight and 70-180 ms on the first zoom in (2560 x 1300, 2 and 3 reps
+ *      interleaved: render CPU max 187/210 -> 20/17 ms in the flight, 71-182 -> 31-56 ms on the zoom). Counted, so right on a
+ *      software renderer, which has no such pipeline cost.
  * (The full Blender tiles that load near the camera still build theirs on arrival: not this check's business.)
  * Program count, not time: right on a software renderer too.
  */
@@ -34,6 +39,7 @@ await page.waitForFunction(() => window.__v2street?.stats().ready && window.__v2
 await page.evaluate(() => window.cancelGraphicsAutoDetect && window.cancelGraphicsAutoDetect());
 const frames = (n) => page.evaluate((n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
 await frames(10);
+const warm = await page.evaluate(() => ({ furniture: window.__v2street.stats().warm, near: window.__v2near.stats().warm }));
 const before = await page.evaluate(() => (window.__v2.renderer.info.programs || []).map((p) => p.id));
 await page.evaluate(() => window.__v2.placeCamera({ target: [-260, 0, 60], distance: 150, polarDeg: 60, azimuthDeg: 28 }));
 await frames(20);
@@ -58,7 +64,8 @@ if (!(r.near > 20)) fails.push(`only ${r.near} furniture instances near the came
 if (!r.nearStreetOn) fails.push('the near street is not switched on at the test view');
 if (r.mine.length) fails.push(`programs built when the camera came near: ${r.mine.join(', ')}`);
 if (r.depthNew) fails.push(`${r.depthNew} shadow-depth program(s) built when the camera came near (an instanced caster's first draw into the shadow map)`);
-console.log(JSON.stringify(r));
+for (const [k, w] of Object.entries(warm)) if (!(w && w.meshes > 0 && w.drawn === w.meshes)) fails.push(`${k}: ${w ? w.drawn : 0} of ${w ? w.meshes : '?'} meshes drawn while the page loaded (their first draw comes when the camera does)`);
+console.log(JSON.stringify({ ...r, warm }));
 if (errs.length) console.log('page errors:', errs.slice(0, 5).join(' | '));
 if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
 console.log('PASS');

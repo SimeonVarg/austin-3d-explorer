@@ -18,6 +18,11 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
   const fade = phone ? S.FADE_PHONE : S.FADE;
   const stats = { ready: false };
   const WARM = !!renderer && params.get('streetwarm') !== '0';   // build this layer's shader programs at load (build() below)
+  // DRAW WARM: compile() (build() below) links the programs, but on a Mac (ANGLE over Metal) the GPU's own pipeline for a program and a
+  // vertex layout is made at its FIRST DRAW: 150-210 ms frames at ~10 s and ~11 s of the opening flight, when the furniture first came
+  // near. So for this many frames after build every mesh holds one empty instance (a zero matrix: drawn, nothing on screen).
+  const DRAW_WARM = WARM ? +(params.get('drawwarm') ?? 45) : 0;
+  const warmDrawn = new Set();   // (the meshes drawn while warming: v2-street-warm.mjs reads it)
 
   // flat things: alpha fades between fade.flat[0] and fade.flat[1] metres from the camera
   function flatMaterial(color) {
@@ -57,6 +62,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
   // S.REFILL_M. From the air, past every fade distance, nothing is sent at all. Same picture.
   const NEAR = [], CELL = 120, cellKey = (x, z) => Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
   const lastFill = new THREE.Vector3(1e9, 0, 0);
+  let drawWarm = 0;   // frames left in which every mesh holds one empty instance (DRAW WARM, build() below)
   function fillNear(k, p) {
     const R = k.gone + S.REFILL_M, R2 = R * R - p.y * p.y, im = k.im, dm = im.instanceMatrix.array, ab = k.up ? im.geometry.attributes.aBase : null;
     let n = 0;
@@ -74,7 +80,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
       }
     }
     // the one kept mesh (WARM below) is never empty: a zero matrix draws nothing, but it is drawn, so its shadow program is built
-    if (!n && k.keep) { dm.fill(0, 0, 16); n = 1; }
+    if (!n && (k.keep || drawWarm > 0)) { dm.fill(0, 0, 16); n = 1; }
     im.count = n; im.visible = n > 0;
     if (n) {
       im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true;
@@ -88,6 +94,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     prevBefore.call(this, r, sc, cam, target);
     if (target || !cam.isPerspectiveCamera || !NEAR.length) return;
     const p = cam.position;
+    if (drawWarm > 0 && --drawWarm === 0) lastFill.x = 1e9;   // the warm frames are over: fill again without the empty instances
     if (p.distanceToSquared(lastFill) < S.REFILL_M * S.REFILL_M) return;
     lastFill.copy(p);
     let n = 0; for (const k of NEAR) n += fillNear(k, p);
@@ -109,6 +116,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     const up = !!(mat.customProgramCacheKey && mat.customProgramCacheKey().startsWith('v2-street-up'));
     if (up) geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base.slice(), 3));
     im.castShadow = shadow; im.receiveShadow = true; im.name = name;
+    if (DRAW_WARM) im.onAfterRender = () => { if (drawWarm > 0) warmDrawn.add(im); };
     // Only the instances that can be seen are drawn (NEAR below): the mesh starts empty and is filled round the camera.
     const grid = new Map();
     for (let i = 0; i < rows.length; i++) { const k = cellKey(base[i * 3], base[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
@@ -207,12 +215,13 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
       const t = performance.now();
       try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 street] warm', e.message); }
       stats.warmMs = +(performance.now() - t).toFixed(1);
+      if (DRAW_WARM) { drawWarm = DRAW_WARM; lastFill.x = 1e9; }
     }
     redraw();
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 street]', e.message); });
 
-  const api = { stats: () => ({ ...stats }), group };
+  const api = { stats: () => ({ ...stats, warm: { frames: DRAW_WARM, left: drawWarm, drawn: warmDrawn.size, meshes: NEAR.length } }), group };
   window.__v2street = api;
   return api;
 }

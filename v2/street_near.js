@@ -402,6 +402,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       const t = performance.now();
       try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 near] warm', e.message); }
       stats.warmMs = +(performance.now() - t).toFixed(1);
+      if (DRAW_WARM) startDrawWarm();
     }
     redraw();
   }
@@ -412,11 +413,34 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   let cam = null;
   // and a 250 m square whose nearest point is past the fade is not drawn at all (measured: 330 extra draws at street level without this)
   const cs = new THREE.Vector3();
+  // DRAW WARM: compile() links the programs, but on a Mac (ANGLE over Metal) the GPU's own pipeline for a program and a vertex layout is
+  // built at its first real draw. So for the first DRAW_WARM frames one mesh of each material and layout is drawn shrunk to a point
+  // (scale 0: every triangle has no area, nothing is drawn on screen), in the main pass and into the shadow map.
+  const DRAW_WARM = params.get('streetwarm') !== '0' ? +(params.get('drawwarm') ?? 45) : 0;
+  let warmLeft = 0, warmSet = [], warmDrawn = new Set(), warmKeys = 0;
+  function startDrawWarm() {
+    if (low) return;   // (at street level they are drawn for real at once; a shrunk one would leave a hole)
+    const keys = new Set();
+    for (const m of group.children) {
+      if (m.name === 'near asphalt') continue;   // (drawn from the air too)
+      const k = (Array.isArray(m.material) ? m.material.map((x) => x.uuid).join() : m.material.uuid) + '|' + Object.keys(m.geometry.attributes).join() + '|' + !!m.geometry.index + '|' + m.isInstancedMesh;
+      if (keys.has(k)) continue; keys.add(k);
+      warmSet.push({ m, scale: m.scale.clone(), culled: m.frustumCulled, after: m.onAfterRender });
+      m.onAfterRender = () => { if (warmLeft > 0) warmDrawn.add(m); };
+      m.scale.setScalar(0); m.frustumCulled = false; m.updateMatrix(); m.updateMatrixWorld(true);
+    }
+    warmLeft = DRAW_WARM; warmKeys = warmSet.length;
+  }
+  function endDrawWarm() {
+    for (const w of warmSet) { w.m.scale.copy(w.scale); w.m.frustumCulled = w.culled; w.m.onAfterRender = w.after; w.m.updateMatrix(); w.m.updateMatrixWorld(true); }
+    warmSet = [];
+  }
   scene.onBeforeRender = function (r, s, c, t) {
     prev.call(this, r, s, c, t);
     if (t) return;
     // Only the children are switched here; callers own the group's visibility.
     cam = c; low = c.position.y < N.MAX_CAMERA_Y_M;
+    if (warmLeft > 0 && (--warmLeft === 0 || low)) { warmLeft = 0; endDrawWarm(); }
     for (const m of group.children) {
       if (m.name === 'near asphalt') { m.visible = true; continue; }
       if (!low) { m.visible = false; continue; }
@@ -424,10 +448,11 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       cs.copy(m.geometry.boundingSphere.center);
       m.visible = cs.distanceTo(c.position) - m.geometry.boundingSphere.radius < FADE[1];
     }
+    if (warmLeft > 0) for (const w of warmSet) w.m.visible = true;
   };
   let low = false;
 
-  const api = { stats: () => ({ ...stats, low }), group };
+  const api = { stats: () => ({ ...stats, low, warm: { frames: DRAW_WARM, left: warmLeft, drawn: warmDrawn.size, meshes: warmKeys } }), group };
   window.__v2near = api;
   return api;
 }
