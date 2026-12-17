@@ -86,7 +86,10 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       .replace('#include <common>', `#include <common>
         varying vec2 vGroundXZ;
         uniform vec3 gGain, gWarm, gPaving; uniform float gSat, gSatNear, gLift, gLean; uniform vec2 gDark;
-        uniform sampler2D gMask; uniform vec4 gMaskBox;${array ? '\n        uniform sampler2DArray gAerial; varying float vAerLayer;' : ''}${near ? GN_DECL : ''}`)
+        uniform sampler2D gMask; uniform vec4 gMaskBox;${array ? '\n        uniform sampler2DArray gAerial; varying float vAerLayer;' : ''}
+        // the drawn ground's hint reads the photograph through this: in the array path \`map\` is a 1 x 1 white stand-in, and reading it
+        // made every unnamed strip of ground near the camera concrete on a desktop (and only there)
+        ${array ? '#define GN_AERIAL(uv, dx, dy) textureGrad(gAerial, vec3(uv, floor(vAerLayer + 0.5)), dx, dy)' : '#define GN_AERIAL(uv, dx, dy) textureGrad(map, uv, dx, dy)'}${near ? GN_DECL : ''}`)
       .replace('#include <map_fragment>', `
         vec3 aer = ${array ? 'texture(gAerial, vec3(vMapUv, floor(vAerLayer + 0.5)), v2LodBias)' : 'texture2D(map, vMapUv, v2LodBias)'}.rgb;   // linear (the tiles are sRGB textures)
         vec2 muv = (vGroundXZ - gMaskBox.xy) * gMaskBox.zw;

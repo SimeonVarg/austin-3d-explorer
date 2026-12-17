@@ -24,7 +24,8 @@ export function groundNearEnabled() { return GN.ON && params.get('groundnear') !
 // it in place (the shimmer A/B in one page load, scripts/verify/v2-ground-shimmer.mjs)
 
 // The GLSL the aerial shader gets (ground.js patch): declarations, and the code that turns the aerial albedo `aer` into the
-// drawn ground's albedo near the camera. Needs: vGroundXZ (world xz), vViewPosition, vMapUv, map, mk (the shadow mask sample).
+// drawn ground's albedo near the camera. Needs: vGroundXZ (world xz), vViewPosition, vMapUv, GN_AERIAL(uv, dx, dy) (the photograph), mk (the
+// shadow mask sample).
 export const GN_DECL = `
   uniform float gnOn; uniform sampler2D gnClass; uniform vec4 gnBox; uniform vec2 gnFade; uniform float gnEdge;
   uniform sampler2D gnTex0, gnTex1, gnTex2, gnTex3; uniform vec3 gnAlb[5]; uniform vec2 gnTile[5]; uniform float gnMean[5];
@@ -55,7 +56,7 @@ export const GN_MIX = `
       float wa = min(c.r, min(c.g, c.b));
       float wp = c.r - wa, wg = c.g - wa, wb = c.b - wa, wc = max(c.a - wa - wp - wg - wb, 0.0), wu = 1.0 - c.a;
       // the aerial's hint where the inventory names nothing: a ~2 m blur of the photograph, shadow-lifted
-      vec3 lo = textureGrad(map, vMapUv, mdx, mdy).rgb;
+      vec3 lo = GN_AERIAL(vMapUv, mdx, mdy).rgb;   // (ground.js defines it: the tile's own texture, or its layer of the array)
       float ll = dot(lo, vec3(0.2126, 0.7152, 0.0722));
       lo *= mix(vec3(1.0), gWarm * gLift, mk.r * (1.0 - smoothstep(gDark.x, gDark.y, ll)));
       ll = dot(lo, vec3(0.2126, 0.7152, 0.0722));
