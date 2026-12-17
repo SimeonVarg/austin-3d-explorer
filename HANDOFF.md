@@ -1,5 +1,28 @@
 # Austin 3D Explorer - current state
 
+## Read this first (checked 2026-12-16 against `main` at a19d140e)
+
+Most of this file below was last rebuilt in October and is out of date in places. These lines are checked:
+
+- **The product is v2, at `/v2/`** (`v2/`, three.js, no MapLibre): 87 streamed tiles in `v2/tiles/manifest.json`
+  holding 384 Blender-built buildings, the city's aerial photograph on the ground, water, trees, the flycam. The
+  root address `/` still serves the **old v1 app** (MapLibre, `index.html`, `js/`), and nothing on the root links
+  to `/v2/`. New look, speed and building work goes into v2. In the browser console of `/v2/`, `window.__v2` is the
+  handle the checks use.
+- **"What is next" further down is from 2026-10-12 and is stale.** It says no Blender building is live; since #507-#509
+  (2026-10-18) they are all live in v2. The open pull request table is from 2026-10-04: run `gh pr list` instead.
+- **Rules:** `CLAUDE.md` is current. `AGENTS.md` is now a short checked front page that sends every agent to it;
+  the old `AGENTS.md` (rules as of 2026-10-11, without rules 15 and 16) is history in `docs/AGENTS-2026-10-11.md`.
+  `PLAN.md` and `QUEUE.md` are history.
+- **Run it locally:** `python scripts/serve.py 8442` from the repo root, open `http://127.0.0.1:8442/v2/`. The checks:
+  `cd scripts/verify && npm install`, then `VERIFY_URL=http://127.0.0.1:8442 node <script>` (`scripts/verify/README.md`).
+- **Building tiles needs private inputs.** `scripts/v2/build_tiles.mjs` reads the Blender builds and their
+  packages from folders outside the repo, on the owner's Mac only. A full rebuild on a machine whose export cache
+  is incomplete DROPS buildings; build one building at a time with `--only` (made safe by #687) and check that
+  `git status` shows only that tile plus the manifest and inventory.
+- **Downtown rebuild:** the ranked list of downtown buildings that still draw as plain blocks from the owner's
+  favourite angle, and the before/after proof a result must pass, are in `docs/astra/` (added by #686).
+
 Short on purpose. Last rebuilt 2026-10-04 from `git log origin/main`, `gh pr list`,
 `QUEUE.md`, `MAC_QUEUE.md` and the newest journal entries. Anything not confirmed
 there is left out. **History is not here any more:** it moved, byte for byte, to
@@ -46,7 +69,7 @@ entry for its branch name, before touching it.
 
 ## Lanes
 
-Full rules: `CLAUDE.md` (same text in `AGENTS.md`). The short version:
+Full rules: `CLAUDE.md` (`AGENTS.md` points to it). The short version:
 
 - Two lanes split by bake script. Each bake script owns exactly one output file
   and nothing else writes it. A lane may read any file but writes only its own.
@@ -117,7 +140,7 @@ Next is a minimal-spend pipeline with small models that covers every imported ph
 scene, with several views as reference and an independent critic that looks only for what is missing. First the lane
 delivers the saved before / after evidence.
 State of that pipeline at the end of 2026-10-11: a private pilot only (one photograph read tile by tile, 185 fragments;
-the critic not yet run in full; no building made through it; NOT validated end to end). Instructions: `AGENTS.md`.
+the critic not yet run in full; no building made through it; NOT validated end to end). Instructions: `docs/AGENTS-2026-10-11.md`.
 Root causes it answers: the old audit tool skips ground, planting and sky; the old photo records hold only the main subject.
 
 3. **Moire is NOT accepted, and it stays a requirement inside that work, not a separate project on the photo budget.**

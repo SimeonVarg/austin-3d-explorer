@@ -1,5 +1,8 @@
 # QUEUE — Acer lane
 
+> **History (checked 2026-12-16).** The Acer lane's queue, last active in October. Not a list of open work. Current
+> state: top of `HANDOFF.md`; rules: `CLAUDE.md`.
+
 ## DONE 2026-09-29 - Four defects the owner saw on the live site
 
 All four merged and live: names #342, roads #340, time switch + night windows
