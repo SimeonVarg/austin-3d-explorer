@@ -997,7 +997,8 @@ const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires
 // street lamps (v2/lamps.js): the campus globe lamp and the cobra-head street light, one instanced draw each; ?lamps=0 leaves them out
 // street light after dusk along every road (v2/street-light.js, LOOK.STREET_LIGHT); ?streetlight=0 = none (the worker then builds no strips)
 if (params.get('streetlight') === '0') LOOK.STREET_LIGHT.ON = false;
-const streetLight = installStreetLight({ scene, look: LOOK, night: () => momentNow, haze: { MAX: LOOK.HAZE_MAX, DIST_M: LOOK.HAZE_DIST_M, EDGE_M: LOOK.HAZE_EDGE_M } });
+if (params.get('lampheads') === '0') LOOK.STREET_LIGHT.HEAD.ON = false;
+const streetLight = installStreetLight({ scene, look: LOOK, night: () => momentNow, haze: { MAX: LOOK.HAZE_MAX, DIST_M: LOOK.HAZE_DIST_M, EDGE_M: LOOK.HAZE_EDGE_M }, phone: PHONE });
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,

@@ -16,11 +16,18 @@
 //  - across, a pool is never drawn narrower than MIN_HALF_PX pixels a sigma, with its light kept the same way (as v2/wires.js and
 //    v2/lamps.js treat thin things).
 //  Close up nothing is stretched.
+//
+// The lamp HEADS (L.HEAD): a pool with nothing sharp in it reads as a blur. In his night frames every pool hangs under a clipped
+// white head, and far rows read as points ("warm-orange points on near-black ground", doc 4.5). v2/lamps.js draws real lamp models
+// only within LAMP_LOOK.REACH_M; past its fade each lamp of this layer gets its head: a point of the 3D lamp's own glass radiance,
+// HEAD.R_M (a Gaussian sigma) at HEAD.Y_M over the kerb. Under a pixel it is widened to MIN_HALF_PX a sigma with its light kept
+// (amplitude x (true / drawn)^2), as above: a far head adds exactly its share of light to the pixels round it and cannot twinkle.
 import * as THREE from 'three';
+import { LAMP_LOOK } from './lamps.js';
 
 const params = new URLSearchParams(location.search);
 
-export function installStreetLight({ scene, look, night = () => null, haze }) {
+export function installStreetLight({ scene, look, night = () => null, haze, phone = false }) {
   const L = look.STREET_LIGHT;
   if (!L || !L.ON || params.get('streetlight') === '0') return null;
   const keys = Object.keys(L.CLASS), N = keys.length;
@@ -90,7 +97,49 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
   };
   mat.customProgramCacheKey = () => 'v2-street-light';
 
-  let mesh = null;
+  // ── the heads ──
+  const H = L.HEAD, hFade = phone ? LAMP_LOOK.FADE_M_PHONE : LAMP_LOOK.FADE_M;
+  const uHead = { value: new THREE.Vector3() };
+  const hMat = H && H.ON ? new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthWrite: true, depthTest: true,
+    blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide }) : null;
+  if (hMat) {
+    hMat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uRes: uni.uRes, uHead });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+attribute vec3 iPos;
+uniform vec2 uRes;
+varying vec2 vQ; varying float vAmp;`)
+        // a billboard in view space round the head: sigma R_M, never under MIN_HALF_PX pixels (its light kept), faded in where
+        // v2/lamps.js fades its models out, so near the camera a lamp is never drawn twice
+        .replace('#include <project_vertex>', `
+  vec4 mvPosition = modelViewMatrix * vec4(iPos + vec3(0.0, ${f(H.Y_M)}, 0.0), 1.0);
+  float hd = max(-mvPosition.z, 1e-3), pxM = projectionMatrix[1][1] * uRes.y * 0.5 / hd;
+  float hs = max(${f(H.R_M)}, ${f(L.MIN_HALF_PX)} / pxM);
+  float hk = ${f(H.R_M)} / hs;
+  vAmp = hk * hk * smoothstep(${f(hFade[0])}, ${f(hFade[1])}, hd);
+  vQ = position.xz * ${f(H.REACH)};
+  mvPosition.xy += vQ * hs;
+  gl_Position = vAmp < 1e-4 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * mvPosition;   // near the camera: clipped away`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform vec3 uHead;
+varying vec2 vQ; varying float vAmp;`)
+        .replace('#include <opaque_fragment>', `
+  float r2 = dot(vQ, vQ);
+  if (r2 > ${f(H.REACH ** 2)}) discard;   // only the point writes depth, not its square
+  outgoingLight = uHead * (exp(-0.5 * r2) * (1.0 - smoothstep(${f((H.REACH - 0.5) ** 2)}, ${f(H.REACH ** 2)}, r2)) * vAmp);
+  #include <opaque_fragment>`)
+        .replace('#include <fog_fragment>', `#ifdef USE_FOG
+  float hazeK = ${f(haze.MAX)} * (1.0 - exp(-vFogDepth / ${f(haze.DIST_M)}));
+  hazeK = mix(hazeK, 1.0, smoothstep(${f(haze.EDGE_M[0])}, ${f(haze.EDGE_M[1])}, vFogDepth));
+  gl_FragColor.rgb *= 1.0 - hazeK;
+#endif`);
+    };
+    hMat.customProgramCacheKey = () => 'v2-street-light-head-' + hFade.join(',');
+  }
+
+  let mesh = null, hMesh = null;
   const group = new THREE.Group(); group.name = 'street light';
   scene.add(group);
   const size = new THREE.Vector2();
@@ -112,6 +161,17 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
       if (rt) uni.uRes.value.set(rt.width, rt.height); else { r.getDrawingBufferSize(size); uni.uRes.value.copy(size); }
     };
     group.add(mesh);
+    if (hMat) {
+      const hg = new THREE.InstancedBufferGeometry();
+      hg.setAttribute('position', g.getAttribute('position')); hg.setIndex(g.getIndex());
+      hg.setAttribute('iPos', g.getAttribute('iPos'));
+      hg.instanceCount = g.instanceCount;
+      hMesh = new THREE.Mesh(hg, hMat);
+      hMesh.name = 'street lamp heads'; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
+      hMesh.onBeforeRender = mesh.onBeforeRender;
+      stats.tris += d.cls.length * 2;
+      group.add(hMesh);
+    }
     update();
   }
   // per frame: the night and white balance of the moment; by day the mesh is not drawn at all
@@ -122,10 +182,16 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
     const w = L.WB ?? 1;   // how much of the camera's white balance the light takes (0 = the lamps' own colour on screen)
     uni.uLight.value.x *= wb[0] ** w; uni.uLight.value.y *= wb[1] ** w; uni.uLight.value.z *= wb[2] ** w;
     if (mesh) mesh.visible = k > 0;
+    if (hMat) {
+      uHead.value.set(c.r, c.g, c.b).multiplyScalar(H.GLOW * k / Math.max(lum, 1e-6));
+      uHead.value.x *= wb[0] ** w; uHead.value.y *= wb[1] ** w; uHead.value.z *= wb[2] ** w;
+      if (hMesh) hMesh.visible = k > 0 && heads;
+    }
   }
+  let heads = true;
   const prev = scene.onBeforeRender;
   scene.onBeforeRender = function (...a) { if (prev) prev.apply(this, a); update(); };
-  const api = { group, add, update, uniforms: uni, set(on) { group.visible = !!on; }, stats: () => ({ ...stats, visible: group.visible && !!mesh && mesh.visible }) };
+  const api = { group, add, update, uniforms: uni, set(on) { group.visible = !!on; }, heads(on) { heads = !!on; update(); }, stats: () => ({ ...stats, visible: group.visible && !!mesh && mesh.visible }) };
   window.__v2streetlight = api;
   return api;
 }

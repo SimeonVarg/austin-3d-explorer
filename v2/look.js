@@ -163,6 +163,9 @@ export const LOOK = {
     // camera as fat soft beads; at 3 the light stays on the road and its pavements, two kerb rows, and 3 m behind a lamp is still 61 %
     SIGMA: 0.17, ACROSS_M: 3, REACH: 3.5, MIN_HALF_PX: 0.75, FADE_FP: [0.17, 0.34], SPREAD: 0.6,
     DECK_EDGE_M: 1,               // on a raised deck the light ends this far outside the lamp's kerb
+    // the lamp heads past v2/lamps.js's reach (v2/street-light.js): GLOW = the 3D cobra glass's radiance (lamps.js GLOW[1]),
+    // R_M its size as a Gaussian sigma, Y_M its height (lamps.js ARM_Y), drawn out to REACH sigmas. ?lampheads=0 = none
+    HEAD: { ON: true, GLOW: 1.9e-3, R_M: 0.2, Y_M: 8.9, REACH: 3 },
     CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.2],
       unclassified: [60, 0.15], living_street: [40, 0.2], service: [50, 0.06], default: [55, 0.15] },
   },
