@@ -408,11 +408,6 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 near]', e.message); });
 
-  // the near layer is street level: off when the camera is high (nothing of it would show, and it saves the draws)
-  const prev = scene.onBeforeRender;
-  let cam = null;
-  // and a 250 m square whose nearest point is past the fade is not drawn at all (measured: 330 extra draws at street level without this)
-  const cs = new THREE.Vector3();
   // DRAW WARM: compile() links the programs, but on a Mac (ANGLE over Metal) the GPU's own pipeline for a program and a vertex layout is
   // built at its first real draw. So for the first DRAW_WARM frames one mesh of each material and layout is drawn shrunk to a point
   // (scale 0: every triangle has no area, nothing is drawn on screen), in the main pass and into the shadow map.
@@ -435,6 +430,12 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     for (const w of warmSet) { w.m.scale.copy(w.scale); w.m.frustumCulled = w.culled; w.m.onAfterRender = w.after; w.m.updateMatrix(); w.m.updateMatrixWorld(true); }
     warmSet = [];
   }
+
+  // the near layer is street level: off when the camera is high (nothing of it would show, and it saves the draws)
+  const prev = scene.onBeforeRender;
+  let cam = null;
+  // and a 250 m square whose nearest point is past the fade is not drawn at all (measured: 330 extra draws at street level without this)
+  const cs = new THREE.Vector3();
   scene.onBeforeRender = function (r, s, c, t) {
     prev.call(this, r, s, c, t);
     if (t) return;
