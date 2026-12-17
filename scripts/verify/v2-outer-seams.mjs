@@ -1,0 +1,48 @@
+/**
+ * v2-outer-seams.mjs - no strip of the city belongs to no bake. A data check: no browser.
+ *
+ *   node scripts/verify/v2-outer-seams.mjs
+ *
+ * bake_southbank_massing.py measures only where its scan file reaches (south edge 30.25143, west edge -97.75767), but until
+ * Dec 17 bake_east_massing.py left its whole frame (to 30.2500 and -97.7640) to it, so two strips were nobody's and stayed
+ * flat photo: the blocks just north of 30.2514 on South Congress and South 1st, and South Lamar's Gibson Flats, the Alamo
+ * Drafthouse block and their neighbours.
+ * 1. at least 30 east_massing rows have their middle in the south strip, and at least 80 in the west strip
+ * 2. named buildings in the strips stand (a row of either file contains the point)
+ * 3. no east_massing row's middle lies inside a southbank_massing row (a double)
+ * On the bake before the fix, 1 and 2 fail.
+ */
+import { readFile } from 'node:fs/promises';
+
+const load = async (n) => JSON.parse(await readFile(new URL(`../../data/outer/${n}`, import.meta.url), 'utf8'));
+const east = await load('east_massing.json'), south = await load('southbank_massing.json');
+const inRing = (x, y, r) => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+const ring = (r) => (Array.isArray(r.g) ? r.g[0] : r.g.coordinates[0]);
+const mid = (r) => { const g = ring(r); const n = g.length - 1; return [g.slice(0, n).reduce((s, p) => s + p[0], 0) / n, g.slice(0, n).reduce((s, p) => s + p[1], 0) / n]; };
+const SB = { minlon: -97.7640, minlat: 30.2500, maxlon: -97.7320, maxlat: 30.2640 };   // the south-bank bake's whole frame
+const SCAN_S = 30.25143, SCAN_W = -97.75767;
+let fails = 0;
+const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (!ok) fails++; };
+
+const inSB = ([x, y]) => x >= SB.minlon && x <= SB.maxlon && y >= SB.minlat && y <= SB.maxlat;
+const mids = east.rows.map(mid);
+const sStrip = mids.filter((m) => inSB(m) && m[1] < SCAN_S && m[0] >= SCAN_W).length;
+const wStrip = mids.filter((m) => inSB(m) && m[0] < SCAN_W).length;
+check(sStrip >= 30, `1. ${sStrip} rows in the south strip (want >= 30)`);
+check(wStrip >= 80, `1. ${wStrip} rows in the west strip (want >= 80)`);
+const all = east.rows.concat(south.rows);
+for (const [name, x, y] of [['South Lamar block (19 m)', -97.76352, 30.2561], ['South Lamar block (26 m)', -97.76031, 30.25683],
+  ['Riverside / South 1st block (40 m)', -97.74769, 30.25111], ['South Congress strip block', -97.7525, 30.2512]]) {
+  const hit = all.filter((r) => inRing(x, y, ring(r)));
+  check(hit.length > 0, `2. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
+}
+const doubles = east.rows.filter((r) => { const [x, y] = mid(r); return south.rows.some((s) => inRing(x, y, ring(s))); });
+check(doubles.length === 0, `3. ${doubles.length} east rows with their middle inside a south-bank row (want 0)`);
+process.exit(fails ? 1 : 0);
