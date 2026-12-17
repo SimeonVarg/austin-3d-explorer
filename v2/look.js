@@ -135,6 +135,22 @@ export const LOOK = {
   // water. The ground is flat at y = 0 (no elevation model), so the deck stands DECK_M above it and comes down over RAMP_M of the
   // road that continues past each end (an approach embankment). Shorter bridges (creek crossings at street grade) stay flat.
   BRIDGE: { ON: true, MIN_RUN_M: 100, DECK_M: 6, THICK_M: 1.8, RAMP_M: 70, SIDE: '#9a968d', UNDER: '#4a4844' },
+  // ── street light after dusk (v2/street-light.js; ?streetlight=0 = none, as before 2026-12-16) ──
+  // Every road of the data gets the pools of its street lamps as added light, scaled by the moment's night (0 by day). From the owner's
+  // night frames (docs/night-reference-package.md 4.5): warm-neutral pools (lit pavement #9c8d73), about 5x brighter under a lamp than
+  // midway, half-intensity edge at about half the spacing, kerbs and pavements lit too; from afar a row of lamps reads as one line.
+  // COLOR is the lamps' light, warmer than the lit pavement it makes: that pavement also carries the blue light of the dusk sky.
+  // CLASS: road class -> [lamp spacing m, level]. PAIR_M: a road whose kerb is farther than this from its centre has lamps on both
+  // kerbs (opposite), else on one. SIGMA: a pool's radius in spacings; FLOOR: the light between pools. LEVEL: linear radiance of a pool's peak at level 1. EDGE_M: lit pavement beyond
+  // each kerb. LIFT_M, PULL: the strip floats LIFT_M up and is drawn nearer the eye along its sight line by [share of the distance,
+  // min m, max m] (the Blender tiles' street ground and far copies lie up to a few metres over y = 0 and hid it). MIN_HALF_PX /
+  // FADE_FP: rule 15 (a strip never narrower than 1.5 px, its light kept by coverage; the pools fade to their exact average where
+  // one period is under about two pixels).
+  STREET_LIGHT: {
+    ON: true, COLOR: '#ffd49c', LEVEL: 2.5e-5, EDGE_M: 3, LIFT_M: 0.15, PULL: [0.004, 1, 6], MIN_HALF_PX: 0.75, FADE_FP: [0.3, 0.6], SIGMA: 0.21, FLOOR: 0.06, PAIR_M: 7,
+    CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.45],
+      unclassified: [60, 0.35], living_street: [40, 0.4], service: [50, 0.15], default: [55, 0.35] },
+  },
 
   // ── plain buildings (the extrusions the Blender models replace) ─────
   // linear ~0.15 / ~0.12: under the Standard view (#512) the old 0.20 / 0.16 (#7d7a73 / #6f6c66, picked under Neutral's highlight

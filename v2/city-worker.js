@@ -289,12 +289,46 @@ async function buildRoads() {
     if (mid[0] < ROAD_BOX.minX || mid[0] > ROAD_BOX.maxX || mid[1] < ROAD_BOX.minZ || mid[1] > ROAD_BOX.maxZ) continue;
     const buf = tiles(out, ribbonKey(mid[0], mid[1]));
     if (p.k === 'cycle') ribbon(buf, pts, LOOK.CYCLE_WIDTH_M, cycle);
-    else ribbon(buf, pts, (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, cols[p.c] || cols.default);
+    else { ribbon(buf, pts, (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, cols[p.c] || cols.default); lightStrip(pts.map((q) => [q[0], 0, q[1]]), (p.w || 7) * LOOK.ROAD_WIDTH_SCALE, p.c); }
     n++;
   }
   return { roads: n, tiles: sendRibbons('roads', out) };
 }
 let bridgePlan = null;
+
+// ── street light (LOOK.STREET_LIGHT, drawn by v2/street-light.js) ─────────
+// Each road (and each raised deck, at its height) as one strip for its lamps' light: per vertex the centre point, the offset to the
+// strip's edge (signed: the two sides), and [distance along the road (m), road class index, side]. The page widens the strip about
+// its centre where it is under MIN_HALF_PX on screen, so the offset stays separate from the centre.
+const lights = { pos: [], off: [], u: [], idx: [] };
+function lightStrip(pts, w, cls) {
+  const L = LOOK.STREET_LIGHT;
+  if (!L || !L.ON || pts.length < 2) return;
+  const keys = Object.keys(L.CLASS), ci = Math.max(0, keys.indexOf(cls in L.CLASS ? cls : 'default'));
+  const h = w / 2 + L.EDGE_M, b = lights.pos.length / 3;
+  let u = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], a = pts[Math.max(0, i - 1)], n = pts[Math.min(pts.length - 1, i + 1)];
+    if (i) u += Math.hypot(p[0] - a[0], p[2] - a[2]);
+    let d1x = p[0] - a[0], d1z = p[2] - a[2], d2x = n[0] - p[0], d2z = n[2] - p[2];
+    const l1 = Math.hypot(d1x, d1z) || 1, l2 = Math.hypot(d2x, d2z) || 1;
+    d1x /= l1; d1z /= l1; d2x /= l2; d2z /= l2;
+    if (i === 0) { d1x = d2x; d1z = d2z; }
+    if (i === pts.length - 1) { d2x = d1x; d2z = d1z; }
+    let nx = -(d1z + d2z), nz = d1x + d2x, nl = Math.hypot(nx, nz);
+    if (nl < 1e-6) { nx = -d2z; nz = d2x; nl = 1; }
+    nx /= nl; nz /= nl;
+    const m = h / Math.max(0.8, nx * -d2z + nz * d2x);   // a short mitre: overlapping light adds, so a long spike would show
+    for (const sd of [1, -1]) { lights.pos.push(p[0], p[1], p[2]); lights.off.push(nx * m * sd, nz * m * sd); lights.u.push(u, ci, sd); }
+  }
+  for (let i = 0; i < pts.length - 1; i++) { const k = b + i * 2; lights.idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+}
+function sendLights() {
+  if (!lights.idx.length) return { verts: 0 };
+  const o = { pos: new Float32Array(lights.pos), off: new Float32Array(lights.off), u: new Float32Array(lights.u), idx: new Uint32Array(lights.idx) };
+  postMessage({ type: 'lights', data: o }, [o.pos.buffer, o.off.buffer, o.u.buffer, o.idx.buffer]);
+  return { verts: o.pos.length / 3, tris: o.idx.length / 3 };
+}
 
 // ── bridges (LOOK.BRIDGE) ───────────────────────────────────────────────
 // The OSM bridge=yes road pieces (roads.geojson "bg") are joined into runs (pieces that meet end to end, one piece on each side of a
@@ -401,6 +435,7 @@ async function buildBridges() {
     // one mesh for every deck top and underside and one for every edge: 18 km of deck is about 22,000 triangles, and on the owner's
     // Mac a draw call costs about as much as 4,000 (one a map square was 48 calls)
     deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, cols[r.c] || cols.default, side, under, B.THICK_M);
+    lightStrip(path.map((q, i) => [q[0], h[i] + 0.05, q[1]]), path.reduce((t, q) => t + q[2], 0) / path.length, r.c);
   }
   const list = [], transfer = [];
   for (const [key, buf] of out) { const o = buf.pack(true); o.key = key; list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); }
@@ -497,6 +532,7 @@ onmessage = async (ev) => {
   await step('roads', buildRoads);
   await step('buildings', buildBuildings);
   await step('bridges', buildBridges);
+  await step('lights', async () => sendLights());
   await step('sidewalks', buildSidewalks);
   postMessage({ type: 'done', stats, ms: Math.round(performance.now() - t0) });
 };
