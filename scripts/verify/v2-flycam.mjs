@@ -96,7 +96,7 @@ const fly = (page) => page.evaluate(() => window.__v2.fly());
   s0 = s1; await page.keyboard.down('q'); s1 = await step(page, 60); await page.keyboard.up('q');
   check(near(s1.alt / s0.alt, Math.exp(K.VERT_GAIN), 0.02), `Q 1 s: altitude x${(s1.alt / s0.alt).toFixed(3)} (v1 ${Math.exp(K.VERT_GAIN).toFixed(3)})`);
   // as a trackpad sends it: many small events, one a frame (one big event would meet the 30 m a frame ALT_SLACK)
-  s0 = s1; await page.keyboard.down('Control');
+  s0 = await step(page, 120); await page.keyboard.down('Control');
   for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -10 * Math.log(2)); await step(page, 1); }
   await page.keyboard.up('Control'); s1 = await step(page, 120);
   check(near(s1.alt / s0.alt, 0.5, 0.02), `trackpad pinch, fingers twice apart: altitude x${(s1.alt / s0.alt).toFixed(3)} (want 0.5: closer)`);
