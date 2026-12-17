@@ -453,7 +453,7 @@ async function buildBridges() {
   const { B, runs, approach } = bridgePlan;
   const cols = {};
   for (const [k, v] of Object.entries(LOOK.ROAD)) cols[k] = to8(hexToLinear(v));
-  const side = to8(hexToLinear(B.SIDE)), under = to8(hexToLinear(B.UNDER));
+  const side = to8(hexToLinear(B.SIDE)), under = to8(hexToLinear(B.UNDER)), top = B.TOP ? to8(hexToLinear(B.TOP)) : null;
   const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
   const out = new Map();
   for (const r of runs) {
@@ -476,7 +476,7 @@ async function buildBridges() {
     const h = s.map((v) => B.DECK_M * Math.min(ease(v / Math.max(1, rin)), ease((S - v) / Math.max(1, rout))));
     // one mesh for every deck top and underside and one for every edge: 18 km of deck is about 22,000 triangles, and on the owner's
     // Mac a draw call costs about as much as 4,000 (one a map square was 48 calls)
-    deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, cols[r.c] || cols.default, side, under, B.THICK_M);
+    deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, top || cols[r.c] || cols.default, side, under, B.THICK_M);
     lampRow(path.map((q, i) => [q[0], h[i] + 0.05, q[1]]), path.reduce((t, q) => t + q[2], 0) / path.length, r.c, true);
   }
   const list = [], transfer = [];
