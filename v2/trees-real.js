@@ -331,7 +331,8 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     const at = new THREE.Texture(atlasImg); at.colorSpace = THREE.SRGBColorSpace; at.generateMipmaps = true; at.minFilter = THREE.LinearMipmapLinearFilter; at.magFilter = THREE.LinearFilter; at.anisotropy = aniso; at.flipY = true; at.needsUpdate = true;
     // ONE plain mesh of every tree's quad (4 corners each, the tree's data repeated on its corners), not an InstancedMesh: on an
     // Iris 655 89,000 four-corner instances cost 6-8 ms a frame even with every quad collapsed in the vertex shader, the same quads
-    // as one mesh ~0 (phone 390 x 844, Lady Bird camera, 2026-12-17). Written once below; the picture is the same.
+    // as one mesh ~0 (phone 390 x 844, Lady Bird camera, 2026-12-17). Written once below. Checked against the instanced band at that
+    // camera, two runs: the same picture (2560 x 1300: 2 pixels of 3.3 million differ; phone: 0) and the frame 6 ms cheaper on the phone.
     const cap = Math.max(1, capSp[si]), fg = new THREE.BufferGeometry();
     const corner = new Int8Array(cap * 12); for (let j = 0; j < cap; j++) corner.set([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], j * 12);
     const idx = new Uint32Array(cap * 6); for (let j = 0; j < cap; j++) { const v = j * 4; idx.set([v, v + 1, v + 2, v, v + 2, v + 3], j * 6); }
