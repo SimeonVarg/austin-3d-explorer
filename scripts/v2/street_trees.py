@@ -56,7 +56,9 @@ EXTRA_GRIDS = {
 # kept in all, 24,778 before). Phone 390 x 844 @2: 2.8 M triangles today -> 0.9-1.0 M with all of them, frames 270-379 ->
 # 287-399 per measuring window (window lengths vary; weak). Desktop 2560 x 1300 @1: median 33 ms in every case; slow frames (p95)
 # 50 -> 67 ms against today, the same as south alone.
-EXTRA_DEFAULT = 'south,west,east'
+# North (2026-12-16 night): +19,468 crowns (89,252 trees kept). 1440 x 900 @2 landing and 2560 hero, both pages open, alternating
+# reps: the same best render call (6.8 / 4.9 ms), slow frames within the noise of two runs that disagree; +217 KB gzipped.
+EXTRA_DEFAULT = 'south,west,east,north'
 EXTRA_BLUE_MAX = 0.0                             # detect_fill's water filter, on the extension (the lake is in it)
 CITY_EXPORT = 'https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/export'
 GAP_M = 3.0                                      # a detected crown within its radius + this of an inventory tree is that tree
