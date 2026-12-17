@@ -755,6 +755,16 @@ rebuilt unpacked: the same triangles, position and index bytes as the plain buil
   the second.
 - **To find which layer owns a pixel**, hide layers one at a time and diff. To
   test *where* something is, paint it magenta and take one render.
+- **A colour that is "equal by construction" but not on screen: feed it 0, 0.5
+  and 1.** Black and white survive a colour conversion done twice; mid-grey
+  does not. In v2 the haze was meant to be the sky dome's own colour, yet the
+  far ground drew a white line above the horizon on a ratio-1 screen: three.js
+  (r186) hands `fogColor` to the shader already in the output colour space
+  (sRGB to the screen, linear into a render target), and `fog_fragment`
+  encoded it again, so 0.5 drew 223 instead of 188 (2026-12-16,
+  `v2-haze-colour.mjs`). Also: near the horizon one screen row spans
+  kilometres of ground, so "read the far ground" mixes distances; a black
+  card at a known view depth reads the haze alone.
 - **A mass edit across every script in here can delete a script's whole body
   and nothing will notice.** Commit `90ad9d7` (2026-07-31, "the verification
   harness must not outlive its own process") rewrote all ~80 scripts to route
