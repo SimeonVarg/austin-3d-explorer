@@ -8,6 +8,7 @@
  *    outline and be dropped, or be a small south bank house left to the ground photo)
  * 3. none of 12 rows with a WHITE measured roof does
  * 4. ?pitchedouter=0: none of the dark ones does
+ * 5. every pitched one also has its lid (up-facing faces under the roof, LOOK.PITCHED.LID; off on the code before 247d3bd5)
  * On the code before outerPitched 1 and 2 fail (no stat; every outer roof is flat).
  *
  *   VERIFY_GL=hardware VERIFY_URL=http://127.0.0.1:8487 node scripts/verify/v2-roofs-outer.mjs
@@ -51,14 +52,25 @@ async function load(q) {
       }
       return n;
     };
-    return { stats: city.stats.buildings || {}, drawn: ids.map((id) => city.byId.has(id)), sloped: ids.map(sloped) };
+    // the lid under a pitched roof (LOOK.PITCHED.LID): vertices facing straight up
+    const lid = (id) => {
+      let n = 0;
+      for (const [rec, k] of city.byId.get(id) || []) {
+        const a = rec.mesh.geometry.attributes.normal; if (!a) continue;
+        const s = a.array instanceof Int8Array ? 127 : 1;
+        for (let v = rec.starts[k]; v < rec.starts[k] + rec.counts[k]; v++) if (a.array[v * 3 + 1] / s >= 0.97) n++;
+      }
+      return n;
+    };
+    return { stats: city.stats.buildings || {}, drawn: ids.map((id) => city.byId.has(id)), sloped: ids.map(sloped), lid: ids.map(lid) };
   }, [...dark, ...white]);
   await ctx.close();
-  return { stats: res.stats, dark: res.sloped.slice(0, dark.length), white: res.sloped.slice(dark.length), drawn: res.drawn };
+  return { stats: res.stats, dark: res.sloped.slice(0, dark.length), white: res.sloped.slice(dark.length), drawn: res.drawn, darkLid: res.lid.slice(0, dark.length) };
 }
 const on = await load(''), off = await load('&pitchedouter=0');
 check((on.stats.pitchedOuter || 0) >= 2000, `outer blocks drawn pitched: ${on.stats.pitchedOuter} (stats.buildings.pitchedOuter)`);
 check(on.dark.filter((n) => n > 0).length >= 10, `dark roofs with sloped faces: ${on.dark.filter((n) => n > 0).length} of ${dark.length} (want >= 10) ${JSON.stringify(on.dark)}`);
+check(on.dark.every((n, i) => n === 0 || on.darkLid[i] > 0), `every sloped dark roof has a lid under it (LOOK.PITCHED.LID): ${JSON.stringify(on.darkLid)}`);
 check(white.length >= 6 && on.white.every((n) => n === 0), `white roofs kept flat: ${on.white.filter((n) => n === 0).length} of ${white.length} ${JSON.stringify(on.white)}`);
 check(off.dark.every((n) => n === 0), `?pitchedouter=0: dark roofs sloped ${off.dark.filter((n) => n > 0).length} (want 0)`);
 await browser.close();

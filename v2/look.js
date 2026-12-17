@@ -181,6 +181,7 @@ export const LOOK = {
     OUTER_MAX_PARTS: 6,
     LID: true,                  // walls under a pitched roof get a flat top at the eave: hidden under the roof, it closes the corners
                                 // a roof part does not reach (they were holes into the building)
+    LID_DROP_M: 0.15,           // ...that far below the eave, so it never meets the roof's eave line at one depth (no flicker there)
   },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──

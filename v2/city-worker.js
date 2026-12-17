@@ -138,14 +138,16 @@ function extrude(buf, rings, y0, y1, wallC, roofC, storeyM, noTop = false) {
       buf.idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 2);
     }
   }
-  if (noTop) return;
+  // noTop: true = no top; a number = the top that far BELOW y1 (the lid under a pitched roof: apart from the roof's eave in depth)
+  if (noTop === true) return;
+  const yTop = y1 - (+noTop || 0);
   const contour = rings[0].map((p) => new Vector2(p[0], p[1]));
   const holes = rings.slice(1).map((h) => h.map((p) => new Vector2(p[0], p[1])));
   let tris;
   try { tris = ShapeUtils.triangulateShape(contour, holes); } catch (e) { return; }
   const flat = rings.flat();
   const b = buf.n;
-  for (const p of flat) { buf.pos.push(p[0], y1, p[1]); buf.nrm.push(0, 127, 0); buf.col.push(...roofC); buf.fac.push(-1, -1); }
+  for (const p of flat) { buf.pos.push(p[0], yTop, p[1]); buf.nrm.push(0, 127, 0); buf.col.push(...roofC); buf.fac.push(-1, -1); }
   for (const t of tris) {
     const A = flat[t[0]], B = flat[t[1]], C = flat[t[2]];
     // y of (B-A) x (C-A) = uz*vx - ux*vz; it must be positive (facing up)
@@ -322,7 +324,7 @@ async function buildBuildings() {
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
     const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / (FLOORS || Math.max(1, Math.round(H / cls[1]))) : 0;
     FLOORS = 0;
-    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, !LOOK.PITCHED.LID); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
+    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, LOOK.PITCHED.LID ? LOOK.PITCHED.LID_DROP_M : true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
   };
