@@ -1559,14 +1559,17 @@ function frame(now) {
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
   labels.update(now);
-  if (water && water.update(now)) dirty = true;   // water in view moves: keep drawing (water.js, ?water=1)
+  // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
+  // on as a running mean instead: a plain frame each time would stop the still for good over any view with the lake in it
+  const waterMoving = !!(water && water.update(now));
+  if (waterMoving && (moving || !rest)) dirty = true;
   // While the film plays (film.js) the canvas is under it. The live city goes on LOADING (tiles.update above) but draws nothing:
   // on the owner's Mac each live frame under the film held the film up (measured 2026-11-12: 234 of 757 film frames dropped,
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
   if (glide) {
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
-      if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+      if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
       return;
     }
     if (rest) { rest.reset(); restFrom = now; }
@@ -1581,7 +1584,7 @@ function frame(now) {
   }
   if (!(moved || dirty || steadySoft || frameLog.on)) {
     // nothing changed: one more frame of the clean still, until it is complete
-    if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+    if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
     return;
   }
   if (rest) { rest.reset(); restFrom = now; }

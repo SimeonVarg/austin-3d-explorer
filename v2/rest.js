@@ -58,7 +58,9 @@ export function installRest({ THREE, renderer, scene, camera }) {
     count: () => n,
     // the mean so far, drawn on the canvas again (a test reads the canvas in the same step it was drawn in)
     show() { if (!n) return; showMat.uniforms.tAcc.value = acc[cur].texture; mesh.material = showMat; renderer.setRenderTarget(null); renderer.render(oscene, ocam); },
-    // one more frame of the still: drawn shifted, added to the mean, the mean shown on the canvas
+    // one more frame of the still: drawn shifted, added to the mean, the mean shown on the canvas. Past REST.FRAMES (only while
+    // something in view keeps moving with the camera at rest: the water) each new frame counts for 1 / REST.FRAMES, a running mean:
+    // what stands still stays the clean still, what moves is the mean of about the last REST.FRAMES frames
     render() {
       renderer.getDrawingBufferSize(size);
       const W = size.x, H = size.y; targets(W, H);
@@ -69,7 +71,7 @@ export function installRest({ THREE, renderer, scene, camera }) {
       const auto = renderer.info.autoReset; renderer.info.autoReset = false; renderer.info.reset();
       renderer.setRenderTarget(frameRT); renderer.clear(); renderer.render(scene, camera);
       camera.clearViewOffset(); camera.updateProjectionMatrix();
-      mixMat.uniforms.tNew.value = frameRT.texture; mixMat.uniforms.tAcc.value = acc[cur].texture; mixMat.uniforms.uShare.value = 1 / (k + 1);
+      mixMat.uniforms.tNew.value = frameRT.texture; mixMat.uniforms.tAcc.value = acc[cur].texture; mixMat.uniforms.uShare.value = 1 / (Math.min(k, REST.FRAMES - 1) + 1);
       mesh.material = mixMat; renderer.setRenderTarget(acc[1 - cur]); renderer.render(oscene, ocam);
       cur = 1 - cur; n++;
       showMat.uniforms.tAcc.value = acc[cur].texture; mesh.material = showMat; renderer.setRenderTarget(null); renderer.render(oscene, ocam);
