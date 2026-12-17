@@ -121,13 +121,85 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
       if (i > 0) B.idx.push(v - 2, v - 1, v, v - 1, v + 1, v);
     }
   }
+  // Polygons with holes: sidewalk slabs are raised; classified frontage stays at ground level.
+  const poly = (kind, rings, y, alongAxis = false) => {
+    const toV = (r) => { const o = []; for (let i = 0; i + 1 < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; };
+    const outer = toV(rings[0]), holes = rings.slice(1).map(toV);
+    if (outer.length < 3) return;
+    let tris; try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch (e) { return; }
+    const all = outer.concat(...holes), B = buf(kind, all[0].x, all[0].y), v0 = B.pos.length / 3;
+    // s = distance along the polygon's longest outer edge, so the slab joints run across the walk (a linear function: exact per triangle)
+    let ax = 1, az = 0;
+    if (alongAxis) { let best = 0; for (let i = 0; i < outer.length; i++) { const a = outer[i], b = outer[(i + 1) % outer.length], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L > best) { best = L; ax = (b.x - a.x) / L; az = (b.y - a.y) / L; } } }
+    for (const p of all) { B.pos.push(p.x, typeof y === 'function' ? y(p.x, p.y) : y, p.y); B.nrm.push(0, 1, 0); B.s.push(alongAxis ? p.x * ax + p.y * az : 0); }
+    for (const t of tris) B.idx.push(v0 + t[0], v0 + t[2], v0 + t[1]);   // (x, z) shape -> faces up
+  };
   const pairs = (a, from) => { const o = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 
+  function materials() {
+    const mats = {
+      asphalt: nearMaterial(N.ASPHALT, { grain: N.ASPHALT_GRAIN, permanent: true }), white: nearMaterial(N.PAINT_WHITE), yellow: nearMaterial(N.PAINT_YELLOW),
+      gutter: nearMaterial(SW ? SWL.GUTTER : N.GUTTER, { grain: N.CONCRETE_GRAIN }), curb: nearMaterial(SW ? SWL.CURB : N.CURB, { opaqueDepth: true }),
+      curbface: nearMaterial(SWL.CURB, { opaqueDepth: true, faceColor: SWL.CURB_FACE, facePx: SWL.CURB_FACE_PX }),
+      walk: SW ? nearMaterial(SWL.WALK, { grain: SWL.WALK_GRAIN, joints: true, opaqueDepth: true, jointM: SWL.JOINT_M, jointDark: SWL.JOINT_DARK,
+        jointHalf: SWL.JOINT_HALF_M, jointFade: [1 / SWL.JOINT_FADE_PX[0], 1 / SWL.JOINT_FADE_PX[1]] })
+        : nearMaterial(N.WALK, { grain: N.CONCRETE_GRAIN, joints: true, opaqueDepth: true }),
+      paving: nearMaterial(SW ? SWL.FRONT_PAVING : N.FRONT_PAVING, { grain: N.CONCRETE_GRAIN }), lawn: nearMaterial(N.FRONT_LAWN, { grain: N.LAWN_GRAIN }),
+      mulch: nearMaterial(N.FRONT_MULCH, { grain: N.LAWN_GRAIN }),
+    };
+    mats.curb.side = THREE.DoubleSide; mats.curbface.side = THREE.DoubleSide; mats.walk.side = THREE.DoubleSide;
+    return mats;
+  }
+  // every bucket filled so far becomes a mesh (the asphalt first, the rest after detailGate), and the buckets start again
+  const ORDER = { asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
+  let draws = 0, tris = 0;
+  async function meshBuckets(mats, rampNormals) {
+    for (const b of buckets.values()) for (const [kind, B] of Object.entries(b)) {
+      if (!B.idx.length) continue;
+      await slice();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nrm, 3));
+      g.setAttribute('aS', new THREE.Float32BufferAttribute(B.s, 1));
+      g.setIndex(B.idx); g.computeBoundingSphere();
+      if (kind === 'walk' && rampNormals) g.computeVertexNormals();
+      const m = new THREE.Mesh(g, mats[kind]); m.renderOrder = ORDER[kind]; m.receiveShadow = true; m.name = 'near ' + kind;
+      group.add(m); draws++; tris += B.idx.length / 3;
+    }
+    buckets.clear();
+  }
+  // the rest of the layer waits for: the camera coming down toward street level, or the opening being over (no loading screen, and
+  // the camera still for a moment), or a ceiling. A pause between the big steps lets frames be drawn while it builds.
+  const later = () => new Promise((go) => setTimeout(go, 0));
+  let sliceT = 0;
+  const slice = async () => { if (performance.now() - sliceT > N.DETAIL_SLICE_MS) { await later(); sliceT = performance.now(); } };
+  let lastMove = performance.now();
+  const detailGate = () => new Promise((go) => {
+    // (a page with no opening, ?intro=0 as every check and tool uses, builds it all at load, as before)
+    if (!N.DETAIL_DEFER || params.get('neardefer') === '0' || params.get('intro') === '0') { go('not deferred'); return; }
+    let shown = 0;
+    const t = setInterval(() => {
+      const now = performance.now(), veil = document.getElementById('veil');
+      if (!veil && !shown) shown = now;
+      const why = shown && cam && cam.position.y < N.DETAIL_LOAD_Y_M ? 'camera low' : shown && now - lastMove >= N.DETAIL_STILL_MS ? 'still'
+        : shown && now - shown >= N.DETAIL_MAX_WAIT_MS ? 'ceiling' : null;
+      if (why) { clearInterval(t); go(why); }
+    }, 250);
+  });
   async function build() {
     const useSurface = params.get('surface') !== '0';
-    const [d, dOsm, surf, surfOsm, safe, safeOsm, signFaces, lotPaint] = await Promise.all([fetch(DATA).then((r) => r.json()), fetch(DATA_OSM).then((r) => r.json()).catch(() => null),
+    // The asphalt first: from the air it is the only part of this layer that shows (the rest is drawn only below MAX_CAMERA_Y_M,
+    // and the opening flight never comes that low). Kerbs, walks, lane lines, arrows and signs (near.json, the sign faces: about
+    // 5 MB, and seconds of a phone's main thread) wait until the opening is over or the camera comes down (detailGate).
+    const [surf, surfOsm] = await Promise.all([
       useSurface ? fetch(SURFACE).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
-      useSurface ? fetch(SURFACE_OSM).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
+      useSurface ? fetch(SURFACE_OSM).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null]);
+    const mats = materials();
+    if (surf) { for (const r of surf.asphalt) poly('asphalt', r, N.ASPHALT_Y_M); await meshBuckets(mats, false); }
+    stats.asphaltMs = Math.round(performance.now()); redraw();
+    stats.detailWhy = await detailGate(); stats.detailAt = Math.round(performance.now());
+    const [d, dOsm, safe, safeOsm, signFaces, lotPaint] = await Promise.all([fetch(DATA).then((r) => r.json()), fetch(DATA_OSM).then((r) => r.json()).catch(() => null),
       loadSafeStreet('safe'), loadSafeStreet('safe_osm'),
       fetch(new URL('./data/street/sign_faces.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null),
       fetch(new URL('./data/ground/paint.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null)]);
@@ -154,23 +226,8 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
         }
         return height;
       };
-      // Polygons with holes: sidewalk slabs are raised; classified frontage stays at ground level.
-      const poly = (kind, rings, y, alongAxis = false) => {
-        const toV = (r) => { const o = []; for (let i = 0; i + 1 < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; };
-        const outer = toV(rings[0]), holes = rings.slice(1).map(toV);
-        if (outer.length < 3) return;
-        let tris; try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch (e) { return; }
-        const all = outer.concat(...holes), B = buf(kind, all[0].x, all[0].y), v0 = B.pos.length / 3;
-        // s = distance along the polygon's longest outer edge, so the slab joints run across the walk (a linear function: exact per triangle)
-        let ax = 1, az = 0;
-        if (alongAxis) { let best = 0; for (let i = 0; i < outer.length; i++) { const a = outer[i], b = outer[(i + 1) % outer.length], L = Math.hypot(b.x - a.x, b.y - a.y);
-          if (L > best) { best = L; ax = (b.x - a.x) / L; az = (b.y - a.y) / L; } } }
-        for (const p of all) { B.pos.push(p.x, typeof y === 'function' ? y(p.x, p.y) : y, p.y); B.nrm.push(0, 1, 0); B.s.push(alongAxis ? p.x * ax + p.y * az : 0); }
-        for (const t of tris) B.idx.push(v0 + t[0], v0 + t[2], v0 + t[1]);   // (x, z) shape -> faces up
-      };
-      for (const r of surf.asphalt) poly('asphalt', r, N.ASPHALT_Y_M);
-      for (const r of walkRows) poly('walk', r, walkHeight, SW);
-      for (const r of surf.kerb_tops || []) poly('curb', r, H + N.CURB_TOP_LIFT_M);
+      for (const r of walkRows) { await slice(); poly('walk', r, walkHeight, SW); }
+      for (const r of surf.kerb_tops || []) { await slice(); poly('curb', r, H + N.CURB_TOP_LIFT_M); }
       // Close the complete slab boundary, including driveway ends and courtyard holes. No walls on tile seams.
       if (surf.solid_edges) for (const [rows, height] of [[walkRows, walkHeight], [surf.kerb_tops || [], H + N.CURB_TOP_LIFT_M]]) {
         const edges = new Map();
@@ -181,9 +238,9 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
             const edge = edges.get(key); if (edge) edge.count++; else edges.set(key, { a, b, count: 1 });
           }
         }
-        for (const e of edges.values()) if (e.count === 1 || typeof height !== 'function') face(SW ? 'curbface' : 'curb', [e.a, e.b], 0, 0, height, 1);
+        for (const e of edges.values()) if (e.count === 1 || typeof height !== 'function') { await slice(); face(SW ? 'curbface' : 'curb', [e.a, e.b], 0, 0, height, 1); }
       }
-      if (!NO_FRONT) for (const k of ['paving', 'lawn', 'mulch']) for (const r of surf[k] || []) poly(k, r, SW && SWL.FRONTAGE_AT_GRADE ? H - 0.004 : N.FRONT_Y_M);
+      if (!NO_FRONT) for (const k of ['paving', 'lawn', 'mulch']) for (const r of surf[k] || []) { await slice(); poly(k, r, SW && SWL.FRONTAGE_AT_GRADE ? H - 0.004 : N.FRONT_Y_M); }
       d.roads = []; d.fronts = []; d.walks = []; d.curbs = surf.kerbs; d.lanes = surf.lanes.concat((surfOsm && surfOsm.lanes) || []);
     } else if (dOsm && dOsm.lanes) d.lanes = d.lanes.concat(dOsm.lanes);
     if (lotPaint?.lanes) d.lanes = d.lanes.concat(lotPaint.lanes);   // stall lines read off the owner's photos (ground_near.py)
@@ -195,8 +252,10 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
       const pts = []; for (let i = 2; i + 2 < f.length; i += 3) pts.push([f[i], f[i + 1], f[i + 2]]);
       if (pts.length >= 2) stripVar(FRONT[f[0]] || 'paving', pts, f[1], f[0] === 3 ? N.ASPHALT_Y_M : H - 0.004);
     }
+    await later();
     // lane lines (dashed: only the painted pieces)
     for (const l of d.lanes) {
+      await slice();
       const [colour, style, phase, s0] = l, pts = pairs(l, 4), kind = colour ? 'yellow' : 'white';
       if (pts.length < 2) continue;
       if (!style) { strip(kind, pts, -N.LANE_W_M / 2, N.LANE_W_M / 2, N.PAINT_Y_M); continue; }
@@ -218,6 +277,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
     }
     // kerbs: the road lies toward (dz, -dx) = -n; gutter on the road side, the face, a top on the sidewalk side
     for (const c of d.curbs) {
+      await slice();
       const pts = pairs(c, 0); if (pts.length < 2) continue;
       strip('gutter', pts, -N.GUTTER_M, 0, N.GUTTER_Y_M);
       if (!surf?.solid_edges) {
@@ -231,30 +291,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
       strip('walk', pts, -width / 2, width / 2, H);
       face('curb', pts, width / 2, 0, H, 1); face('curb', pts, -width / 2, 0, H, -1);
     }
-    const mats = {
-      asphalt: nearMaterial(N.ASPHALT, { grain: N.ASPHALT_GRAIN, permanent: true }), white: nearMaterial(N.PAINT_WHITE), yellow: nearMaterial(N.PAINT_YELLOW),
-      gutter: nearMaterial(SW ? SWL.GUTTER : N.GUTTER, { grain: N.CONCRETE_GRAIN }), curb: nearMaterial(SW ? SWL.CURB : N.CURB, { opaqueDepth: true }),
-      curbface: nearMaterial(SWL.CURB, { opaqueDepth: true, faceColor: SWL.CURB_FACE, facePx: SWL.CURB_FACE_PX }),
-      walk: SW ? nearMaterial(SWL.WALK, { grain: SWL.WALK_GRAIN, joints: true, opaqueDepth: true, jointM: SWL.JOINT_M, jointDark: SWL.JOINT_DARK,
-        jointHalf: SWL.JOINT_HALF_M, jointFade: [1 / SWL.JOINT_FADE_PX[0], 1 / SWL.JOINT_FADE_PX[1]] })
-        : nearMaterial(N.WALK, { grain: N.CONCRETE_GRAIN, joints: true, opaqueDepth: true }),
-      paving: nearMaterial(SW ? SWL.FRONT_PAVING : N.FRONT_PAVING, { grain: N.CONCRETE_GRAIN }), lawn: nearMaterial(N.FRONT_LAWN, { grain: N.LAWN_GRAIN }),
-      mulch: nearMaterial(N.FRONT_MULCH, { grain: N.LAWN_GRAIN }),
-    };
-    mats.curb.side = THREE.DoubleSide; mats.curbface.side = THREE.DoubleSide; mats.walk.side = THREE.DoubleSide;
-    const ORDER = { asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
-    let draws = 0, tris = 0;
-    for (const b of buckets.values()) for (const [kind, B] of Object.entries(b)) {
-      if (!B.idx.length) continue;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nrm, 3));
-      g.setAttribute('aS', new THREE.Float32BufferAttribute(B.s, 1));
-      g.setIndex(B.idx); g.computeBoundingSphere();
-      if (kind === 'walk' && surf?.walk_ramps?.length) g.computeVertexNormals();
-      const m = new THREE.Mesh(g, mats[kind]); m.renderOrder = ORDER[kind]; m.receiveShadow = true; m.name = 'near ' + kind;
-      group.add(m); draws++; tris += B.idx.length / 3;
-    }
+    await meshBuckets(mats, !!surf?.walk_ramps?.length);
 
     // ── arrows (flat, instanced per kind) and signs (posts and panels, instanced per kind) ──
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
@@ -286,6 +323,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
     for (const [x, z, a, k] of d.arrows) { if (k < 0 || k > 4) continue; (byKind.get(k) || byKind.set(k, []).get(k)).push([x, N.PAINT_Y_M + 0.002, z, a]); }
     for (const [k, rows] of byKind) inst('arrows ' + k, arrowShape(k), nearMaterial(N.PAINT_WHITE), rows, 0.96);
 
+    await later();
     // signs: a post per location, panels stacked from the top; the face normal looks along the panel's angle
     const posts = [], panels = new Map(), inkBuckets = new Map();
     const atlas = signFaces ? await new Promise(resolve => new THREE.TextureLoader().load(new URL('./data/street/sign_glyphs.png',import.meta.url).href,resolve,undefined,()=>resolve(null))) : null;
@@ -334,6 +372,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
     }
     let drawnPanels = 0, omittedPanels = 0;
     for (const s of d.signs) {
+      await slice();
       const [x, z, n] = s, faces = faceMap.get(JSON.stringify(s));
       if (!faces?.some(Boolean)) { omittedPanels += n; continue; }
       const stackHeight = faces.reduce((sum,face,i)=>sum+(face && s[3+i*2]!==2 ? (N.SIGNS[s[3+i*2]] || N.SIGNS[0]).h+N.SIGN_STACK_GAP_M : 0),0);
@@ -354,6 +393,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
     // a post's foot sits in the sidewalk slab (it starts below the slab's top), and it throws a shadow, so it reads as standing
     inst('sign posts', new THREE.CylinderGeometry(N.SIGN_POST_R_M, N.SIGN_POST_R_M, 1, 8).translate(0, 0.5, 0), signMat(N.SIGN_POST), posts, null, true);
     for (const [k, rows] of panels) {
+      await slice();
       const spec = N.SIGNS[k] || N.SIGNS[0];
       let geo;
       if (spec.shape === 'octagon') geo = new THREE.CylinderGeometry(spec.w / 2, spec.w / 2, 0.02, 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8);
@@ -386,6 +426,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
       };
       mat.customProgramCacheKey=()=> 'v2-sign-distance-atlas';
       for (const ink of inkBuckets.values()) {
+        await slice();
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position',new THREE.Float32BufferAttribute(ink.pos,3));
         geo.setAttribute('color',new THREE.Uint8BufferAttribute(ink.col.map(v=>Math.round(v*255)),3,true));
@@ -404,11 +445,12 @@ export function installStreetNear({ THREE, scene, redraw, phone = false }) {
   const prev = scene.onBeforeRender;
   let cam = null;
   // and a 250 m square whose nearest point is past the fade is not drawn at all (measured: 330 extra draws at street level without this)
-  const cs = new THREE.Vector3();
+  const cs = new THREE.Vector3(), camWas = new THREE.Matrix4();
   scene.onBeforeRender = function (r, s, c, t) {
     prev.call(this, r, s, c, t);
     if (t) return;
     // Only the children are switched here; callers own the group's visibility.
+    if (!cam || !camWas.equals(c.matrixWorld)) { lastMove = performance.now(); camWas.copy(c.matrixWorld); }
     cam = c; low = c.position.y < N.MAX_CAMERA_Y_M;
     for (const m of group.children) {
       if (m.name === 'near asphalt') { m.visible = true; continue; }

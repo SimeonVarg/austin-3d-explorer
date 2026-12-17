@@ -160,6 +160,16 @@ export const NEAR_LOOK = {
   FADE: [60, 90],               // metres from the camera: modelled street fully in / gone (the aerial carries the rest)
   FADE_PHONE: [50, 75],
   MAX_CAMERA_Y_M: 140,          // above this the near layer is not drawn at all
+  // Only the asphalt is built while the city loads (it shows from the air); kerbs, walks, lane lines, arrows and signs are built when
+  // the camera comes below DETAIL_LOAD_Y_M, or once the opening is over and the camera has been still DETAIL_STILL_MS, or at
+  // the latest DETAIL_MAX_WAIT_MS after the loading screen lifts. Measured on a phone (390 x 844, CPU x4, four interleaved loads):
+  // the loading screen lifted after 17.3 / 18.0 / 18.9 / 30.1 s with the whole layer built at load, 11.9 / 12.5 / 17.2 / 17.5 s with
+  // this. ?neardefer=0 (and ?intro=0, a page with no opening) builds everything at load, as before.
+  DETAIL_DEFER: true,
+  DETAIL_LOAD_Y_M: 200,         // (the opening's camera stays at 243 m on a phone and 366 m or more at 2560 x 1300)
+  DETAIL_STILL_MS: 1500,
+  DETAIL_MAX_WAIT_MS: 30000,
+  DETAIL_SLICE_MS: 12,          // the build hands the main thread back after this long, so frames are drawn while it runs
   ASPHALT: '#3d3e40',           // albedo on v2's scale (the old road ribbons' tone)
   ASPHALT_GRAIN: 0.09,          // +- share of brightness, two octaves, faded below a pixel (0.18 read as clouds at eye level)
   ASPHALT_Y_M: 0.008,
