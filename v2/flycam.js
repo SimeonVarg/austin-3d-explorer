@@ -40,6 +40,10 @@ export const FLY = {
   // ── altitude (controls.js 149-152) ──
   VERT_GAIN: 0.25,                      // Q / E: x e^0.25 per second
   WHEEL_GAIN: 0.0018,                   // per wheel pixel (one notch of 100 px = x0.84 / x1.2); wheel down = down
+  // a trackpad pinch reaches the page as a wheel event with ctrlKey, fingers apart = deltaY < 0, and the browser's own page zoom
+  // would be scale = e^(-deltaY / 100): at this gain the height follows the fingers (twice apart = half as high), the way every
+  // map zooms. Without it a pinch-out flew the eye UP (it was read as a wheel turned up)
+  PINCH_GAIN: 0.01,
   PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
   DT_MAX: 0.10, DT_BAIL: 1.0,
   // ── collision (controls.js 162-186) ──
@@ -563,7 +567,7 @@ export class FlyControls extends THREE.EventDispatcher {
       e.preventDefault();
       let px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
       px = clamp(px, -240, 240);
-      this.wheelLogAcc += -px * FLY.WHEEL_GAIN;
+      this.wheelLogAcc += e.ctrlKey ? px * FLY.PINCH_GAIN : -px * FLY.WHEEL_GAIN;   // ctrlKey: a trackpad pinch (FLY.PINCH_GAIN)
       this.markFlying();
     }, { passive: false });
     L(cv, 'contextmenu', (e) => e.preventDefault());

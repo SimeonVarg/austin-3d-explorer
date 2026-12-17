@@ -148,6 +148,7 @@ function initControls(map, scene) {
   const ALT_RENDER_MIN = 0.5;
   const VERT_GAIN = 0.25;          // per second, multiplicative
   const WHEEL_GAIN = 0.0018;       // per px
+  const PINCH_GAIN = 0.01;        // a trackpad pinch (wheel + ctrlKey, scale = e^(-deltaY/100)): the height follows the fingers
   const PAN2_GAIN = 0.0022;        // per px
   const TAPDRAG_GAIN = 0.0055;     // per px
 
@@ -1392,7 +1393,8 @@ function initControls(map, scene) {
            : e.deltaMode === 2 ? e.deltaY * window.innerHeight
            : e.deltaY;
     px = clamp(px, -240, 240);
-    wheelLogAcc += -px * WHEEL_GAIN;
+    // a trackpad pinch arrives as a wheel event with ctrlKey, fingers apart = deltaY < 0: closer, as on every map (it flew UP before)
+    wheelLogAcc += e.ctrlKey ? px * PINCH_GAIN : -px * WHEEL_GAIN;
     markFlying();
   }
 
