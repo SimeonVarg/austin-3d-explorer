@@ -97,7 +97,7 @@ outline `w25758443`, the Explore view of it passes the photo audit (`docs/photo-
 lot, a lawn or a building site there. Found 2026-12-17 the way the outer blocks' list was (`data/outer/gone.json` on branch
 `studio-a/outer-garages`): every downtown row from a City outline that no OpenStreetMap or Overture outline covers (59) was
 looked at on an aerial crop with its outline drawn; only plainly open ground is listed. The two that matter on screen are the
-first two (a 4,220 m2 block by Red River at 15th, a 1,242 m2 one east of Congress); the rest are sheds and kiosks.
+first two (a 4,220 m2 block by Red River and a 1,242 m2 one east of Congress; positions in the table); the rest are sheds and kiosks.
 
 | Row id | Height (m) | Area (m2) | Lon, lat |
 |---|---|---|---|
@@ -121,7 +121,7 @@ first two (a 4,220 m2 block by Red River at 15th, a 1,242 m2 one east of Congres
 | `c573683` | - | 46 | -97.73795, 30.25629 |
 | `c505495` | 3.6 | 43 | -97.74898, 30.27653 |
 
-The job: let `scripts/bake_downtown_massing.py` read the `"downtown"` key of `data/outer/gone.json` (the outer bakes read
+The job: let `scripts/bake_downtown_massing.py` read the `"downtown"` key of `data/outer/gone.json` (it holds these 19 ids already; the outer bakes read
 `"east"` and `"southbank"` the same way) and leave these rows out; rebake; check that only these rows left. This is a fix of the
 data, not of a facade, so it may be done by whoever owns that bake; it is listed here because downtown is Astra's round.
 
