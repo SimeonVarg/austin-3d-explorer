@@ -175,7 +175,12 @@ export const LOOK = {
     // filter below the windows stay to about twice the distance, in motion and at rest, and a slow turn of the camera changes the
     // picture no more than it changes the truth (frame-to-frame change x0.97 to x1.02 of the truth's at three flight moments).
     FADE_PX: [0.45, 0.85],
-    NIGHT_FADE_PX: [0.22, 0.45], // the lit windows of a night moment keep the old footprint: lit cells are random, and random cells near a pixel in size sparkle
+    NIGHT_FADE_PX: [0.22, 0.45], // the lit windows of a night moment, point-sampled (NIGHT_BOX off): random cells near a pixel in size sparkle
+    // ...box filtered instead (main.js nightWindowsGLSL; 2026-12-16): each pixel holds the exact share of lit cells it covers, so the
+    // pattern stays until a cell is about one pixel. With the old fade every tower past ~1.5 km at the Lady Bird Lake camera was one
+    // even cream block at dusk.
+    NIGHT_BOX: true,
+    NIGHT_BOX_FADE_PX: [0.6, 1.0],
     TENT: 1,                    // the pattern's filter is a tent of this half width in pixels where the pattern is fine (main.js pulseF); 0 = the old box
     TENT_NEAR: 0.7,             // ...and of this half width where a bay is many pixels (as soft as the old one-pixel box, no softer)
     TENT_FROM: [0.08, 0.25],    // the tent widens from TENT_NEAR to TENT over this footprint (bays per pixel)

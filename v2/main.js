@@ -911,20 +911,36 @@ buildingMaterial.onBeforeCompile = (sh) => {
 buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '');
 // After dusk under a moment (first pass): a share of the windows lit (LOOK.MOMENT.NIGHT), one random choice per window cell, faded to
 // the lit share as the cell nears the pixel's footprint (the facade's own FADE_PX), so far walls glow evenly instead of flickering.
-function nightWindowsGLSL(cell, footprint, cover, f) {
+// The lit/dark choice is BOX FILTERED over the pixel's footprint (LOOK.FACADE.NIGHT_BOX): the share of the footprint that falls in
+// each of the (at most) 2 x 2 cells it touches, times that cell's choice. A pixel's value is then the true mean of what it covers, so
+// the pattern can stay until a cell is about one pixel (NIGHT_BOX_FADE_PX) without sparkling. Point-sampled, as before, it had to fade
+// to the mean share at 2-4 pixels a cell (NIGHT_FADE_PX), and at the Lady Bird Lake camera every tower past ~1.5 km then drew as one
+// even cream block at dusk. ?nightbox=0 = the point-sampled cells and the old fade; ?nightboxfade=a,b overrides the fade.
+const NIGHT_BOX = params.get('nightbox') !== '0' && LOOK.FACADE.NIGHT_BOX;
+const NIGHT_BOX_FADE = (() => {
+  const q = (params.get('nightboxfade') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v > 0) && q[0] < q[1] ? q : LOOK.FACADE.NIGHT_BOX_FADE_PX;
+})();
+function nightWindowsGLSL(pos, width, offset, cover, f) {
   const N = momentNow && momentNow.nightK > 0 ? momentNow.night : null;
   if (!N) return '';
   const k = momentNow.nightK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
   // lit or dark is decided per unit of UNIT_BAYS windows (an apartment or an office bay, never one pane), at a share that each
-  // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1); the fade to the
-  // mean share is the same as before, so nothing here is finer than the old random cells
+  // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1)
+  const lit = (c) => `step(1.0 - clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * fract(sin(dot(vec2(floor(${c}.x / ${f(N.FLOOR_RUN_BAYS)}), ${c}.y), vec2(39.3468, 11.1351))) * 24634.6345) - 1.0), 0.0, 1.0), fract(sin(dot(vec2(floor(${c}.x / ${f(N.UNIT_BAYS)}), ${c}.y), vec2(12.9898, 78.233))) * 43758.5453))`;
+  const fade = NIGHT_BOX ? NIGHT_BOX_FADE : LOOK.FACADE.NIGHT_FADE_PX;
   return `
   {
-    vec2 v2cell = ${cell};
-    float v2h = fract(sin(dot(vec2(floor(v2cell.x / ${f(N.UNIT_BAYS)}), v2cell.y), vec2(12.9898, 78.233))) * 43758.5453);
-    float v2fb = fract(sin(dot(vec2(floor(v2cell.x / ${f(N.FLOOR_RUN_BAYS)}), v2cell.y), vec2(39.3468, 11.1351))) * 24634.6345);
-    float v2s = clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * v2fb - 1.0), 0.0, 1.0);
-    float v2lit = mix(step(1.0 - v2s, v2h), ${f(N.LIT_SHARE)}, smoothstep(${f(LOOK.FACADE.NIGHT_FADE_PX[0])}, ${f(LOOK.FACADE.NIGHT_FADE_PX[1])}, ${footprint}));
+    vec2 v2p = ${pos}, v2fw = ${width}, v2o = ${offset};
+    float v2lit;
+    ${NIGHT_BOX ? `// the footprint [p - w/2, p + w/2] per axis (w <= 1: at most two cells), and the share of it in the lower cell
+    vec2 v2bw = clamp(v2fw, 1e-4, 1.0), v2lo = v2p - 0.5 * v2bw, v2i = floor(v2lo);
+    vec2 v2a = clamp((v2i + 1.0 - v2lo) / v2bw, 0.0, 1.0);
+    vec2 v2c00 = v2i + v2o, v2c10 = v2c00 + vec2(1.0, 0.0), v2c01 = v2c00 + vec2(0.0, 1.0), v2c11 = v2c00 + vec2(1.0, 1.0);
+    v2lit = mix(mix(${lit('v2c00')}, ${lit('v2c10')}, 1.0 - v2a.x), mix(${lit('v2c01')}, ${lit('v2c11')}, 1.0 - v2a.x), 1.0 - v2a.y);`
+    : `vec2 v2c00 = floor(v2p) + v2o;
+    v2lit = ${lit('v2c00')};`}
+    v2lit = mix(v2lit, ${f(N.LIT_SHARE)}, smoothstep(${f(fade[0])}, ${f(fade[1])}, max(v2fw.x, v2fw.y)));
     totalEmissiveRadiance += vec3(${W.map((v) => v.toExponential(4)).join(', ')}) * ${cover} * v2lit;
   }`;
 }
@@ -958,7 +974,7 @@ function nightGlass(obj) {
     // I(x) = floor(x) (b - a) + clamp(fract(x), a, b) - a
     float v2bw = max(v2w.y, 1e-4), v2y0 = v2c.y - 0.5 * v2bw, v2y1 = v2c.y + 0.5 * v2bw;
     float v2vis = (floor(v2y1) * ${f(vb - va)} + clamp(fract(v2y1), ${f(va)}, ${f(vb)}) - floor(v2y0) * ${f(vb - va)} - clamp(fract(v2y0), ${f(va)}, ${f(vb)})) / v2bw;
-    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));${nightWindowsGLSL('floor(v2c)', 'max(v2w.x, v2w.y)', 'v2vis', f)}
+    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));${nightWindowsGLSL('v2c', 'v2w', 'vec2(0.0)', 'v2vis', f)}
   }
 #include <lights_fragment_begin>`);
       };
@@ -1007,7 +1023,7 @@ if (vFac.x >= 0.0) {
   float band = ${F.BAND > 0 ? `pulseF(fc.y, w.y, 0.0, ${f(F.BAND)})` : '0.0'};
   diffuseColor.rgb *= mix(1.0, ${f(F.BAND_SHADE)}, band * (1.0 - win));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${f(glass.r)}, ${f(glass.g)}, ${f(glass.b)}), win);
-  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('floor(fc) + vec2(cls * 7.13, 0.0)', 'max(w.x, w.y)', 'win', f)}
+  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('fc', 'w', 'vec2(cls * 7.13, 0.0)', 'win', f)}
 }`);
   }
 }
