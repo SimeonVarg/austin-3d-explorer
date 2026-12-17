@@ -44,6 +44,7 @@ The app fetches the output, not the source.
 import json
 import math
 import os
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -301,6 +302,9 @@ CIVIC_TYPES = ("school", "university", "college", "kindergarten", "government", 
 CIVIC_AMENITIES = ("school", "college", "university", "hospital", "library", "townhall", "fire_station", "police")
 
 
+CHURCH_MAX_M = 20.0   # a taller "church" is a tower or a campus of buildings (Hyde Park Baptist, 48 m): it keeps the windows of its height
+
+
 def is_church(t):
     return t.get("building") in CHURCH_TYPES or t.get("amenity") == "place_of_worship"
 
@@ -310,13 +314,22 @@ def is_hall(t):
 
 
 def is_civic(t):
+    """Not where people sleep: a hotel typed 'commercial' and a college's residence hall typed 'university' stay homes."""
+    if t.get("tourism") in ("hotel", "motel", "hostel", "apartment", "guest_house") or re.search(r"residen|dorm", t.get("name", ""), re.I):
+        return False
     return t.get("building") in CIVIC_TYPES or t.get("amenity") in CIVIC_AMENITIES
 
 
 def tag_types(rows, osm):
     """k: 'church', 'hall', 'civic' on the untagged rows an OSM building of that type covers (after garages and shops, in this order).
     Returns {kind: how many}."""
-    return {k: tag_kind(rows, osm, test, k) for k, test in (("church", is_church), ("hall", is_hall), ("civic", is_civic))}
+    n = {"church": tag_kind(rows, osm, is_church, "church")}
+    for r in rows:
+        if r.get("k") == "church" and (r.get("p90") or 0) > CHURCH_MAX_M:
+            del r["k"]
+            n["church"] -= 1
+    n["hall"], n["civic"] = tag_kind(rows, osm, is_hall, "hall"), tag_kind(rows, osm, is_civic, "civic")
+    return n
 
 
 def tag_kind(rows, osm, test, kind):
