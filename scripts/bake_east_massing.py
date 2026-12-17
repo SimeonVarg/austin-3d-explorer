@@ -80,6 +80,8 @@ SOUTHBANK = os.path.join(ROOT, "data", "outer", "southbank_massing.json")
 # 0 there reads as 'no building'), so the south edge moved up to the data edge, the north and south frames reach it, and the
 # 'scan decides' rule below uses the data box. Before, the Dobie mall block on Guadalupe at 21st (a 2017 outline, standing in
 # the 2025 aerial) was read as pulled down, and the south bank's blocks between 30.2515 and 30.2541 were nobody's.
+REST_SHARE = 0.5        # rest_of(): the drawn outlines may cover at most this share of a taken outline
+REST_GAP_M = 1.5        # ...and their edges are pushed out by this much before the rest is cut (no shared wall twice)
 SOUTHBANK_FRAME = dict(minlon=-97.7577, minlat=30.2545, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
 # I-35's east edge (data/roads.geojson, the I 35 ways: the largest longitude in each 0.005-degree band of latitude): a centre
 # west of it is downtown's or campus's, never this bake's (north of downtown the highway bends east past the stadium)
@@ -102,6 +104,7 @@ M = {
     "max_height_m": 120.0,   # nothing east of I-35 is taller in 2017; above is a bad elevation
     "SMALL_BELOW_M": 10.0,   # a house: lower than this ...
     "SMALL_AREA_M2": 400.0,  # ... AND smaller than this stays the photograph
+    "REST_MIN_M2": 400.0,    # a taken outline's undrawn part stands only if at least this big (rest_of())
 }
 
 LAT0 = 0.5 * (FRAME["minlat"] + FRAME["maxlat"])
@@ -324,7 +327,9 @@ def taken_outlines():
             polys = c if isinstance(c[0][0][0], list) else [c]
             for poly in polys:
                 rings.append(poly[0])
-    return overlap_test(rings)
+    t = overlap_test(rings)
+    t.rings = rings
+    return t
 
 
 def overlap_test(rings):
@@ -402,7 +407,7 @@ def main():
 
     seen, rows, city_rings = set(), [], []
     n = dict(west_gone=0, west_scan=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
-             scan_corrected=0)
+             scan_corrected=0, taken_rest=0)
     scan = json.load(open(LIDAR_CITY, encoding="utf-8"))["blocks"] if os.path.exists(LIDAR_CITY) else {}
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
 
@@ -432,6 +437,41 @@ def main():
         except (ValueError, TypeError, AttributeError):
             return None
         return SB.levels_of(sb_scan, pm)
+
+    # A big outline that only touches a building another file draws (taken() is true for a shared corner) loses all of it: a
+    # 10,000 m2 City block on South 1st by Barton Springs Road lay flat under two small south-bank buildings at its corner.
+    # Where the drawn ones cover less than REST_SHARE of it, the part they do not cover (less a REST_GAP_M seam, so no wall
+    # is drawn twice) stands at its own height. Never in downtown's districts (their bake judges those).
+    from shapely.strtree import STRtree
+    from shapely.ops import unary_union
+    _drawn = []
+    for r in taken.rings:
+        try:
+            q = sb_scan.poly_m(_Poly(r)).buffer(0)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if q.area > 1:
+            _drawn.append(q)
+    _tree = STRtree(_drawn)
+
+    def rest_of(outer):
+        """[[ring], ...] (lon/lat) of the outline less every drawn outline it touches, or None"""
+        try:
+            pm = sb_scan.poly_m(_Poly(outer)).buffer(0)
+        except (ValueError, TypeError, AttributeError):
+            return None
+        near = [_drawn[i] for i in _tree.query(pm)]
+        if not near or pm.area < M["REST_MIN_M2"]:
+            return None
+        cut = unary_union([q.buffer(REST_GAP_M) for q in near])
+        if cut.intersection(pm).area > REST_SHARE * pm.area:
+            return None
+        rest = pm.difference(cut)
+        parts = [g for g in getattr(rest, "geoms", [rest]) if g.geom_type == "Polygon" and g.area >= M["REST_MIN_M2"]]
+        if not parts:
+            return None
+        big = max(parts, key=lambda g: g.area)
+        return [sb_scan.poly_ll(big.simplify(0.3))[0]]
 
     def keep(name, fr, cx, cy, outer, h):
         """None = a row; else the reason it is left out (the same rules for both sources)"""
@@ -483,6 +523,12 @@ def main():
                 h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
                 n["scan_corrected"] += 1
             why = keep(name, fr, cx, cy, outer, h)
+            if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown(cx, cy):
+                part = rest_of(outer)
+                if part:
+                    n["taken_rest"] += 1
+                    rows.append(row("e%d" % oid, src, part, h))
+                    continue
             if why:
                 n[why] += 1
                 continue
