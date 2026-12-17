@@ -277,6 +277,40 @@ def osm_candidates(frames, city_rings):
     return out
 
 
+GARAGE_MIN_OVERLAP = 0.3   # a row is a garage when an OSM parking building covers this share of its outline
+
+
+def is_parking(t):
+    """An OSM building way's tags say it is a parking garage."""
+    return t.get("building") in ("parking", "garage_multi", "carport_multi") or t.get("parking") in ("multi-storey", "multistorey") \
+        or (t.get("amenity") == "parking" and "building" in t)
+
+
+def tag_garages(rows, osm=None):
+    """k: 'parking' on each row whose outline an OpenStreetMap parking garage covers by GARAGE_MIN_OVERLAP or more (v2/city-worker.js
+    draws those with open garage decks, not apartment windows). Returns how many."""
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+    polys = []
+    for w in (osm if osm is not None else fetch_osm()):
+        g = w.get("geometry")
+        if g and len(g) >= 4 and is_parking(w.get("tags", {})):
+            p = Polygon([(q["lon"], q["lat"]) for q in g])
+            if p.is_valid and p.area > 0:
+                polys.append(p)
+    if not polys:
+        return 0
+    tree, n = STRtree(polys), 0
+    for r in rows:
+        p = Polygon(r["g"][0])
+        if not p.is_valid or p.area <= 0:
+            continue
+        if any(polys[i].intersection(p).area >= GARAGE_MIN_OVERLAP * p.area for i in tree.query(p)):
+            r["k"] = "parking"
+            n += 1
+    return n
+
+
 def lidar_heights():
     """{OSM way id: metres} from data/outer/lidar_outlines.json (scripts/lidar_outlines.py): the 2021 scan's roof minus the
     ground around it, only where the scan classed most of the outline as building (else it was not built yet, or is trees)."""
@@ -607,6 +641,7 @@ def main():
         rows[:] = [r for r in rows if r["id"] not in gone]
     o["replaced"] = len(gone)
     n["osm"] = o
+    n["garages"] = tag_garages(rows)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "
