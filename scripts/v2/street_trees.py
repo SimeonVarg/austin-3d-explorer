@@ -48,10 +48,12 @@ EXTRA_GRIDS = {
     'west': {'w': -97.771812, 'e': -97.752312, 'n': 30.296269, 's': 30.262, 'dlon': 0.00325, 'dlat': 0.002857},
     'east': {'w': -97.725688, 'e': -97.706188, 'n': 30.296269, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857},
 }
-# which of them the app ships (--grids): south only. Measured 2026-12-16 at the Lady Bird Lake camera, this Mac: south alone adds 11,501
-# crowns, phone triangles +22 % (thinned), no clear frame cost; west + east add 33,800 more (Clarksville, East Austin far in that
-# frame: green specks), phone triangles +78 % in all, the phone's resolution fell to half in one load, desktop slow frames 67 -> 83 ms.
-EXTRA_DEFAULT = 'south'
+# which of them the app ships (--grids): all three since 2026-12-16 evening, once a phone draws far crowns as cards (TREE_LOOK.CARDS.PHONE).
+# Measured at the Lady Bird Lake camera, this Mac, interleaved loads: south adds 11,501 crowns, west + east 33,800 more (69,884 trees
+# kept in all, 24,778 before). Phone 390 x 844 @2: 2.8 M triangles today -> 0.9-1.0 M with all of them, frames in 3 s 270-379 ->
+# 287-399. Desktop 2560 x 1300 @1: median 33 ms in every case; frames in 3 s about 5 % fewer than south alone (8-12 % fewer than
+# today with the south-bank buildings too); slow frames (p95) 50 -> 67 ms against today, the same as south alone.
+EXTRA_DEFAULT = 'south,west,east'
 EXTRA_BLUE_MAX = 0.0                             # detect_fill's water filter, on the extension (the lake is in it)
 CITY_EXPORT = 'https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/export'
 GAP_M = 3.0                                      # a detected crown within its radius + this of an inventory tree is that tree
