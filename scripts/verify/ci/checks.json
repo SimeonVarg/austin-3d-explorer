@@ -648,6 +648,7 @@
   },
   "_laptop_only": "Timing. Frame times on a shared cloud CPU with a software rasteriser measure the runner, not the code (README: 'right for pixel assertions and useless for timing'). These stay on a quiet laptop.",
   "laptop_only": {
+    "v2-water-lamps.mjs": "the street lamps in the night lake (v2/water.js mirror + v2/street-light.js heads, LOOK.STREET_LIGHT.HEAD.MIRROR_GAIN): six full redraws of the dusk city at 2560 x 1300 with ?water=1; on a software renderer each takes minutes. Needs studio-b/v2-street-light in the tree (it waits for its heads). Run it on the Mac after any change to either file's mirror parts.",
     "v2-film.mjs": "the opening film's hand-over (v2/film.js): three page loads with the opening on. On a real GPU it takes 1 minute. On a software renderer each page is busy for minutes before its first frames are done (14 minutes for the three on a laptop, measured 2026-11-12, with the small test tile set): over this suite's budget on GitHub's machines. Run it on the Mac after any change to v2/film.js or to the opening in v2/main.js.",
     "v2-tree-near.mjs": "walk under a tree: near-crown pop and flicker, old vs new crowns; needs a real GPU and its walk arguments; run on the Mac",
     "graphics-parity.mjs": "hardware GL: cold production graphics comparison with explicit source/query arms, exact pixels and repeat-noise control",

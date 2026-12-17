@@ -227,6 +227,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
     const mirrorCam = new THREE.PerspectiveCamera();
     mirrorCam.layers.set(REFLECT_LAYER);
+    mirrorCam.userData.waterMirror = true;   // a layer that draws differently in the mirror reads this (v2/street-light.js heads)
     const textureMatrix = new THREE.Matrix4();
     const U = {
       tReflect: { value: rt.texture }, tNormal: { value: normalMap }, textureMatrix: { value: textureMatrix },
@@ -376,9 +377,12 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
       const want = WATER.REFLECT_GROUPS.includes(top.name);
       top.traverse((o) => {
         if (o.isLight) { if (o.layers.test(camera.layers)) o.layers.enable(REFLECT_LAYER); return; }
-        if (!(o.isMesh || o.isInstancedMesh)) return;
+        // a layer outside those groups may ask for the mirror itself (userData.reflect): the street lamps' heads at night, one GL
+        // point a lamp, so a night lake carries the shoreline's lights
+        const ask = o.userData.reflect === true;
+        if (!(o.isMesh || o.isInstancedMesh || o.isPoints)) return;
         const m = Array.isArray(o.material) ? o.material[0] : o.material;
-        if (want && m && m.depthWrite !== false && !o.userData.noReflect) { o.layers.enable(REFLECT_LAYER); reflected.push(o); }
+        if (((want && !o.isPoints) || ask) && m && m.depthWrite !== false && !o.userData.noReflect) { o.layers.enable(REFLECT_LAYER); reflected.push(o); }
         else if (o !== dome) o.layers.disable(REFLECT_LAYER);
       });
     }
