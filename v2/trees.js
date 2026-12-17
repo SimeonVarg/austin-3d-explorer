@@ -184,8 +184,10 @@ uniform mat4 projectionMatrix;`)
     const n = list.length, cm = new Float32Array(n * 16), cc = new Float32Array(n * 3);
     list.forEach((t, i) => { M.compose(P.set(t[0], t[1], t[2]), Q, S.set(t[3], t[4], t[3])).toArray(cm, i * 16); t[5].toArray(cc, i * 3); });
     // The cards as ONE plain mesh, four corners per card, each corner carrying its crown's middle, size and colour. Not instanced:
-    // 67,508 instances of a 4-corner card cost this Mac's GPU (Intel, Metal) about 6 ms a frame at 2560 x 1300 even with every card
-    // drawn to nothing; the same corners as one mesh about 1 ms (2026-12-16, scripts/verify/v2-tree-cards-cost.mjs).
+    // with a one-line shader that draws nothing, 67,508 instances of a 4-corner card cost an Intel GPU (Iris 655, Metal) about 6 ms
+    // a frame and the same corners as one mesh about 1 ms. Measured 2026-12-16 at the Lady Bird Lake camera, 2560 x 1300 @1, 8 renders
+    // back to back then a 1-pixel read, interleaved: the whole frame 29.3-29.9 -> 27.5-27.6 ms (min of 8), the same picture.
+    // At 22,402 cards (one third) no difference was measured.
     const corner = new Int8Array(n * 8), cen = new Float32Array(n * 12), size = new Float32Array(n * 8), col = new Float32Array(n * 12), idx = new Uint32Array(n * 6);
     for (let i = 0; i < n; i++) {
       const t = list[i];
