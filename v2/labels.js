@@ -23,6 +23,13 @@ export const LABELS = {
   // 2011 San Antonio Street", a 4 km away West Campus tower, floated in orange in the middle of the downtown skyline). From the air it
   // shows out to FAR_M like any building (at street level a tall one keeps its landmark range). ?homefar=1 gives apartments the landmark range back, for side-by-side pictures.
   HOME_LANDMARK: false,
+  // Famous places that have no Blender model yet and no other name source, so v2 drew them with no name at all (2026-12-16: the
+  // Explore menu's "Texas Capitol" landed on a nameless grey block among named state office buildings). A model with the same
+  // name, added later, takes the name over (mergeNames). Point = v1's data/labels.json; ids = the map outline (it never hides
+  // its own name, and the name sits on the tallest outline within PLACE_R_M of its point,
+  // as drawn); top in metres, used until the outlines have loaded.
+  PLACE_R_M: 8,
+  NAMED_PLACES: [{ id: 'texas-state-capitol', name: 'Texas State Capitol', lon: -97.74034, lat: 30.2747, top: 92, ids: ['w25758443'] }],
   PAD_PX: 6,                           // free space kept round each name
   // On a phone (taste, 2026-12-16): the second line under a name (a UT code such as "UNB", or an apartment's address) and the
   // free space round each name. ?labelsub=0|1 and ?labelgap=<px> override both, for side-by-side pictures.
@@ -260,6 +267,8 @@ export class Labels {
       // a building a Blender model stands over (main.js coverLift: Bellmont Hall under the DKR stands) has its name on the model's top
       it.y0 ??= it.y;
       if (this.liftOf) { const t = this.liftOf(it.x, it.z); it.y = t ? Math.max(it.y0, t + LABELS.LIFT_ABOVE_M) : it.y0; } else it.y = it.y0;
+      // a named place sits on what is drawn there now (the Capitol's stand-in block is far lower than the real dome)
+      if (it.kind === 'place' && this.field?.ready) { const t = this.field.heightIn(it.x, it.z, LABELS.PLACE_R_M); if (t > 0) { it.y = t + LABELS.LIFT_ABOVE_M; it.top = t; } }
       // a tall landmark seen close (the Tower from 150 m): its point over the roof is above the screen, so the name slides down
       // the building to just under the top edge, never lower than LANDMARK_SLIDE_MIN of its height
       if ((it.top || 0) >= LABELS.LANDMARK_TOP_M) this.slideDown(it, W, H);
@@ -488,6 +497,9 @@ export function homeItems(homes, manifest) {
     const [x, z] = m ? [m.x, m.z] : toLocal(h.p[0], h.p[1]);
     return { id: h.id, name: h.name, kind: 'home', sub: h.addr || '', x, z, y: (m?.top || LABELS.HOME_LABEL_Y_M) + 4, top: m?.top || 0, home: h, ids: (m?.map_ids || []).map(String) };
   });
+}
+export function placeItems(list = LABELS.NAMED_PLACES) {
+  return list.map((p) => { const [x, z] = toLocal(p.lon, p.lat); return { id: p.id, name: p.name, kind: 'place', x, z, y: p.top + 4, top: p.top, ids: p.ids || [] }; });
 }
 export function campusItems(buildings, doors) {
   return buildings.filter((b) => b.doors.length).map((b) => {

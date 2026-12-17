@@ -15,7 +15,7 @@ import { TileStreamer, TILES, FAR, setAOPixelScale } from './tiles.js';
 import { COVER, objectArrays, outlinesNear } from './covers.js';
 import { MapLite, MarkerLayer, MercatorCoordinate } from './maplite.js';
 import { MapLayers } from './map-layers.js';
-import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
+import { Labels, blenderItems, homeItems, campusItems, placeItems } from './labels.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
 import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
@@ -1723,6 +1723,7 @@ Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
   labels.add(blenderItems(man));
   labels.add(homeItems(homesList, man));
   labels.add(campusItems(cat.buildings, cat.doors));
+  labels.add(placeItems());
 });
 const cardEl = $('card');
 function showCard(it) {
