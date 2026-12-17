@@ -323,19 +323,44 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   // buildings, Blender models, trees), and inside them only what writes depth. Never the ground, the aerial, roads, paint, the route,
   // map layers, the water itself, or the street furniture and near-street layers (hundreds of small draws at street level for
   // reflections a few pixels tall: measured on the AWS L4, a mirror of "everything that writes depth" doubled the frame's CPU time).
+  // The lights the main camera sees are on the layer too. Without them the mirror drew every building unlit by the sun, AND three.js
+  // saw the lights change twice a frame and checked every material's program again in the main pass (measured 2026-12-17 on the
+  // phone profile, 390 x 844 at 3x, CPU x4: an EMPTY mirror pass added 16 ms a frame, all of it getParameters / getProgram).
+  const reflected = [];
   function tag() {
     dome.layers.enable(REFLECT_LAYER);
+    reflected.length = 0; reflected.push(dome);
     for (const top of scene.children) {
       const want = WATER.REFLECT_GROUPS.includes(top.name);
       top.traverse((o) => {
+        if (o.isLight) { if (o.layers.test(camera.layers)) o.layers.enable(REFLECT_LAYER); return; }
         if (!(o.isMesh || o.isInstancedMesh)) return;
         const m = Array.isArray(o.material) ? o.material[0] : o.material;
-        if (want && m && m.depthWrite !== false && !o.userData.noReflect) o.layers.enable(REFLECT_LAYER);
+        if (want && m && m.depthWrite !== false && !o.userData.noReflect) { o.layers.enable(REFLECT_LAYER); reflected.push(o); }
         else if (o !== dome) o.layers.disable(REFLECT_LAYER);
       });
     }
   }
   let tagAt = 0;
+
+  // ── each reflected material draws in the mirror as its TWIN: an object that inherits everything from the material (colours, maps,
+  // uniforms, shader hooks, version), read live, but has its own compiled program in three.js. Drawn into the mirror's target a
+  // material is linear and not tone-mapped; drawn on the screen it is tone-mapped sRGB; one material drawn both ways in a frame was
+  // checked for a new program twice a frame (getParameters for every reflected object in both passes: measured 2026-12-17 on the
+  // phone profile, the mirror's whole cost of 45 ms a frame beyond the empty pass). A twin keeps one program, so does the original.
+  const twins = new WeakMap();
+  function twinOf(m) {
+    if (Array.isArray(m)) { let t = twins.get(m); if (!t) twins.set(m, (t = m.map(twinOf))); return t; }
+    let t = twins.get(m);
+    if (!t) {
+      t = Object.create(m);
+      t._listeners = {};                                   // its own dispose listeners (three.js frees the twin's program with them)
+      m.addEventListener('dispose', () => t.dispose());
+      twins.set(m, t);
+    }
+    return t;
+  }
+  const swapped = [];
 
   const reflPos = new THREE.Vector3(), normal = new THREE.Vector3(0, 1, 0), camPos = new THREE.Vector3(), rot = new THREE.Matrix4();
   const lookAt = new THREE.Vector3(), target = new THREE.Vector3(), view = new THREE.Vector3();
@@ -382,9 +407,12 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     // pass's CPU time (measured 0.5 of 1.1 ms on the owner's Mac)
     const prevMwu = scene.matrixWorldAutoUpdate; scene.matrixWorldAutoUpdate = false;
     try {
+      for (const o of reflected) { swapped.push(o.material); o.material = twinOf(o.material); }
       renderer.setRenderTarget(P.rt);
       renderer.render(scene, mc);
     } finally {
+      for (let i = 0; i < swapped.length; i++) reflected[i].material = swapped[i];
+      swapped.length = 0;
       holdShadows(false); renderer.shadowMap.autoUpdate = prevAuto; scene.matrixWorldAutoUpdate = prevMwu;
       dome.position.copy(domePos); dome.scale.setScalar(domeScale); dome.updateMatrixWorld();
       renderer.xr.enabled = prevXr;

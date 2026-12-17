@@ -14,6 +14,8 @@
  *      wobble (each row's mean minus its 9 neighbours') is printed too.
  *   2. towers in the water: in the same far part of the lake, the share of water pixels that change by at
  *      least 8 when the mirror is switched off is at least MIRROR.
+ *   3. the mirror pass leaves the main pass's programs alone: no material drawn in the mirror changes its program or its lights' state
+ *      between two frames (fails on the water before 2026-12-17: all of them did, every frame).
  * Fails on the first set: V2_QUERY=waterwaves=6.5,2.2,23 (1) and V2_QUERY=waterfar=1500 (2).
  * At dusk: V2_QUERY=moment=IMG_1855 (the same two tests under a moment's sky, TEXTURE 5; before 2026-12-17 the water did not install there at all:
  * it read Light B's sky ramp, which a moment's dome does not have, and the check timed out waiting for it).
@@ -108,6 +110,22 @@ const r = await page.evaluate(({ farM }) => {
 
 if (OUT) for (const [k, d] of Object.entries(r.pics)) fs.writeFileSync(`${OUT}/water-${k}.png`, Buffer.from(d.split(',')[1], 'base64'));
 delete r.pics;
+// 3. the mirror pass leaves the main pass's programs alone: over three renders with the camera turning (the mirror drawn each time),
+// no material drawn in the mirror changes its program or its lights' state between two main renders. Before 2026-12-17 every one did
+// on every frame (the mirror saw no lights, and each material flipped between linear and tone-mapped), which cost the phone 45 ms.
+r.reprogrammed = await page.evaluate(() => {
+  const v = window.__v2, R = v.renderer, wat = v.water(), seen = [];
+  v.scene.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o.visible && o.layers.isEnabled(7)) seen.push(Array.isArray(o.material) ? o.material[0] : o.material); });
+  const state = () => seen.map((m) => { const p = R.properties.get(m); return p.currentProgram ? p.currentProgram.id + ':' + p.lightsStateVersion : null; });
+  const h = v.map.getBearing(); let a = null, b = null, n = 0;
+  for (let i = 0; i < 3; i++) {
+    v.map.jumpTo({ bearing: h + 0.2 * (i + 1) }); wat.planes.forEach((P) => { P.lastView = null; });
+    R.setRenderTarget(null); R.render(v.scene, v.camera); a = b; b = state();
+  }
+  v.map.jumpTo({ bearing: h });
+  for (let i = 0; i < b.length; i++) if (a[i] && b[i] && a[i] !== b[i]) n++;
+  return { changed: n, of: b.filter(Boolean).length };
+});
 await browser.close();
 console.log(JSON.stringify(r));
 const fails = [];
@@ -116,5 +134,8 @@ if (!r.waterRows || r.stripeRows < 20) fails.push(`too little water in view (${r
 if (!(r.farTexture <= LIM.TEXTURE)) fails.push(`stripes across the far lake: wave texture ${r.farTexture?.toFixed(2)} > ${LIM.TEXTURE} (row wobble ${r.stripes?.toFixed(2)})`);
 if (!(r.farMirror >= LIM.MIRROR)) fails.push(`the far lake mirrors nothing: ${(100 * (r.farMirror || 0)).toFixed(1)} % of its pixels change with the mirror off (< ${100 * LIM.MIRROR} %)`);
 console.log(`far wave texture ${r.farTexture?.toFixed(2)} (max ${LIM.TEXTURE}), row wobble ${r.stripes?.toFixed(2)} | far water changed by the mirror ${(100 * (r.farMirror || 0)).toFixed(1)} % (min ${100 * LIM.MIRROR} %)`);
+if (!r.reprogrammed.of) fails.push('no reflected material has been drawn (the mirror pass did not run)');
+if (r.reprogrammed.changed) fails.push(`the mirror pass changes the main pass's programs: ${r.reprogrammed.changed} of ${r.reprogrammed.of} reflected materials between two frames (must be 0)`);
+console.log(`reflected materials whose program changed between two frames: ${r.reprogrammed.changed} of ${r.reprogrammed.of}`);
 if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
 console.log('PASS');
