@@ -265,7 +265,7 @@ async function buildBuildings() {
   const EXCLUDED = new Set(Object.entries(OVB).filter(([, v]) => v && v.exclude).map(([k]) => k));
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
   const out = new Map();
-  let nGarages = 0, nShops = 0, nFloors = 0;
+  let nGarages = 0, nShops = 0, nFloors = 0; const nTyped = {};
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0;
   // a pitched roof where the scan measured one (LOOK.PITCHED): one outline, no holes, close to a rectangle, not a tall block
   const pitchedOf = (s, polys, h) => {
@@ -354,11 +354,13 @@ async function buildBuildings() {
     const pr = OR.ON && ROOFS[String(r.id)];
     const garage = r.k === 'parking' && LOOK.FACADE.GARAGE_CLASS != null && LOOK.FACADE.GARAGE_ON !== false;
     const shop = r.k === 'retail' && LOOK.FACADE.RETAIL_CLASS != null && LOOK.FACADE.RETAIL_ON !== false;
+    const typed = !garage && !shop && LOOK.FACADE.TYPES_ON !== false && LOOK.FACADE.TYPE_CLASS ? LOOK.FACADE.TYPE_CLASS[r.k] : null;
     if (garage) nGarages++;
     if (shop) nShops++;
+    if (typed != null) nTyped[r.k] = (nTyped[r.k] || 0) + 1;
     if (r.fl > 0 && LOOK.FACADE.OSM_FLOORS !== false) { FLOORS = r.fl; nFloors++; }
     add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, null,
-      garage ? LOOK.FACADE.GARAGE_CLASS : shop ? LOOK.FACADE.RETAIL_CLASS : -1);
+      garage ? LOOK.FACADE.GARAGE_CLASS : shop ? LOOK.FACADE.RETAIL_CLASS : typed != null ? typed : -1);
     if (pr) nRoofs++;
     nDown++;
   }
@@ -369,7 +371,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, garages: nGarages, shops: nShops, osmFloors: nFloors, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────

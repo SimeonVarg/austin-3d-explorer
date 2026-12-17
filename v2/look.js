@@ -188,9 +188,18 @@ export const LOOK = {
       [-1, 3.0, 0.92, 0.42, 0.38],
       // a shop or store (outer rows tagged k: 'retail' by the bakes, from OpenStreetMap): one tall storey (most are 5-10 m: one storey,
       // 14 m and up: two), a glass storefront about 3 m tall at its foot under a plain wall. Picked by the tag only (RETAIL_CLASS)
-      [-1, 9.0, 0.86, 0.38, 0.04]],
+      [-1, 9.0, 0.86, 0.38, 0.04],
+      // the blocks OpenStreetMap types as not homes (the bakes' k), picked by the tag only, like the two above:
+      // a church (k: 'church'): one high storey up to about 15 m (two above; a 13 m nave drawn as two tiers read as a courthouse),
+      // tall narrow windows
+      [-1, 10.0, 0.24, 0.5, 0.2],
+      // a warehouse (k: 'hall'): one high storey, a band of high windows under the roof edge
+      [-1, 7.0, 0.7, 0.12, 0.72],
+      // a school, office, hospital or public building (k: 'civic'): taller storeys than a home and wider windows
+      [-1, 4.0, 0.72, 0.5, 0.3]],
     GARAGE_CLASS: 3,            // the STOREYS entry for garages; ?garages=0 draws them with the windows of their height
     RETAIL_CLASS: 4,            // the STOREYS entry for shops; ?shops=0 draws them with the windows of their height
+    TYPE_CLASS: { church: 5, hall: 6, civic: 7 }, // the STOREYS entry for each OSM type tag; ?types=0 draws them with the windows of their height
     OSM_FLOORS: true,           // an outer block with a floor count in OpenStreetMap (the bakes' fl) draws that many window rows; ?floors=0 guesses from the height
     GLASS: '#28323c',           // window glass (linear ~0.02): dark, the sky's mirror adds the rest
     GLASS_ROUGHNESS: 0.25,
@@ -258,6 +267,7 @@ if (Q.get('east') === '0') LOOK.EAST.ON = false;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
 if (Q.get('garages') === '0') LOOK.FACADE.GARAGE_ON = false;
 if (Q.get('shops') === '0') LOOK.FACADE.RETAIL_ON = false;
+if (Q.get('types') === '0') LOOK.FACADE.TYPES_ON = false;
 if (Q.get('floors') === '0') LOOK.FACADE.OSM_FLOORS = false;
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
