@@ -13,7 +13,8 @@ const SOURCES = {
   campus: 'snapshots/2026-09-15/buildings.detailed.geojson',
   lidar: 'lidar_heights.json',
   downtown: 'outer/downtown_massing.json',
-  southbank: 'outer/southbank_massing.json',   // the south shore under the Lady Bird Lake camera (scripts/bake_southbank_massing.py), same rows
+  southbank: 'outer/southbank_massing.json',
+  east: 'outer/east_massing.json',             // east of I-35 (scripts/bake_east_massing.py; houses already left out), same rows   // the south shore under the Lady Bird Lake camera (scripts/bake_southbank_massing.py), same rows
   overrides: 'building_overrides.json',   // its "exclude": true rows (stale footprints, by Overture id) are left out here too
   roads: 'roads.geojson',
   walk: 'walk_graph.json',
@@ -143,12 +144,14 @@ function extrude(buf, rings, y0, y1, wallC, roofC, storeyM) {
 
 // ── buildings ──────────────────────────────────────────────────────────
 async function buildBuildings() {
-  const [campus, lidar, downtown, southbank] = await Promise.all([getJSON(SOURCES.campus), getJSON(SOURCES.lidar).catch(() => ({})), getJSON(SOURCES.downtown).catch((e) => { postMessage({ type: 'error', msg: 'downtown massing: ' + e.message }); return { rows: [] }; }), getJSON(SOURCES.southbank).catch(() => ({ rows: [] }))]);
+  const [campus, lidar, downtown, southbank, east] = await Promise.all([getJSON(SOURCES.campus), getJSON(SOURCES.lidar).catch(() => ({})), getJSON(SOURCES.downtown).catch((e) => { postMessage({ type: 'error', msg: 'downtown massing: ' + e.message }); return { rows: [] }; }), getJSON(SOURCES.southbank).catch(() => ({ rows: [] })), LOOK.EAST && LOOK.EAST.ON ? getJSON(SOURCES.east).catch(() => ({ rows: [] })) : { rows: [] }]);
   const SB = LOOK.SOUTH_BANK || { ON: false }; let nSmall = 0;
   if (SB.ON) for (const r of southbank.rows || []) {
     if (r.p90 < SB.SMALL_BELOW_M && r.g && Math.abs(area(polysOf(r.g)[0]?.[0] || [])) < SB.SMALL_AREA_M2) { nSmall++; continue; }
     downtown.rows.push(r);
   }
+  for (const r of east.rows || []) downtown.rows.push(r);
+  const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   // stale footprints the repo already excludes (data/building_overrides.json, "exclude": true, keyed by Overture id): not drawn in v2 either
   const OV = await getJSON(SOURCES.overrides).catch(() => ({})); const OVB = OV.buildings || {};
@@ -232,7 +235,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────

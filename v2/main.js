@@ -1136,7 +1136,8 @@ function mergeToSmooth(g) {
 // ── the city worker ────────────────────────────────────────────────────
 const timings = { start: performance.now() };
 const cityReady = new Promise((resolve) => {
-  const w = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' });
+  // the page's query goes to the worker too: v2/look.js reads its switches (?east=0, ?southbank=0) from location.search there
+  const w = new Worker(new URL('./city-worker.js' + location.search, import.meta.url), { type: 'module' });
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'file') { try { window.loaderData?.(m.url, m.phase); } catch (e) {} return; }
