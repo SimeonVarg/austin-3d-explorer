@@ -7,6 +7,7 @@
 //   {type:'log', msg}  {type:'error', msg}  {type:'done', stats}
 import { ShapeUtils, Vector2 } from './vendor/three/build/three.core.js';
 import { toLocal, tileOf, setOrigin } from './geo.js';
+import { GROUND_LOOK } from './street-look.js';
 
 const DATA = (p) => new URL('../data/' + p, import.meta.url).href;
 const SOURCES = {
@@ -15,6 +16,7 @@ const SOURCES = {
   downtown: 'outer/downtown_massing.json',
   southbank: 'outer/southbank_massing.json',
   east: 'outer/east_massing.json',             // east of I-35 (scripts/bake_east_massing.py; houses already left out), same rows   // the south shore under the Lady Bird Lake camera (scripts/bake_southbank_massing.py), same rows
+  roofs: 'outer/outer_roofs.json',           // the outer blocks' roof colours from the aerial (scripts/outer_roofs.py)
   overrides: 'building_overrides.json',   // its "exclude": true rows (stale footprints, by Overture id) are left out here too
   roads: 'roads.geojson',
   walk: 'walk_graph.json',
@@ -46,6 +48,11 @@ const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const hueOf = (hex, base) => { const c = hexToLinear(hex), k = lum(base) / Math.max(1e-4, lum(c)); return c.map((v) => v * k); };
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const to8 = (c) => c.map((v) => Math.max(0, Math.min(255, Math.round(v * 255))));
+// a roof measured in the aerial (photo linear rgb x 1000) as albedo, by the ground photo's own rule, so it matches the photo beside it
+function photoRoof(m) {
+  const G = GROUND_LOOK, c = m.map((v, i) => (v / 1000) * G.GAIN * G.TINT[i]), y = lum(c);
+  return c.map((v) => y + (v - y) * G.SATURATION);
+}
 
 // ── a growable typed buffer set per tile ───────────────────────────────
 class Buf {
@@ -144,6 +151,7 @@ function extrude(buf, rings, y0, y1, wallC, roofC, storeyM) {
 
 // ── buildings ──────────────────────────────────────────────────────────
 async function buildBuildings() {
+  const OR = LOOK.OUTER_ROOFS || { ON: false }, roofsP = OR.ON ? getJSON(SOURCES.roofs).catch(() => ({})) : Promise.resolve({});
   const [campus, lidar, downtown, southbank, east] = await Promise.all([getJSON(SOURCES.campus), getJSON(SOURCES.lidar).catch(() => ({})), getJSON(SOURCES.downtown).catch((e) => { postMessage({ type: 'error', msg: 'downtown massing: ' + e.message }); return { rows: [] }; }), getJSON(SOURCES.southbank).catch(() => ({ rows: [] })), LOOK.EAST && LOOK.EAST.ON ? getJSON(SOURCES.east).catch(() => ({ rows: [] })) : { rows: [] }]);
   const SB = LOOK.SOUTH_BANK || { ON: false }; let nSmall = 0;
   if (SB.ON) for (const r of southbank.rows || []) {
@@ -153,6 +161,8 @@ async function buildBuildings() {
   for (const r of east.rows || []) downtown.rows.push(r);
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
+  const ROOFS = (await roofsP).roofs || {};
+  let nRoofs = 0;
   // stale footprints the repo already excludes (data/building_overrides.json, "exclude": true, keyed by Overture id): not drawn in v2 either
   const OV = await getJSON(SOURCES.overrides).catch(() => ({})); const OVB = OV.buildings || {};
   const EXCLUDED = new Set(Object.entries(OVB).filter(([, v]) => v && v.exclude).map(([k]) => k));
@@ -173,12 +183,12 @@ async function buildBuildings() {
       CO.polyRing.push(CO.ringStart.length - 1); CO.polyTop.push(lv.y1); CO.polyId.push(k);
     }
   };
-  const add = (id, polys, levels, wd, rd) => {
+  const add = (id, polys, levels, wd, rd, roofLin) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
     const buf = tiles(out, keyOf(cx, cz));
     const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), T) : WALL);
-    const roofC = to8(rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
+    const roofC = to8(roofLin ? mix(ROOF, roofLin, OR.STRENGTH) : rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
     const H = Math.max(...levels.map((lv) => lv.y1));
@@ -225,7 +235,9 @@ async function buildBuildings() {
       const h = r.p90 || r.osm_h || r.city_h || DEFAULT_HEIGHT_M;
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
     }
-    add(String(r.id), polys, levels, null, null);
+    const pr = OR.ON && ROOFS[String(r.id)];
+    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr) : null);
+    if (pr) nRoofs++;
     nDown++;
   }
 
@@ -235,7 +247,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
