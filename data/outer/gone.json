@@ -1,6 +1,6 @@
 {
  "note": "City 2017 outlines of the outer plain blocks that no longer stand: an empty lot, a car park, a lawn, a building site or the bare slab of a pulled-down building in the City's 2025 aerial photograph. Read by scripts/bake_east_massing.py and scripts/bake_southbank_massing.py, which leave these rows out. Written by hand (no script owns it).",
- "method": "2026-12-17: every outer row whose outline no OpenStreetMap building and no Overture Maps building (2026-12-16 release) covers 30 % of (east/north/south/west bake: 337 rows; south bank: 76) was looked at on a crop of the City's aerial with its outline drawn on it. Left out only where the ground inside the outline is plainly open (a building that replaced it, a roof under trees or anything unsure stays). No data rule separates them: the 2021 laser scan saw almost all of them standing, and a blind sample of 32 such rows mixed with 16 OSM-covered ones found the gone ones only in the no-OSM group (5 of 32; 0 of 16).",
+ "method": "2026-12-17: every outer row whose outline no OpenStreetMap building and no Overture Maps building (2026-12-16 release) covers 30 % of (east/north/south/west bake: 337 rows; south bank: 76) was looked at on a crop of the City's aerial with its outline drawn on it. Left out only where the ground inside the outline is plainly open (a building that replaced it, a roof under trees or anything unsure stays). No data rule separates them: the 2021 laser scan saw almost all of them standing, and a blind sample of 32 such rows mixed with 16 OSM-covered ones found the gone ones only in the no-OSM group (5 of 32; 0 of 16). Downtown (\"downtown\", 19 of 59 City rows checked the same way): listed for scripts/bake_downtown_massing.py, which does not read it yet (downtown is the Astra round's; docs/astra/DOWNTOWN-JOBS.md on studio-a/astra-ready).",
  "ids": {
   "east": [
    "e398564",
@@ -87,6 +87,27 @@
    "c668507",
    "c679386",
    "c712032"
+  ],
+  "downtown": [
+   "c485196",
+   "c505495",
+   "c506230",
+   "c506528",
+   "c512851",
+   "c528667",
+   "c550711",
+   "c573683",
+   "c573687",
+   "c575846",
+   "c588260",
+   "c594572",
+   "c611429",
+   "c624564",
+   "c639844",
+   "c653152",
+   "c675864",
+   "c720406",
+   "c732493"
   ]
  }
 }
