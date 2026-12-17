@@ -155,11 +155,17 @@ async function buildBuildings() {
   const OR = LOOK.OUTER_ROOFS || { ON: false }, roofsP = OR.ON ? getJSON(SOURCES.roofs).catch(() => ({})) : Promise.resolve({});
   const [campus, lidar, downtown, southbank, east] = await Promise.all([getJSON(SOURCES.campus), getJSON(SOURCES.lidar).catch(() => ({})), getJSON(SOURCES.downtown).catch((e) => { postMessage({ type: 'error', msg: 'downtown massing: ' + e.message }); return { rows: [] }; }), getJSON(SOURCES.southbank).catch(() => ({ rows: [] })), LOOK.EAST && LOOK.EAST.ON ? getJSON(SOURCES.east).catch(() => ({ rows: [] })) : { rows: [] }]);
   const SB = LOOK.SOUTH_BANK || { ON: false }; let nSmall = 0;
+  const outer = new Set();   // the rows of the outer bakes (south bank, east and its frames): LOOK.OUTER_WALLS colours their walls
   if (SB.ON) for (const r of southbank.rows || []) {
     if (r.p90 < SB.SMALL_BELOW_M && r.g && Math.abs(area(polysOf(r.g)[0]?.[0] || [])) < SB.SMALL_AREA_M2) { nSmall++; continue; }
-    downtown.rows.push(r);
+    downtown.rows.push(r); outer.add(r);
   }
-  for (const r of east.rows || []) downtown.rows.push(r);
+  for (const r of east.rows || []) { downtown.rows.push(r); outer.add(r); }
+  // LOOK.OUTER_WALLS: an outer block's wall hue is one of the campus buildings' wall colours (the same palette, in the same shares),
+  // picked by the block's id, so a block keeps its colour on every visit
+  const OW = LOOK.OUTER_WALLS || { ON: false }, PAL = OW.ON ? campus.features.map((f) => f.properties && f.properties.wd).filter(Boolean) : [];
+  const wallOf = (id) => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return PAL[(h >>> 0) % PAL.length]; };
+  let nWalls = 0;
   const nEast = (east.rows || []).length;
   const L = lidar.buildings || {};
   const ROOFS = (await roofsP).roofs || {};
@@ -184,11 +190,11 @@ async function buildBuildings() {
       CO.polyRing.push(CO.ringStart.length - 1); CO.polyTop.push(lv.y1); CO.polyId.push(k);
     }
   };
-  const add = (id, polys, levels, wd, rd, roofLin) => {
+  const add = (id, polys, levels, wd, rd, roofLin, wt = T) => {
     collide(String(id), levels);
     const [cx, cz] = centroid(polys[0][0]);
     const buf = tiles(out, keyOf(cx, cz));
-    const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), T) : WALL);
+    const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), wt) : WALL);
     const roofC = to8(roofLin ? mix(ROOF, roofLin, OR.STRENGTH) : rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
@@ -237,7 +243,9 @@ async function buildBuildings() {
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
     }
     const pr = OR.ON && ROOFS[String(r.id)];
-    add(String(r.id), polys, levels, null, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null);
+    const wd = PAL.length && outer.has(r) ? wallOf(r.id) : null;
+    if (wd) nWalls++;
+    add(String(r.id), polys, levels, wd, null, pr ? photoRoof(pr, OR.MIN_PHOTO || 0) : null, OW.TINT);
     if (pr) nRoofs++;
     nDown++;
   }
@@ -248,7 +256,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, outerWalls: nWalls, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────

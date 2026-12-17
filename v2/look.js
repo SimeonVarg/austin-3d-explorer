@@ -151,6 +151,10 @@ export const LOOK = {
   // MIN_PHOTO: a roof darker than this in the photo (linear luminance; the darkest ~20 are small roofs in the January shadow, which
   // would draw near black) is raised to it, hue kept
   OUTER_ROOFS: { ON: true, STRENGTH: 1.0, MIN_PHOTO: 0.05 },
+  // their WALLS: until Dec 17 every one was BUILDING_WALL, so from the Lady Bird Lake camera the ~7,000 blocks were one even grey-white.
+  // Each now takes the hue of one of the campus buildings' wall colours (the curated palette in buildings.detailed.geojson 'wd', in its
+  // own shares: tans, buff, brick, grey), picked by its id; TINT is how much of that hue (BUILDING_TINT is the campus's own). ?walls=0
+  OUTER_WALLS: { ON: true, TINT: 0.5 },
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
@@ -229,6 +233,8 @@ if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;
 if (Q.get('southbank') === '0') LOOK.SOUTH_BANK.ON = false;
 if (Q.get('east') === '0') LOOK.EAST.ON = false;
 if (Q.get('roofs') === '0') LOOK.OUTER_ROOFS.ON = false;
+if (Q.get('walls') === '0') LOOK.OUTER_WALLS.ON = false;
+if (Q.get('walltint')) LOOK.OUTER_WALLS.TINT = +Q.get('walltint');
 if (Q.get('southbank') === 'all') LOOK.SOUTH_BANK.SMALL_BELOW_M = 0;
 if (Q.get('ao') && Q.get('ao') !== '0') LOOK.AO.STRENGTH = +Q.get('ao');
 if (Q.get('clay') === '0') LOOK.CLAY.ON = false;
