@@ -41,8 +41,22 @@ export class MapLite {
     this.tilesLoaded = () => true;
     this.onLayers = () => {};
     const self = this;
-    this.transform = { get cameraToCenterDistance() { return 0.5 * self.canvas.clientHeight / Math.tan((self.camera.fov * D2R) / 2); } };
+    this.transform = { get cameraToCenterDistance() { return 0.5 * self.size().h / Math.tan((self.camera.fov * D2R) / 2); } };
+    // The canvas's CSS size, kept, not read from the page each time: a read of clientWidth right after a pin moved makes the browser
+    // lay the page out again, and project() runs once per pin (opening the finder: 59 layout passes before, 10 with this). A
+    // ResizeObserver keeps it true; a window resize is the fallback where there is none.
+    // A change fires 'resize' (the pins place themselves again: the canvas can change size with no window resize, e.g. on a phone
+    // as the finder's panel opens, and a pin placed in that frame would keep the old size until the camera moved).
+    this._size = null;
+    const keep = () => {
+      const w = canvas.clientWidth, h = canvas.clientHeight, s = this._size;
+      this._size = { w, h };
+      if (s && (s.w !== w || s.h !== h)) { this.fire('resize'); this.redraw(); }
+    };
+    if (typeof ResizeObserver === 'function') new ResizeObserver(keep).observe(canvas);
+    else addEventListener('resize', keep);
   }
+  size() { return this._size || (this._size = { w: this.canvas.clientWidth, h: this.canvas.clientHeight }); }
 
   // ── events ──
   on(type, fn) { (this.handlers.get(type) || this.handlers.set(type, new Set()).get(type)).add(fn); return this; }
@@ -105,7 +119,7 @@ export class MapLite {
     const span = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0), 100);
     const lat = (s + n) / 2;
     const pad = typeof o.padding === 'number' ? o.padding : 40;
-    const px = Math.max(100, Math.min(this.canvas.clientWidth, this.canvas.clientHeight) - 2 * pad);
+    const px = Math.max(100, Math.min(this.size().w, this.size().h) - 2 * pad);
     const zoom = Math.min(o.maxZoom ?? 22, Math.log2((C_EARTH * Math.cos(lat * D2R) * px) / (512 * span)));
     return this.easeTo({ center: [(w + e) / 2, lat], zoom, pitch: o.pitch, bearing: o.bearing, duration: o.duration ?? 1200 });
   }
@@ -131,11 +145,13 @@ export class MapLite {
   project(ll) {
     const c = lngLatOf(ll), [x, z] = toLocal(c.lng, c.lat);
     const v = new THREE.Vector3(x, 0, z).project(this.camera);
-    return { x: (v.x + 1) / 2 * this.canvas.clientWidth, y: (1 - v.y) / 2 * this.canvas.clientHeight, behind: v.z > 1 || v.z < -1 };
+    const S = this.size();
+    return { x: (v.x + 1) / 2 * S.w, y: (1 - v.y) / 2 * S.h, behind: v.z > 1 || v.z < -1 };
   }
   unproject(p) {
     const [px, py] = Array.isArray(p) ? p : [p.x, p.y];
-    const ndc = new THREE.Vector3((px / this.canvas.clientWidth) * 2 - 1, -(py / this.canvas.clientHeight) * 2 + 1, 0.5).unproject(this.camera);
+    const S = this.size();
+    const ndc = new THREE.Vector3((px / S.w) * 2 - 1, -(py / S.h) * 2 + 1, 0.5).unproject(this.camera);
     const o = this.camera.position, d = ndc.sub(o).normalize();
     const t = d.y < -1e-6 ? -o.y / d.y : 1e5;
     const [lng, lat] = toLonLat(o.x + d.x * t, o.z + d.z * t);
@@ -169,6 +185,7 @@ export class MapLite {
 export class MarkerLayer {
   constructor(map, container) {
     this.map = map; this.container = container; this.list = new Set();
+    map.on('resize', () => this.update());
   }
   make() {
     const layer = this;

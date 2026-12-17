@@ -9,7 +9,13 @@ export const MAP_LAYERS = {
   LINE_Y_M: 0.45,
   REWIDTH: 0.12,            // line widths are in pixels: rebuild a line when the zoom has moved this many zoom levels
   RENDER_ORDER: 2.5,        // after the sidewalks (main.js ORDER), before v2's own route
+  WARM: true,               // build the two materials' shaders under the loading screen (?mapwarm=0 = at the finder's first draw)
 };
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mapwarm') === '0') MAP_LAYERS.WARM = false;
+
+// The two materials every layer is drawn with (one place, so the warm meshes below share their shaders exactly).
+const fillMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
+const lineMaterial = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 
 // ── MapLibre expressions, the few forms in use ──
 function ev(x, f, zoom) {
@@ -70,6 +76,19 @@ export class MapLayers {
     this.dots = new Map();    // layer id -> [Marker]
     map.onLayers = () => { this.dirty = true; this.redraw(); };
     this.dirty = true;
+    // One zero-area triangle of each material, drawn every frame from the start. On the Mac (Chrome = ANGLE over Metal) a shader
+    // is linked and its pipeline made at its FIRST DRAW; the finder's first draw is in the camera's flight to the first home, and
+    // the two links were one 107-136 ms frame there (2560x1300, 2019 MacBook Pro). Drawn here they are paid under the loading
+    // screen. They cover no pixel; they stay (removing them would change the list of draw calls, see glide in CLAUDE.md).
+    if (MAP_LAYERS.WARM) for (const vc of [true, false]) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Array(9).fill(0), 3));
+      if (vc) g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(9).fill(1), 3));
+      g.setIndex([0, 1, 2]);
+      const m = new THREE.Mesh(g, vc ? fillMaterial() : lineMaterial(new THREE.Color(1, 1, 1)));
+      m.name = 'map-layers-warm'; m.frustumCulled = false; m.renderOrder = MAP_LAYERS.RENDER_ORDER;
+      this.group.add(m);
+    }
   }
   clear(id) {
     const b = this.built.get(id);
@@ -116,7 +135,7 @@ export class MapLayers {
       if (idx.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true }));
+        const m = new THREE.Mesh(g, fillMaterial());
         m.renderOrder = MAP_LAYERS.RENDER_ORDER + order * 0.001; m.frustumCulled = false; objs.push(m);
       }
     } else if (layer.type === 'line') {
@@ -130,7 +149,7 @@ export class MapLayers {
       }
       for (const [c, acc] of byColour) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3)); g.setIndex(acc.idx);
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: colour(c), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        const m = new THREE.Mesh(g, lineMaterial(colour(c)));
         m.userData.alpha = alphaOf(c);
         m.position.y = MAP_LAYERS.LINE_Y_M; m.renderOrder = MAP_LAYERS.RENDER_ORDER + 0.1 + order * 0.001; m.frustumCulled = false; objs.push(m);
       }
