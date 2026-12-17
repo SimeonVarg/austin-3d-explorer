@@ -18,6 +18,9 @@
  * 8. at least 5 2017 City blocks carry the scan's roof height instead (src city21: off by more than 5 m over a one-height roof,
  *    data/outer/lidar_city.json), and the largest stands at it (in check 2's list: within 80 %, so a slab at the old height
  *    would pass 2 but its id shows the new height); on the bake before lidar_city.json, 8 fails (none)
+ * 9. no row of this file or of the south bank's (data/outer/southbank_massing.json) is one data/outer/gone.json lists (looked at:
+ *    no longer standing), and the empty lot by Dobie Twenty21 in the opening view (a 15 m 2017 City block until Dec 17) is open
+ *    ground for the camera (under 2 m within 5 m of its middle); on the bake before gone.json, 9 fails (74 + 8 rows, 15 m there)
  * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there); on the bake before the scan, 6 fails;
  * on the bake before the permits, 7 fails.
  */
@@ -44,6 +47,7 @@ const inner = (r) => {
   return [best[0], y];
 };
 const big = picks.map((r) => { const [lon, lat] = inner(r); return { id: r.id, h: r.p90, lon, lat }; });
+const LOT = { id: 'e489195 (empty lot by Dobie Twenty21)', lon: -97.74055, lat: 30.28303 };   // check 9: nothing stands here now
 let ok = true;
 const check = (c, msg) => { console.log((c ? 'PASS ' : '*FAIL ') + msg); ok &&= !!c; };
 
@@ -54,10 +58,11 @@ async function load(q) {
   await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0${q}`, { waitUntil: 'load', timeout: 180000 });
   await page.waitForFunction(() => window.__v2 && window.__v2.city && window.__v2.city.stats, null, { timeout: 300000 });
   await page.waitForFunction(() => window.__v2.field && window.__v2.field.ready, null, { timeout: 300000 });
-  const res = await page.evaluate(async (big) => {
+  const res = await page.evaluate(async ({ big, lot }) => {
     const { toLocal } = await import('/v2/geo.js');
-    return { stats: window.__v2.city.stats.buildings || {}, h: big.map((b) => { const [x, z] = toLocal(b.lon, b.lat); return window.__v2.field.heightIn(x, z, 15); }) };
-  }, big);
+    const at = (b, r) => { const [x, z] = toLocal(b.lon, b.lat); return window.__v2.field.heightIn(x, z, r); };
+    return { stats: window.__v2.city.stats.buildings || {}, h: big.map((b) => at(b, 15)), lot: at(lot, 5) };
+  }, { big, lot: LOT });
   await ctx.close();
   return res;
 }
@@ -81,6 +86,11 @@ check(city21.length >= 5, `2017 City blocks at their 2021 scan height: ${city21.
 check(permit.length >= 10, `rows with a City permit's floors: ${permit.length}`);
 const stale2 = data.rows.filter((r) => (r.src === 'city' || r.src === 'city21') && permit.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
 check(stale2.length === 0, `2017 City rows standing inside a permit building: ${stale2.length}${stale2.length ? ' (' + stale2.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
+const gone = JSON.parse(await readFile(new URL('../../data/outer/gone.json', import.meta.url), 'utf8')).ids;
+const south = JSON.parse(await readFile(new URL('../../data/outer/southbank_massing.json', import.meta.url), 'utf8'));
+const back = [...data.rows.filter((r) => gone.east.includes(r.id)), ...south.rows.filter((r) => gone.southbank.includes(r.id))];
+check(back.length === 0, `rows gone.json lists as no longer standing: ${back.length}${back.length ? ' (' + back.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
+check(on.lot < 2, `${LOT.id}: open ground, ${on.lot.toFixed(1)} m`);
 const off = await load('&east=0');
 check(!off.stats.eastRows, `?east=0: ${off.stats.eastRows || 0} rows`);
 check(off.h.every((h, i) => h < 0.5 * big[i].h), `?east=0: all ${big.length} are flat again (${off.h.map((h) => h.toFixed(0)).join(', ')} m)`);
