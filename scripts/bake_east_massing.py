@@ -286,15 +286,20 @@ def is_parking(t):
         or (t.get("amenity") == "parking" and "building" in t)
 
 
-def tag_garages(rows, osm=None):
-    """k: 'parking' on each row whose outline an OpenStreetMap parking garage covers by GARAGE_MIN_OVERLAP or more (v2/city-worker.js
-    draws those with open garage decks, not apartment windows). Returns how many."""
+def is_shop(t):
+    """An OSM building way's tags say it is a shop or a store (a strip of shops, a supermarket, a big box)."""
+    return t.get("building") in ("retail", "supermarket", "kiosk") or bool(t.get("shop"))
+
+
+def tag_kind(rows, osm, test, kind):
+    """k: kind on each untagged row whose outline an OpenStreetMap building that passes test covers by GARAGE_MIN_OVERLAP or more.
+    Returns how many."""
     from shapely.geometry import Polygon
     from shapely.strtree import STRtree
     polys = []
-    for w in (osm if osm is not None else fetch_osm()):
+    for w in osm:
         g = w.get("geometry")
-        if g and len(g) >= 4 and is_parking(w.get("tags", {})):
+        if g and len(g) >= 4 and test(w.get("tags", {})):
             p = Polygon([(q["lon"], q["lat"]) for q in g])
             if p.is_valid and p.area > 0:
                 polys.append(p)
@@ -302,13 +307,22 @@ def tag_garages(rows, osm=None):
         return 0
     tree, n = STRtree(polys), 0
     for r in rows:
+        if r.get("k"):
+            continue
         p = Polygon(r["g"][0])
         if not p.is_valid or p.area <= 0:
             continue
         if any(polys[i].intersection(p).area >= GARAGE_MIN_OVERLAP * p.area for i in tree.query(p)):
-            r["k"] = "parking"
+            r["k"] = kind
             n += 1
     return n
+
+
+def tag_garages(rows, osm=None):
+    """k: 'parking' on each row an OpenStreetMap parking garage covers (v2/city-worker.js draws open garage decks, not apartment
+    windows), then k: 'retail' on each row a shop or store covers (a storefront under a blank wall). Returns (garages, shops)."""
+    osm = osm if osm is not None else fetch_osm()
+    return tag_kind(rows, osm, is_parking, "parking"), tag_kind(rows, osm, is_shop, "retail")
 
 
 def lidar_heights():
@@ -641,7 +655,7 @@ def main():
         rows[:] = [r for r in rows if r["id"] not in gone]
     o["replaced"] = len(gone)
     n["osm"] = o
-    n["garages"] = tag_garages(rows)
+    n["garages"], n["shops"] = tag_garages(rows)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
         json.dump({"note": "Plain blocks around downtown and campus (east of I-35, north, south and west), outside the buildings the app already has. Written by "
