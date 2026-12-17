@@ -46,7 +46,7 @@ if (params.get('moment')) {
       if (!all.moments[m]) throw new Error('no moment named ' + m);
       spec = { name: m, ...all.moments[m] };
     }
-    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'mh', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
+    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
     if (params.get('wb')) { const [r, b] = params.get('wb').split(',').map(Number); spec.wb = [r, 1, b]; }   // ?wb=1.1,0.9: the camera's white balance
     spec.utcMs = austinToUtc(spec.time);
     if (!Number.isFinite(spec.utcMs)) throw new Error('cannot read the time ' + spec.time);
@@ -55,6 +55,7 @@ if (params.get('moment')) {
     spec.el = params.get('sunel') ? LOOK.SUN_ELEVATION_DEG : p.el;
     // the light's direction (shadows) never goes below LOOK.MOMENT.MIN_LIGHT_EL: after sunset the sun's strength is 0 anyway (sky.js)
     LOOK.SUN_AZIMUTH_DEG = spec.az; LOOK.SUN_ELEVATION_DEG = Math.max(spec.el, LOOK.MOMENT.MIN_LIGHT_EL);
+    if (params.get('mh')) spec.mh = +params.get('mh');   // the sky's horizon light (LOOK.MOMENT.MULTI_HORIZON)
     MOMENT = spec;
   } catch (e) { console.warn('[v2 moment]', e.message); }
 }
