@@ -12,6 +12,8 @@
  *      frame was drawn with whichever callback runs first;
  *   2. the names on screen actually moved between frames (the orbit is real, so check 1 is not vacuous);
  *   3. a name fades: the label's opacity has a transition of at least MIN_FADE_S, and a shown name ends at opacity > 0.8.
+ *   4. a click on a name opens its card, and after Esc closes it no name keeps the browser's blue focus box (before 2026-12-17 the
+ *      clicked name kept focus, so the Esc counted as keyboard use and the box appeared).
  * Runs on any renderer (SwiftShader in CI is slow, but the check counts frames, not milliseconds).
  */
 import { chromium } from 'playwright-core';
@@ -61,6 +63,26 @@ const r = await page.evaluate(async () => {
 });
 await page.waitForTimeout(600);
 const op = await page.evaluate(() => { const el = document.querySelector('.v2-label.on'); return el ? +getComputedStyle(el).opacity : 0; });
+// 4. click a shown name, close its card with Esc: no name keeps the browser's focus box
+await page.waitForFunction(() => !document.body.classList.contains('moving') && document.querySelector('.v2-label.on'), null, { timeout: 60000 });
+const at = await page.evaluate(() => {
+  const W = innerWidth, H = innerHeight;
+  for (const el of document.querySelectorAll('.v2-label.on')) {
+    const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    if (x > 40 && x < W - 40 && y > 40 && y < H - 40 && document.elementFromPoint(x, y) === el) return { x, y, name: el.textContent };
+  }
+  return null;
+});
+let focus = null;
+if (at) {
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(400);
+  const opened = await page.evaluate(() => !!window.__v2.labels().selected || [...document.querySelectorAll('[id*=card]')].some((e) => !e.hidden));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  focus = await page.evaluate(() => ({ ring: [...document.querySelectorAll('.v2-label')].filter((e) => e.matches(':focus-visible')).length,
+    onName: !!document.activeElement?.classList?.contains('v2-label') }));
+  focus.opened = opened;
+}
 await browser.close();
 console.log(`frames sampled ${r.frames}, names on screen (min) ${r.minShown}, largest move between frames ${r.moved.toFixed(1)} px`);
 console.log(`largest gap between a name and its building's point ${r.maxErr.toFixed(2)} px (limit ${MAX_ERR_PX})`);
@@ -73,5 +95,7 @@ check(r.moved > 0.2, 'the names moved with the camera');
 check(r.maxErr <= MAX_ERR_PX, 'every name on its building on every frame');
 check(r.dur >= MIN_FADE_S, 'names fade in and out');
 check(op > 0.8, 'a shown name is fully visible');
+check(!!at && focus.opened, `a click on a name opens its card (${at?.name ?? 'no clickable name'})`);
+check(!!focus && focus.ring === 0 && !focus.onName, `after Esc no name keeps a focus box (${focus?.ring} ringed, focus on a name: ${focus?.onName})`);
 if (errs.length) { console.log('page errors:', errs.slice(0, 3)); ok = false; }
 process.exit(ok ? 0 : 1);
