@@ -13,7 +13,11 @@
 // Every taste value is in WATER (rule 11). Data: v2/data/water/osm_water.json (OpenStreetMap, ODbL, its own file;
 // scripts/v2/water_bake.py). No shadows on the water yet (the sun is behind the city's towers for Lady Bird Lake at 215 degrees).
 //
-// Hook (main.js): installWater({ THREE, scene, camera, renderer, sun, dome, holdShadows, redraw, phone }).
+// Hook (main.js): installWater({ THREE, scene, camera, renderer, sun, dome, light, holdShadows, redraw, phone }).
+// What far water mirrors is the visible dome itself, baked into a small cube map (redrawn when the dome's material changes): so it
+// is the same sky at any hour, under any sky (Light B's ramp, a moment's dusk or night sky, a captured sky, clouds). `light()` gives
+// the light falling on the water relative to Light B's (per channel): the body (light scattered up out of the water) follows it, so
+// the water is as dark as the night around it.
 import { toLocal } from './geo.js';
 
 const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -76,6 +80,7 @@ export const WATER = {
   LIFT_M: 0.03,                   // the surface sits this far over the flat ground (under the roads: bridges stay on top)
   RENDER_ORDER: 0.8,              // over the aerial ground (0.5-0.7), under the modelled asphalt (0.9) and the roads (1)
   ANIMATE: true,                  // the water moves (the app redraws every frame while water is in view)
+  SKY_CUBE_PX: 64,                // the baked sky's cube faces (the sky is smooth; wrinkles blur what far water mirrors anyway)
   NORMAL_PX: 256,                 // the generated normal map's size (tileable, mipmapped)
   WAVES: 48,                      // waves summed into it
 };
@@ -132,7 +137,7 @@ function normalTexture(THREE, size, waves, spreadDeg) {
   return t;
 }
 
-export async function installWater({ THREE, scene, camera, renderer, sun, dome, holdShadows = () => {}, redraw = () => {}, phone = false }) {
+export async function installWater({ THREE, scene, camera, renderer, sun, dome, light = () => [1, 1, 1], holdShadows = () => {}, redraw = () => {}, phone = false }) {
   const url = new URL('./data/water/osm_water.json', import.meta.url).href;
   const data = await fetch(url).then((r) => r.json());
 
@@ -156,6 +161,29 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   const normalMap = normalTexture(THREE, WATER.NORMAL_PX, WATER.WAVES, WATER.WAVE_SPREAD_DEG);
   normalMap.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const sunCol = new THREE.Vector3(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity);
+  const bodyNow = new THREE.Vector3(...WATER.BODY);
+
+  // ── the sky far water mirrors: the visible dome, without the sun's halo (the glitter is the sun on the water), into a cube map ──
+  const skyRT = new THREE.WebGLCubeRenderTarget(WATER.SKY_CUBE_PX, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const skyCam = new THREE.CubeCamera(1, dome.geometry.parameters.radius * 1.5, skyRT);
+  let skyMat = null, skyKey = '';
+  function bakeSky() {
+    const m = dome.material, u = m.uniforms || {};
+    const key = u.scale ? u.scale.value.toArray().join() : '';
+    if (m === skyMat && key === skyKey) return false;
+    skyMat = m; skyKey = key;
+    const pos = dome.position.clone(), glow = u.glow ? u.glow.value : 0, prevTarget = renderer.getRenderTarget(), prevXr = renderer.xr.enabled;
+    renderer.xr.enabled = false;
+    if (u.glow) u.glow.value = 0;
+    dome.position.set(0, 0, 0); dome.updateMatrixWorld();
+    try { skyCam.update(renderer, dome); } finally {
+      if (u.glow) u.glow.value = glow;
+      dome.position.copy(pos); dome.updateMatrixWorld();
+      renderer.xr.enabled = prevXr; renderer.setRenderTarget(prevTarget);
+    }
+    return true;
+  }
+  bakeSky();
   const sunDir = new THREE.Vector3();
   const layers = WATER.LAYERS.map(([m, deg, v, a]) => {
     const r = THREE.MathUtils.degToRad(deg);
@@ -173,18 +201,18 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     const textureMatrix = new THREE.Matrix4();
     const U = {
       tReflect: { value: rt.texture }, tNormal: { value: normalMap }, textureMatrix: { value: textureMatrix },
-      time: { value: 0 }, body: { value: new THREE.Vector3(...WATER.BODY) }, f0: { value: WATER.F0 }, reflGain: { value: WATER.REFLECT_GAIN },
+      time: { value: 0 }, body: { value: bodyNow }, f0: { value: WATER.F0 }, reflGain: { value: WATER.REFLECT_GAIN },
       slope: { value: WATER.SLOPE }, distort: { value: new THREE.Vector2(WATER.DISTORT, WATER.DISTORT * WATER.STREAK) }, distortNear: { value: WATER.DISTORT_NEAR_M },
       glitter: { value: WATER.GLITTER }, shine: { value: new THREE.Vector2(WATER.SHININESS, WATER.SHININESS_FAR) },
       shineFar: { value: new THREE.Vector2(...WATER.SHINE_FAR_M) },
       sunDir: { value: sunDir }, sunCol: { value: sunCol },
       mirrorOn: { value: 0 }, mirrorFar: { value: phone ? WATER.MIRROR_FAR_M_PHONE : WATER.MIRROR_FAR_M },
-      skySines: { value: dome.material.uniforms.sines.value }, skyCols: { value: dome.material.uniforms.cols.value }, skyScale: { value: dome.material.uniforms.scale.value },
+      tSky: { value: skyRT.texture },
       lScale: { value: layers.map((l) => l.scale) }, lDir: { value: layers.map((l) => l.dir) }, lSpeed: { value: layers.map((l) => l.speed) }, lAmp: { value: layers.map((l) => l.amp) },
     };
     const mat = new THREE.ShaderMaterial({
       name: 'v2-water', uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]), fog: true, depthWrite: false, side: THREE.DoubleSide,   // the pieces' winding is whatever the triangulation gave; the camera is always above
-      defines: { NL: layers.length, NS: dome.material.uniforms.sines.value.length, DEBUG: { refl: 1, fresnel: 2 }[Q.get('waterdebug')] || 0 },
+      defines: { NL: layers.length, DEBUG: { refl: 1, fresnel: 2 }[Q.get('waterdebug')] || 0 },
       vertexShader: /* glsl */`
         uniform mat4 textureMatrix;
         varying vec4 vRefl; varying vec3 vWorld;
@@ -203,11 +231,10 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
         uniform vec3 body, sunDir, sunCol;
         uniform vec2 distort, shine, shineFar;
         uniform float lScale[NL], lSpeed[NL], lAmp[NL]; uniform vec2 lDir[NL];
-        uniform float mirrorOn, mirrorFar; uniform float skySines[NS]; uniform vec3 skyCols[NS], skyScale;
-        vec3 skyAt(vec3 d) {      // the visible dome's sky (main.js skyMaterial, without the sun's halo): what far water mirrors
-          vec3 c = skyCols[0];
-          for (int i = 1; i < NS; i++) if (d.y > skySines[i - 1]) c = mix(skyCols[i - 1], skyCols[i], clamp((d.y - skySines[i - 1]) / (skySines[i] - skySines[i - 1]), 0.0, 1.0));
-          return c * skyScale;
+        uniform float mirrorOn, mirrorFar; uniform samplerCube tSky;
+        vec3 skyAt(vec3 d) {      // the visible dome's sky (baked, without the sun's halo): what far water mirrors
+          d.y = max(d.y, 0.002);  // (the dome stops a few degrees under the level line; a wave facet never sees below it)
+          return textureCube(tSky, d).rgb;   // (a cube render target is not mirrored in x, unlike a loaded CubeTexture)
         }
         varying vec4 vRefl; varying vec3 vWorld;
         #include <common>
@@ -383,9 +410,13 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   const t0 = performance.now();
   let fixedTime = null;
   const api = {
-    WATER, planes, stats, near: () => planes.map((P) => P.near),
+    WATER, planes, stats, skyRT, rebakeSky: () => { skyMat = null; return bakeSky(); }, near: () => planes.map((P) => P.near),
     // called by main.js every frame before rendering; returns true while water is in view and moving (main.js keeps redrawing)
     update(now) {
+      bakeSky();
+      const L = light();
+      bodyNow.set(WATER.BODY[0] * L[0], WATER.BODY[1] * L[1], WATER.BODY[2] * L[2]);
+      sunCol.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity);
       for (const P of planes) {
         P.mat.uniforms.time.value = fixedTime != null ? fixedTime : WATER.ANIMATE ? (now - t0) / 1000 : 0;
         sunDir.copy(sun.position).sub(sun.target.position).normalize();

@@ -530,6 +530,7 @@ scene.add(sun, sun.target);
 // the mirror environment (x LIGHT_B.mirror), the diffuse light probe ((the lighting sky x SKY_GAIN x LIGHT_B.sky + the bounce) - the
 // mirror sky), the ground's bounce (the moment's sun on the ground + its sky, x LIGHT_B.ground) and the sun's colour and strength.
 let momentNow = null, momentTex = null;
+let waterLight = [1, 1, 1];   // the light on level ground relative to Light B's, per channel (water.js: the lake's body follows it)
 function momentMaterial(M, scale, below, glow) {
   const C = M.C, N = M.night, sMax = Math.max(...M.sunRGB, 1e-9);
   return new THREE.ShaderMaterial({
@@ -628,6 +629,7 @@ function applyMoment(spec) {
   const bounceM = groundE.map((e) => (LOOK.LIGHT_B.ground * e) / Math.PI);
   const groundEB = sunRGB.map((v, c) => v * Math.sin(THREE.MathUtils.degToRad(LOOK.MOMENT.REF.EL)) + Math.PI * 0.5 * (zenithAvg[c] + STOPS[3][1][c] * skyLightScale[c]));
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
+  waterLight = groundE.map((e, c) => e / groundEB[c]);
   const fog = [0, 0, 0];
   for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
   scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN), THREE.LinearSRGBColorSpace);
@@ -1003,7 +1005,7 @@ installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = tr
 // the water (water.js): Lady Bird Lake and the rest as a moving mirror. OFF unless ?water=1 until the owner accepts it.
 let water = null;
 if (params.get('water') === '1') {
-  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE,
+  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE, light: () => waterLight,
     holdShadows: (on) => { shadowHold = on; }, redraw: () => { dirty = true; } }))
     .then((w) => { water = w; }).catch((e) => console.warn('[v2 water]', e.message));
 }

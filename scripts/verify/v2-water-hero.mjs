@@ -15,13 +15,18 @@
  *   2. towers in the water: in the same far part of the lake, the share of water pixels that change by at
  *      least 8 when the mirror is switched off is at least MIRROR.
  * Fails on the first set: V2_QUERY=waterwaves=6.5,2.2,23 (1) and V2_QUERY=waterfar=1500 (2).
+ * At dusk: V2_QUERY=moment=IMG_1855 (the same two tests under a moment's sky, TEXTURE 5; before 2026-12-17 the water did not install there at all:
+ * it read Light B's sky ramp, which a moment's dome does not have, and the check timed out waiting for it).
  * Runs on any renderer (it reads colours, not speed).
  */
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
 
-const LIM = { TEXTURE: +(process.env.WATER_TEXTURE || 2.2), MIRROR: +(process.env.WATER_MIRROR || 0.1), FAR_M: [1600, 2400] };
+// (at dusk the water under the towers mirrors their lit-window grids, which any ripple tears: measured 3.3 there with today's waves,
+// 10.1 with the first set; by day 1.1 and 3.5)
+const DUSK = /moment=/.test(process.env.V2_QUERY || '');
+const LIM = { TEXTURE: +(process.env.WATER_TEXTURE || (DUSK ? 5 : 2.2)), MIRROR: +(process.env.WATER_MIRROR || 0.1), FAR_M: [1600, 2400] };
 const HERO = { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 };   // the Lady Bird Lake shot
 const OUT = process.argv[2] || '';
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
