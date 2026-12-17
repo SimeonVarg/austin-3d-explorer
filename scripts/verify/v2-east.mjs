@@ -10,7 +10,7 @@
  * 3. no row's middle lies inside a campus outline or a downtown block (they already stand there: a row there would be a double)
  * 4. ?east=0 draws none of them (the switch reaches the worker)
  * 5. at least 1,500 rows lie north, south or west of the centre (the frames past East Austin; the bake before them had none)
- * 6. at least 100 rows carry a height from the 2021 laser scan (src lidar21: built since the City's 2017 outlines), the three
+ * 6. at least 150 rows carry a height from the 2021 laser scan (src lidar21: built since the City's 2017 outlines), the three
  *    largest of them stand (they are in check 2's list), and no 2017 City row's middle lies inside one (the scan's building
  *    replaced it: a row there would be a pulled-down building standing inside the new one)
  * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there); on the bake before the scan, 6 fails.
@@ -66,7 +66,7 @@ const downtown = JSON.parse(await readFile(new URL('../../data/outer/downtown_ma
 const theirs = [...campus.features.filter((f) => f.geometry).flatMap((f) => ringsOf(f.geometry)), ...downtown.rows.filter((r) => r.g).flatMap((r) => ringsOf(r.g))];
 const doubles = data.rows.filter((r) => { const [x, y] = mid(r); return theirs.some((t) => inRing(x, y, t)); });
 check(doubles.length === 0, `rows whose middle is inside a campus outline or a downtown block: ${doubles.length}${doubles.length ? ' (' + doubles.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
-check(lidar.length >= 100, `rows with a 2021 laser-scan height: ${lidar.length}`);
+check(lidar.length >= 150, `rows with a 2021 laser-scan height: ${lidar.length}`);
 const stale = data.rows.filter((r) => r.src === 'city' && lidar.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
 check(stale.length === 0, `2017 City rows standing inside a 2021 scan building: ${stale.length}${stale.length ? ' (' + stale.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
 const off = await load('&east=0');
