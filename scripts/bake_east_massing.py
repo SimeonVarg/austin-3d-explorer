@@ -320,10 +320,93 @@ def is_civic(t):
     return t.get("building") in CIVIC_TYPES or t.get("amenity") in CIVIC_AMENITIES
 
 
+# The City's Land Use Inventory (every parcel coded by its main buildings) types the blocks OpenStreetMap does not, with the same
+# kinds. Scored against the OSM types on the blocks both have (2026-12-17): City office/government/educational/hospital/cultural
+# -> 'civic' is a non-home 89 % of the time (61 % exactly civic; most misses are churches and garages, also not homes); City
+# commercial -> 'retail' 74 % exactly (6 % homes); meeting and assembly -> 'church' 78 %. City warehousing/industrial -> a warehouse
+# was right on 4 of 15 and is not used.
+LANDUSE_URL = ("https://services.arcgis.com/0L95CJ0VTaxqcmED/ArcGIS/rest/services/PLANNINGCADASTRE_land_use_inventory/"
+               "FeatureServer/0/query")
+LANDUSE_KIND = {400: "civic", 620: "civic", 630: "civic", 640: "civic", 680: "civic", 300: "retail", 650: "church"}
+LANDUSE_MIN_OVERLAP = 0.5   # the parcel must hold this share of the block's outline
+RETAIL_MAX_M = 14.0         # a taller 'commercial' block is an office or a hotel: civic windows, not a shopfront
+
+
+def fetch_landuse(box):
+    """The Land Use Inventory parcels touching box (minlon, minlat, maxlon, maxlat) as GeoJSON features with LAND_USE, paged by
+    2,000. BAKE_CACHE=<dir> keeps them."""
+    cache = os.environ.get("BAKE_CACHE")
+    path = cache and os.path.join(cache, "landuse_%s.json" % "_".join("%.4f" % v for v in box))
+    if path and os.path.exists(path):
+        return json.load(open(path))["features"]
+    feats, off = [], 0
+    while True:
+        q = {"where": "1=1", "geometry": "%f,%f,%f,%f" % box, "geometryType": "esriGeometryEnvelope", "inSR": 4326,
+             "spatialRel": "esriSpatialRelIntersects", "outFields": "LAND_USE,GENERAL_LAND_USE", "returnGeometry": "true",
+             "outSR": 4326, "geometryPrecision": 6, "resultOffset": off, "resultRecordCount": 2000, "f": "geojson"}
+        for wait in (5, 20, 60, None):
+            try:
+                d = json.loads(urllib.request.urlopen(LANDUSE_URL + "?" + urllib.parse.urlencode(q), timeout=120).read())
+                break
+            except (OSError, ValueError):
+                if wait is None:
+                    raise
+                time.sleep(wait)
+        fs = d.get("features", [])
+        feats += fs
+        off += len(fs)
+        if len(fs) < 2000 and not d.get("properties", {}).get("exceededTransferLimit"):
+            break
+    if path:
+        json.dump({"type": "FeatureCollection", "features": feats}, open(path, "w"))
+    return feats
+
+
+def tag_landuse(rows, parcels):
+    """k: 'civic' / 'retail' / 'church' from the City's land use on the rows still untagged after the OSM tags (OSM first: it names
+    the building, the City only the parcel). Returns {kind: how many}."""
+    from shapely.geometry import Polygon, shape
+    from shapely.strtree import STRtree
+    polys, codes = [], []
+    for f in parcels:
+        code = LANDUSE_KIND.get((f.get("properties") or {}).get("LAND_USE"))
+        if not code or not f.get("geometry"):
+            continue
+        try:
+            g = shape(f["geometry"])
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if g.is_valid and g.area > 0:
+            polys.append(g)
+            codes.append(code)
+    n = {"civic": 0, "retail": 0, "church": 0}
+    if not polys:
+        return n
+    tree = STRtree(polys)
+    for r in rows:
+        if r.get("k"):
+            continue
+        p = Polygon(r["g"][0])
+        if not p.is_valid or p.area <= 0:
+            continue
+        for i in tree.query(p):
+            if polys[i].intersection(p).area >= LANDUSE_MIN_OVERLAP * p.area:
+                k, h = codes[i], r.get("p90") or 0
+                if (k == "retail" and h > RETAIL_MAX_M) or (k == "church" and h > CHURCH_MAX_M):
+                    k = "civic"
+                r["k"] = k
+                n[k] += 1
+                break
+    return n
+
+
 def tag_types(rows, osm):
-    """k: 'church', 'hall', 'civic' on the untagged rows an OSM building of that type covers (after garages and shops, in this order).
+    """k: 'hotel', 'church', 'hall', 'civic' on the untagged rows an OSM building of that type covers (after garages and shops, in this order).
     Returns {kind: how many}."""
-    n = {"church": tag_kind(rows, osm, is_church, "church")}
+    # a hotel (OSM tourism=hotel...) keeps the windows of its height: k 'hotel' has no class of its own in v2, and it keeps the
+    # City's land use (its parcel is 'commercial') from giving it a shopfront or office windows
+    n = {"hotel": tag_kind(rows, osm, lambda t: t.get("tourism") in ("hotel", "motel", "hostel"), "hotel"),
+         "church": tag_kind(rows, osm, is_church, "church")}
     for r in rows:
         if r.get("k") == "church" and (r.get("p90") or 0) > CHURCH_MAX_M:
             del r["k"]
@@ -736,6 +819,9 @@ def main():
     osm_all = fetch_osm()
     n["garages"], n["shops"] = tag_garages(rows, osm_all)
     n["types"] = tag_types(rows, osm_all)
+    fr = [FRAME] + list(MORE_FRAMES.values())
+    n["landuse"] = tag_landuse(rows, fetch_landuse((min(f["minlon"] for f in fr), min(f["minlat"] for f in fr),
+                                                    max(f["maxlon"] for f in fr), max(f["maxlat"] for f in fr))))
     n["floors"] = tag_floors(rows, osm_all)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
@@ -744,7 +830,9 @@ def main():
                    "sources": {"outlines_and_heights": "City of Austin building footprints 2017 (City of Austin open data)",
                                "since_2017": "OpenStreetMap contributors (ODbL), outlines; heights from StratMap 2021 lidar (TxGIO, CC0) "
                                              "or the OSM height / building:levels, or the floors of the City's building permit "
-                                             "(City of Austin Issued Construction Permits, public domain)"},
+                                             "(City of Austin Issued Construction Permits, public domain)",
+                               "kinds": "OpenStreetMap building types (ODbL); where OSM has none, the City of Austin Land Use "
+                                        "Inventory Detailed (Planning and Development Review, City of Austin open data)"},
                    "frame": FRAME, "more_frames": MORE_FRAMES, "dials": M, "counts": dict(n, rows=len(rows)), "rows": rows},
                   fo, separators=(",", ":"))
     print("%d rows; %s -> %s (%d KB)" % (len(rows), n, OUT, os.path.getsize(OUT) // 1024))
