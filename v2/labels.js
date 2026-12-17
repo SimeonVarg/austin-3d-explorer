@@ -11,6 +11,7 @@
 // Every look is a token here or in v2.css (.v2-label, #card).
 import * as THREE from 'three';
 import { toLocal } from './geo.js';
+import { passGestures } from './pass-gestures.js';
 
 export const LABELS = {
   MAX: 26, MAX_PHONE: 12,              // names on screen at once
@@ -23,7 +24,6 @@ export const LABELS = {
   FADE_MS: 220,                        // a name fades in or out over this (v2.css .v2-label transition: keep them equal)
   EDGE_PX: 2,                          // a shown name whose point leaves the screen by more than this is hidden at once (no fade)
   PICK_RADIUS_M: 45,                   // a click picks the nearest named building within this of the point hit
-  DRAG_PX: 6,                          // a press on a name that moves more than this is a drag of the camera, not a click (main.js: 6)
   CAMPUS_LABEL_Y_M: 18,                // a UT building has no height in the graph: its name sits this high
   HOME_LABEL_Y_M: 24,
   KIND: { blender: 'Building', home: 'Apartment', campus: 'UT building' },
@@ -391,34 +391,7 @@ export class Labels {
   makeEl() {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'v2-label'; el.tabIndex = -1;
     el.addEventListener('click', (e) => { e.stopPropagation(); if (el._it) this.open(el._it); });
-    // A name is a button over the canvas, so a wheel or a drag that starts on one never reached the camera (2026-12-17: at a
-    // 1440 x 900 laptop view the names cover much of the middle of the picture, and a scroll there did nothing). The wheel goes on
-    // to the canvas; a press that moves more than LABELS.DRAG_PX becomes the canvas's drag; a press that stays is the name's click.
-    el.style.touchAction = 'none';
-    el.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      this.canvas.dispatchEvent(new WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode,
-        clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey,
-        altKey: e.altKey, metaKey: e.metaKey, bubbles: true, cancelable: true }));
-    }, { passive: false });
-    const copy = (type, e, at) => new PointerEvent(type, { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
-      clientX: at.x, clientY: at.y, screenX: e.screenX, screenY: e.screenY, button: type === 'pointermove' ? -1 : e.button, buttons: e.buttons || 1,
-      width: e.width, height: e.height, pressure: e.pressure, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
-      bubbles: true, cancelable: true, composed: true });
-    el.addEventListener('pointerdown', (e) => {
-      el._press = { id: e.pointerId, x: e.clientX, y: e.clientY, down: e };
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    el.addEventListener('pointermove', (e) => {
-      const p = el._press;
-      if (!p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) <= LABELS.DRAG_PX) return;
-      el._press = null;
-      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
-      // the canvas takes the pointer from where it was pressed (flycam.js captures it there), then this first move
-      this.canvas.dispatchEvent(copy('pointerdown', p.down, p));
-      this.canvas.dispatchEvent(copy('pointermove', e, { x: e.clientX, y: e.clientY }));
-    });
-    for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, (e) => { if (el._press?.id === e.pointerId) el._press = null; });
+    passGestures(el, this.canvas);       // a scroll or a drag that starts on a name moves the camera (pass-gestures.js)
     this.layer.append(el);
     return el;
   }

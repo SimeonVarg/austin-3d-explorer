@@ -1,6 +1,6 @@
 /**
- * v2-names-gestures.mjs - a scroll or a drag that starts on a building's name moves the camera, and a click on a name still opens
- * its card.
+ * v2-names-gestures.mjs - a scroll or a drag that starts on a building's name or on a finder pin moves the camera, and a click on
+ * either still does its own thing (a name opens its card, a pin is selected).
  *
  *   VERIFY_GL=hardware VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-names-gestures.mjs
  *
@@ -14,7 +14,8 @@
  *   1. three wheel notches over the name change the camera's height;
  *   2. a 150 px drag pressed on the name turns the camera;
  *   3. a click on a name (no move) opens the card with that name.
- * Fails on main before the fix (1 and 2: the camera does not move).
+ *   4-6. the same three on a finder number pin ("Where should I live?"): wheel, drag, and a click selects the pin.
+ * Fails on main before the fix (1, 2, 4 and 5: the camera does not move).
  */
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
@@ -73,6 +74,51 @@ if (n) {
   const card = await page.evaluate(() => { const c = document.getElementById('card'); return c.hidden ? null : c.querySelector('h2')?.textContent; });
   console.log(`click on "${n.name}": card ${card === null ? 'closed' : `"${card}"`}`);
   check(card === n.name, 'a click on a name opens its card');
+}
+
+// the finder's number pins: the same habit (v2/maplite.js MarkerLayer, the same pass-gestures.js)
+await page.getByText('Where should I live?').first().click();
+await page.waitForFunction(() => document.querySelectorAll('.fd-pinwrap').length > 5, null, { timeout: 60000 }).catch(() => {});
+async function aPin() {
+  await page.waitForFunction(() => !document.body.classList.contains('moving'), null, { timeout: 300000 });
+  await page.waitForTimeout(1500);
+  return page.evaluate(() => {
+    for (const w of document.querySelectorAll('.fd-pinwrap')) {
+      const b = w.querySelector('.fd-pin'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!w.classList.contains('sel') && r.width > 8 && x > 100 && x < innerWidth - 480 && y > 120 && y < innerHeight - 120 && document.elementFromPoint(x, y)?.closest('.fd-pin') === b)
+        return { x, y, n: b.textContent };
+    }
+    return null;
+  });
+}
+let p = await aPin();
+check(!!p, `a shown finder pin to press on${p ? `: #${p.n} at ${p.x.toFixed(0)},${p.y.toFixed(0)}` : ''}`);
+if (p) {
+  const a = await pose();
+  await page.mouse.move(p.x, p.y);
+  for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(80); }
+  await page.waitForTimeout(2500);
+  const b = await pose();
+  console.log(`wheel over pin #${p.n}: camera height ${a.y.toFixed(1)} -> ${b.y.toFixed(1)} m`);
+  check(Math.abs(b.y - a.y) > 1, 'the wheel over a pin moves the camera');
+
+  p = await aPin();
+  const c = await pose(), selBefore = await page.evaluate(() => document.querySelector('.fd-pinwrap.sel .fd-pin')?.textContent ?? null);
+  await page.mouse.move(p.x, p.y); await page.mouse.down();
+  for (let i = 1; i <= 15; i++) { await page.mouse.move(p.x + i * 10, p.y, { steps: 1 }); await page.waitForTimeout(30); }
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  const d = await pose();
+  console.log(`drag from pin #${p.n}: camera turned by ${turned(c, d).toFixed(4)} (quaternion component)`);
+  check(turned(c, d) > 0.005, 'a drag pressed on a pin turns the camera');
+  check(await page.evaluate(() => document.querySelector('.fd-pinwrap.sel .fd-pin')?.textContent ?? null) === selBefore, 'the drag did not select a pin');
+
+  p = await aPin();
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(800);
+  const sel = await page.evaluate(() => document.querySelector('.fd-pinwrap.sel .fd-pin')?.textContent ?? null);
+  console.log(`click on pin #${p.n}: selected ${sel === null ? 'none' : '#' + sel}`);
+  check(sel === p.n, 'a click on a pin selects it');
 }
 await browser.close();
 if (errs.length) { console.log('page errors:', errs.slice(0, 3)); ok = false; }

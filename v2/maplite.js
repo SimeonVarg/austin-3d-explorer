@@ -7,6 +7,7 @@
 // What it is not: a map. Layers are only what the finder adds (geojson fills, lines and circles), drawn by v2 (main.js).
 import * as THREE from 'three';
 import { toLocal, toLonLat } from './geo.js';
+import { passGestures } from './pass-gestures.js';
 
 const C_EARTH = 40075016.686;
 const D2R = Math.PI / 180;
@@ -177,6 +178,7 @@ export class MarkerLayer {
         this._el = o.element || document.createElement('div');
         this._anchor = o.anchor || 'center'; this._offset = o.offset || [0, 0]; this._ll = null; this._on = false;
         this._el.classList.add('v2-marker');
+        passGestures(this._el, layer.map.getCanvas());     // a scroll or a drag that starts on a pin moves the camera, as on a name
       }
       setLngLat(ll) { this._ll = lngLatOf(ll); if (this._on) layer.place(this); return this; }
       getLngLat() { return this._ll; }
