@@ -22,6 +22,16 @@ water should look identical"*. This is the water layer. It is OFF for everyone u
 - **Night:** v2 has no night mode yet. The streak mechanism is in place (any bright point the mirror sees is torn into a
   vertical streak); shoreline lights in the mirror need v2's night lights first.
 
+## From the Lady Bird Lake camera (2026-12-16)
+
+The owner's favourite view (centre -97.74572, 30.26832, zoom 15.57, pitch 81.6, bearing -9.2; on his 2560 x 1300 screen the eye is
+363 m up) showed two faults of the first version: even pale stripes across the whole lake (the 23 m and 6.5 m wave layers are long,
+regular waves that a pixel still resolves 1-2 km out; Lady Bird Lake is a narrow reservoir whose wind waves are a metre or two long),
+and no towers in the water under downtown (the mirror faded out from 1.1 to 1.5 km; that water is 1.6-2.4 km away). The layers are
+now 1.6, 0.55 and 3.8 m and the mirror reaches 3.2 km. `scripts/verify/v2-water-hero.mjs` checks both and fails on the first
+version (`V2_QUERY=waterwaves=6.5,2.2,23`, `V2_QUERY=waterfar=1500`). Night (`?moment=`) is not supported yet: the moment's sky
+dome has no `sines` uniform and the water does not start (a console warning).
+
 ## Calibration (his midday photograph of Lake Austin from the Mount Bonnell lookout)
 
 Mount Bonnell is outside v2's loaded area (see below), so the calibration uses a proxy camera over Lady Bird Lake with

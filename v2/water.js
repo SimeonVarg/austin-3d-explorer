@@ -30,7 +30,10 @@ export const WATER = {
   REFLECT_GAIN: 0.48,
   // ── the wrinkles: [scale in metres per repeat, direction in degrees (compass, the way the ripples travel), speed m/s, strength] ──
   // Austin's usual wind is from the south: the main wind waves travel north. Speeds are about 0.6 x the deep-water phase speed.
-  LAYERS: [[6.5, 10, 2.0, 0.6], [2.2, 340, 1.2, 0.35], [23, 30, 3.0, 0.4]],
+  // Sized for Lady Bird Lake (2026-12-16): a narrow reservoir, a few hundred metres of fetch, so its wind waves are a metre or two
+  // long. The first set (6.5, 2.2 and 23 m) drew even pale stripes across the whole lake from the owner's Lady Bird Lake camera:
+  // the 23 m layer is a few long, regular waves that a pixel at 1-2 km still resolves (a swell no city lake has).
+  LAYERS: [[1.6, 10, 0.95, 0.6], [0.55, 340, 0.55, 0.35], [3.8, 30, 1.45, 0.15]],
   WAVE_SPREAD_DEG: 35,            // the waves in each layer travel within this many degrees of the layer's direction (wind waves: crests line up)
   SLOPE: 0.24,                    // rms wave slope per unit layer strength (Cox-Munk: ~0.15 for a 4 m/s breeze over all layers)
   DISTORT: 0.045,                 // how far a slope of 1 moves the mirror image, in screen widths
@@ -49,11 +52,15 @@ export const WATER = {
   RES_PHONE: 0.35,
   MAX_PX: 1280,                   // and never wider than this
   MSAA: 4,                        // multisampling of the mirror (desktop; 0 on the phone): no stair-stepped reflected edges
-  REFLECT_FAR_M: 2500,            // the mirror camera draws to this distance (the far shore's trees and towers; past it, haze)
+  REFLECT_FAR_M: 4500,            // the mirror camera draws to this distance (the far shore's trees and towers; past it, haze)
   // The mirror pass runs only while some water in view is nearer than this; farther water mirrors the sky alone (computed, no
   // pass), blending over the last quarter of the distance. Measured 2026-10-24: with the pass on whenever ANY piece of water was in
   // the view cone (a pond behind the towers, the lake 2 km off), views with no visible water paid for it.
-  MIRROR_FAR_M: 1500,
+  // 3200 m, not 1500: from the owner's Lady Bird Lake camera on his screen (2560 x 1300; the eye is 363 m up) the lake under the
+  // downtown towers is 1.6-2.4 km away, and the mirror fades out over the last quarter of this distance: with 1500 the water there
+  // mirrored the sky and no tower (measured 2026-12-16, scripts/verify/v2-water-hero.mjs). The pass costs no more for it at that
+  // camera (it runs anyway: the nearest lake is 0.5 km off); only a view whose nearest lake is 1.5-3.2 km away now runs it too.
+  MIRROR_FAR_M: 3200,
   MIRROR_FAR_M_PHONE: 900,
   // Phones get no mirror pass by default (the sky mirror, waves and glitter stay): on the AWS L4's phone profile (CPU 4x) the pass
   // took the lake-shore frame from 9 to 24 ms, past 60 Hz. ?watermirror=1 forces it on, ?watermirror=0 off everywhere.
@@ -79,6 +86,9 @@ WATER.SLOPE = num('waterslope', WATER.SLOPE);
 WATER.DISTORT = num('waterdistort', WATER.DISTORT);
 WATER.RES = num('waterres', WATER.RES);
 WATER.GLITTER = num('waterglitter', WATER.GLITTER);
+WATER.MIRROR_FAR_M = num('waterfar', WATER.MIRROR_FAR_M);
+// ?waterwaves=6.5,2.2,23: the layers' lengths in metres (the first set, for the check's failing run: scripts/verify/v2-water-hero.mjs)
+if (Q.get('waterwaves')) Q.get('waterwaves').split(',').map(Number).forEach((m, i) => { if (WATER.LAYERS[i] && m > 0) WATER.LAYERS[i][0] = m; });
 if (Q.get('waterstill') === '1') WATER.ANIMATE = false;
 
 if (Q.get('watermirror') === '1') WATER.MIRROR_ON_PHONE = true;

@@ -1,0 +1,115 @@
+/**
+ * v2-water-hero.mjs - the water (?water=1, v2/water.js) from the owner's Lady Bird Lake camera: no even stripes across the lake, and the
+ * downtown towers show in the water under them.
+ *
+ *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-water-hero.mjs [out dir for pictures]
+ *
+ * Why (2026-12-16): the water's first wave set (6.5, 2.2 and 23 m long) drew even pale stripes across the whole lake from that camera,
+ * and its mirror faded out from 1.1 to 1.5 km, so the water under the towers (1.6-2.4 km out at his screen size) mirrored only the sky.
+ *
+ * At the Lady Bird Lake camera, waves frozen, 2560 x 1300 at ratio 1 (his screen):
+ *   1. stripes: in the far part of the lake (FAR_M, 1.6-2.4 km from the camera: the water under the downtown towers), the frame with the waves on minus the frame
+ *      with them flat (slope 0), rms over the water's pixels, is at most TEXTURE. Ripples a metre or two long average out inside a
+ *      pixel there; long regular waves do not, and they are the stripes (measured: 1.1 now, 3.5 with the first set). The rows' own
+ *      wobble (each row's mean minus its 9 neighbours') is printed too.
+ *   2. towers in the water: in the same far part of the lake, the share of water pixels that change by at
+ *      least 8 when the mirror is switched off is at least MIRROR.
+ * Fails on the first set: V2_QUERY=waterwaves=6.5,2.2,23 (1) and V2_QUERY=waterfar=1500 (2).
+ * Runs on any renderer (it reads colours, not speed).
+ */
+import fs from 'node:fs';
+import { chromium } from 'playwright-core';
+import { launch, BASE } from './chrome.mjs';
+
+const LIM = { TEXTURE: +(process.env.WATER_TEXTURE || 2.2), MIRROR: +(process.env.WATER_MIRROR || 0.1), FAR_M: [1600, 2400] };
+const HERO = { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 };   // the Lady Bird Lake shot
+const OUT = process.argv[2] || '';
+if (OUT) fs.mkdirSync(OUT, { recursive: true });
+const W = 2560, H = 1300;   // the owner's screen (CLAUDE.md rule 10): the map's zoom puts the eye at a distance that depends on it
+const browser = await launch(chromium, { maxMs: 900000 });
+const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
+const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0&fade=0&adapt=0&steady=0&water=1&waterstill=1${process.env.V2_QUERY ? '&' + process.env.V2_QUERY : ''}`, { waitUntil: 'load', timeout: 180000 });
+await page.waitForFunction(() => window.__v2 && window.__v2.ready, null, { timeout: 600000 });
+await page.evaluate(() => window.__v2.ready);
+await page.evaluate(() => window.cancelGraphicsAutoDetect && window.cancelGraphicsAutoDetect());
+await page.waitForFunction(() => window.__v2.water && window.__v2.water(), null, { timeout: 120000 });
+await page.evaluate((h) => window.__v2.map.jumpTo(h), HERO);
+// the Blender tiles in view load (their towers are what the far water must mirror)
+for (let i = 0; i < 120; i++) {
+  await page.waitForTimeout(500);
+  if (i > 6 && await page.evaluate(() => { const t = window.__v2.tiles(); return !t || (!t.loading && !t.wanting); })) break;
+}
+await page.waitForTimeout(1500);
+
+const r = await page.evaluate(({ farM }) => {
+  const v = window.__v2, R = v.renderer, gl = R.getContext(), s = v.scene, wat = v.water();
+  const groups = wat.planes.map((P) => P.group), U = wat.planes.map((P) => P.mat.uniforms);
+  const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  const grab = () => {
+    wat.planes.forEach((P) => { P.lastView = null; });   // the mirror is drawn again for this render
+    R.setRenderTarget(null); R.render(s, v.camera);
+    const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px;
+  };
+  const full = grab();
+  // the whole frame with the waves flat (slope 0); the water alone, flat; and nothing at all (the two make the water's mask)
+  const slope = U.map((u) => u.slope.value); U.forEach((u) => { u.slope.value = 0; });
+  const fullFlat = grab();
+  const vis = s.children.map((o) => o.visible);
+  s.children.forEach((o) => { o.visible = groups.includes(o); });
+  const flat = grab();
+  U.forEach((u, i) => { u.slope.value = slope[i]; });
+  s.children.forEach((o) => { o.visible = false; });
+  const none = grab();
+  s.children.forEach((o, i) => { o.visible = vis[i]; });
+  // the mirror off (the far distance 0), everything drawn
+  const far = wat.WATER.MIRROR_FAR_M;
+  wat.WATER.MIRROR_FAR_M = 0; U.forEach((u) => { u.mirrorFar.value = 0; });
+  const nomirror = grab();
+  wat.WATER.MIRROR_FAR_M = far; U.forEach((u) => { u.mirrorFar.value = far; });
+  const final = grab();
+  const lum = (a, i) => (a[i] + a[i + 1] + a[i + 2]) / 3;
+  // water pixels: where the water alone differs from nothing, AND the full frame shows it (not under a bridge or a tower)
+  const isWater = (i) => Math.abs(lum(flat, i) - lum(none, i)) > 4 && Math.abs(lum(full, i) - lum(flat, i)) < 60;
+  const rows = [];   // gl rows (0 = bottom)
+  for (let y = 0; y < h; y++) {
+    let n = 0, d = 0;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (isWater(i)) { n++; d += lum(full, i) - lum(fullFlat, i); } }
+    if (n >= 80) rows.push({ y, n, d: d / n });
+  }
+  // 1. stripes: rms of each water row's mean minus the mean of its 9 neighbours (only rows with neighbours on both sides)
+  let ss = 0, k = 0;
+  for (let j = 4; j < rows.length - 4; j++) {
+    if (rows[j + 4].y - rows[j - 4].y !== 8) continue;
+    let m = 0; for (let q = -4; q <= 4; q++) m += rows[j + q].d;
+    ss += (rows[j].d - m / 9) ** 2; k++;
+  }
+  // 2. the far water (FAR_M from the camera: under the downtown towers) changes when the mirror goes off
+  // each pixel's distance: the camera's ray through it meets the water plane (y = 0)
+  const T = v.THREE, cam = v.camera, o = new T.Vector3().setFromMatrixPosition(cam.matrixWorld), p = new T.Vector3();
+  const distAt = (x, y) => { p.set(((x + 0.5) / w) * 2 - 1, ((y + 0.5) / h) * 2 - 1, 0.5).unproject(cam).sub(o); return p.y < 0 ? (o.y / -p.y) * p.length() : Infinity; };
+  let fn = 0, fc = 0, tex = 0, dmin = Infinity, dmax = 0, dsum = 0;
+  for (const { y } of rows) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4; if (!isWater(i)) continue;
+    const dd = distAt(x, y); dmin = Math.min(dmin, dd); dmax = Math.max(dmax, dd); if (dd < farM[0] || dd > farM[1]) continue;
+    fn++; const dm = Math.abs(lum(final, i) - lum(nomirror, i)); dsum += dm; if (dm >= 8) fc++;
+    tex += (lum(full, i) - lum(fullFlat, i)) ** 2;
+  }
+  const toPng = (px) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); const d = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) d.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); g.putImageData(d, 0, 0); return c.toDataURL('image/png'); };
+  return { waterRows: rows.length, stripeRows: k, stripes: k ? Math.sqrt(ss / k) : null, farPx: fn, farMirror: fn ? fc / fn : null, farMirrorMean: fn ? dsum / fn : null, farTexture: fn ? Math.sqrt(tex / fn) : null, waterM: [Math.round(dmin), Math.round(dmax)], eye: o.toArray().map(Math.round),
+    query: location.search, pics: { final: toPng(final), nomirror: toPng(nomirror), flat: toPng(fullFlat) } };
+}, { farM: LIM.FAR_M });
+
+if (OUT) for (const [k, d] of Object.entries(r.pics)) fs.writeFileSync(`${OUT}/water-${k}.png`, Buffer.from(d.split(',')[1], 'base64'));
+delete r.pics;
+await browser.close();
+console.log(JSON.stringify(r));
+const fails = [];
+if (errs.length) fails.push('page errors: ' + errs.slice(0, 3).join(' | '));
+if (!r.waterRows || r.stripeRows < 20) fails.push(`too little water in view (${r.waterRows} rows)`);
+if (!(r.farTexture <= LIM.TEXTURE)) fails.push(`stripes across the far lake: wave texture ${r.farTexture?.toFixed(2)} > ${LIM.TEXTURE} (row wobble ${r.stripes?.toFixed(2)})`);
+if (!(r.farMirror >= LIM.MIRROR)) fails.push(`the far lake mirrors nothing: ${(100 * (r.farMirror || 0)).toFixed(1)} % of its pixels change with the mirror off (< ${100 * LIM.MIRROR} %)`);
+console.log(`far wave texture ${r.farTexture?.toFixed(2)} (max ${LIM.TEXTURE}), row wobble ${r.stripes?.toFixed(2)} | far water changed by the mirror ${(100 * (r.farMirror || 0)).toFixed(1)} % (min ${100 * LIM.MIRROR} %)`);
+if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
+console.log('PASS');
