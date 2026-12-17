@@ -10,7 +10,10 @@
  * 3. no row's middle lies inside a campus outline or a downtown block (they already stand there: a row there would be a double)
  * 4. ?east=0 draws none of them (the switch reaches the worker)
  * 5. at least 1,500 rows lie north, south or west of the centre (the frames past East Austin; the bake before them had none)
- * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there).
+ * 6. at least 100 rows carry a height from the 2021 laser scan (src lidar21: built since the City's 2017 outlines), the three
+ *    largest of them stand (they are in check 2's list), and no 2017 City row's middle lies inside one (the scan's building
+ *    replaced it: a row there would be a pulled-down building standing inside the new one)
+ * On the code before this branch, 1, 2 and 4's first half fail (no rows, flat ground there); on the bake before the scan, 6 fails.
  */
 import { chromium } from 'playwright-core';
 import { readFile } from 'node:fs/promises';
@@ -20,7 +23,9 @@ const data = JSON.parse(await readFile(new URL('../../data/outer/east_massing.js
 const mid = (r) => { const ring = r.g[0]; const n = ring.length - 1; return [ring.slice(0, n).reduce((s, p) => s + p[0], 0) / n, ring.slice(0, n).reduce((s, p) => s + p[1], 0) / n]; };
 const inBox = (f, [x, y]) => f.minlon <= x && x <= f.maxlon && f.minlat <= y && y <= f.maxlat;
 const byArea = [...data.rows].sort((a, b) => b.a - a.a);
-const picks = [...byArea.slice(0, 5), ...Object.values(data.more_frames || {}).map((f) => byArea.find((r) => inBox(f, mid(r)))).filter(Boolean)];
+const lidar = byArea.filter((r) => r.src === 'lidar21');
+const picks = [...byArea.slice(0, 5), ...Object.values(data.more_frames || {}).map((f) => byArea.find((r) => inBox(f, mid(r)))).filter(Boolean),
+  ...lidar.slice(0, 3)];
 // a point INSIDE the outline (a courtyard block's vertex mean lies in its courtyard): the middle of the widest span of the outline
 // along the line of latitude through its vertex mean
 const inner = (r) => {
@@ -61,6 +66,9 @@ const downtown = JSON.parse(await readFile(new URL('../../data/outer/downtown_ma
 const theirs = [...campus.features.filter((f) => f.geometry).flatMap((f) => ringsOf(f.geometry)), ...downtown.rows.filter((r) => r.g).flatMap((r) => ringsOf(r.g))];
 const doubles = data.rows.filter((r) => { const [x, y] = mid(r); return theirs.some((t) => inRing(x, y, t)); });
 check(doubles.length === 0, `rows whose middle is inside a campus outline or a downtown block: ${doubles.length}${doubles.length ? ' (' + doubles.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
+check(lidar.length >= 100, `rows with a 2021 laser-scan height: ${lidar.length}`);
+const stale = data.rows.filter((r) => r.src === 'city' && lidar.some((l) => { const [x, y] = mid(r); return inRing(x, y, l.g[0]); }));
+check(stale.length === 0, `2017 City rows standing inside a 2021 scan building: ${stale.length}${stale.length ? ' (' + stale.slice(0, 3).map((r) => r.id).join(', ') + ')' : ''}`);
 const off = await load('&east=0');
 check(!off.stats.eastRows, `?east=0: ${off.stats.eastRows || 0} rows`);
 check(off.h.every((h, i) => h < 0.5 * big[i].h), `?east=0: all ${big.length} are flat again (${off.h.map((h) => h.toFixed(0)).join(', ')} m)`);
