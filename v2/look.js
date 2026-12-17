@@ -182,6 +182,10 @@ export const LOOK = {
     LID: true,                  // walls under a pitched roof get a flat top at the eave: hidden under the roof, it closes the corners
                                 // a roof part does not reach (they were holes into the building)
     LID_DROP_M: 0.15,           // ...that far below the eave, so it never meets the roof's eave line at one depth (no flicker there)
+    // An outline the rectangles cannot cover (a slanted wall, a bay, more wings) gets its own hipped roof: every wall's slope at
+    // PITCH, hips over outside corners, valleys over inside ones (v2/skeleton.js, the outline's straight skeleton). ?skeleton=0 = flat
+    SKELETON: typeof location === 'undefined' || new URLSearchParams(location.search).get('skeleton') !== '0',
+    SKELETON_SIMPLIFY_M: 0.6,   // the campus outlines' jogs under this are dropped first (the outer blocks use OUTER_SIMPLIFY_M)
   },  // the campus file's plain buildings take their roof colour from the same aerial, by the same rule as OUTER_ROOFS
   // (data/campus_roofs.json, scripts/campus_roofs.py), instead of the hue of their surveyed 'rd' at the plain roof's brightness, which
   // drew pastel lilac, pink and peach roofs under the opening flight's last picture. ?campusroofs=0 = the old rd hue

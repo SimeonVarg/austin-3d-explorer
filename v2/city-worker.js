@@ -8,6 +8,7 @@
 import { ShapeUtils, Vector2 } from './vendor/three/build/three.core.js';
 import { toLocal, tileOf, setOrigin } from './geo.js';
 import { GROUND_LOOK } from './street-look.js';
+import { hipRoof, simplifyRing } from './skeleton.js';
 
 const DATA = (p) => new URL('../data/' + p, import.meta.url).href;
 const SOURCES = {
@@ -251,6 +252,24 @@ function pitchedRoof(buf, R, y0, y1, wallC, roofC, P) {
   face([E[1], E[2], K[1]], hip ? roofC : wallC); face([E[3], E[0], K[0]], hip ? roofC : wallC);
 }
 
+// A hipped roof over any outline (v2/skeleton.js: every wall's slope at one pitch, hips and valleys where they meet): each strip is
+// drawn with its own wall's plane normal, so one slope shades as one face. roof: { sk, eave, slope } (pitchedOf).
+function skeletonRoof(buf, roof, roofC) {
+  const { sk, eave, slope } = roof, P = sk.ccw;
+  for (const f of sk.faces) {
+    const a = P[f.e], b = P[(f.e + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
+    const k = Math.hypot(slope, 1), n = [Math.round(-slope * nx / k * 127), Math.round(127 / k), Math.round(-slope * nz / k * 127)];
+    // a face is one polygon in its plane (often not convex: it bends where a neighbour's hip or valley does)
+    const pts = f.pts.map((q) => [q[0], eave + slope * q[2], q[1]]), i0 = buf.n;
+    for (const p of pts) { buf.pos.push(...p); buf.nrm.push(...n); buf.col.push(...roofC); buf.fac.push(-1, -1); }
+    for (const t of ShapeUtils.triangulateShape(f.pts.map((q) => new Vector2(q[0], q[1])), [])) {
+      // wound to face up: y of (B-A) x (C-A) > 0
+      const [A, B, C] = t.map((k) => pts[k]), up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]);
+      if (up >= 0) buf.idx.push(i0 + t[0], i0 + t[1], i0 + t[2]); else buf.idx.push(i0 + t[0], i0 + t[2], i0 + t[1]);
+    }
+  }
+}
+
 // ── buildings ──────────────────────────────────────────────────────────
 async function buildBuildings() {
   const OR = LOOK.OUTER_ROOFS || { ON: false }, roofsP = OR.ON ? getJSON(SOURCES.roofs).catch(() => ({})) : Promise.resolve({});
@@ -275,7 +294,7 @@ async function buildBuildings() {
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
   const out = new Map();
   let nGarages = 0, nShops = 0, nFloors = 0; const nTyped = {};
-  let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0;
+  let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nPitched = 0, nSkeleton = 0;
   // a pitched roof where the scan measured one (LOOK.PITCHED): one outline, no holes, close to a rectangle, not a tall block
   const pitchedOf = (s, polys, h, maxArea = LOOK.PITCHED && LOOK.PITCHED.MAX_AREA_M2, simplifyM, angleTol, maxParts) => {
     const P = LOOK.PITCHED;
@@ -283,7 +302,16 @@ async function buildBuildings() {
     const ring = polys[0][0], R = rectOf(ring);
     if (!R || Math.abs(area(ring)) > maxArea) return null;
     const parts = R.k >= P.RECT_MIN ? [R] : coverOrtho(ring, R, maxParts || P.MAX_PARTS, simplifyM, angleTol);
-    if (!parts) return null;
+    if (!parts) {
+      // not a few rectangles (a slanted wall, a bay, many wings): the outline's own hipped roof (LOOK.PITCHED.SKELETON), its slope
+      // lowered as the rectangles' is when the roof would be more than MAX_RISE_SHARE of the building
+      if (!P.SKELETON) return null;
+      const sk = hipRoof(simplifyRing(ring, simplifyM ?? P.SKELETON_SIMPLIFY_M), { start: -P.OVERHANG_M });
+      if (!sk || !(sk.tEnd > 0)) return null;
+      const rise = Math.min(sk.tEnd * P.PITCH, h * P.MAX_RISE_SHARE);
+      nSkeleton++;
+      return { sk, eave: h - rise, slope: rise / sk.tEnd };
+    }
     // the widest part's ridge is the building's top; a narrower wing's ridge is lower by the same pitch
     const bMax = Math.max(...parts.map((q) => q.b)), rise = Math.min(bMax * P.PITCH, h * P.MAX_RISE_SHARE);
     return { parts, eave: h - rise, ridge: (q) => h - rise + rise * q.b / bMax };
@@ -330,7 +358,7 @@ async function buildBuildings() {
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
     const storeyM = top >= LOOK.FACADE.MIN_HEIGHT_M ? H / (FLOORS || Math.max(1, Math.round(H / cls[1]))) : 0;
     FLOORS = 0;
-    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, LOOK.PITCHED.LID ? LOOK.PITCHED.LID_DROP_M : true); for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
+    if (roof) { extrude(buf, polys[0], 0, roof.eave, wallC, roofC, storeyM, LOOK.PITCHED.LID ? LOOK.PITCHED.LID_DROP_M : true); if (roof.sk) skeletonRoof(buf, roof, roofC); else for (const q of roof.parts) pitchedRoof(buf, q, roof.eave, roof.ridge(q), wallC, roofC, LOOK.PITCHED); nPitched++; }
     else for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
   };
@@ -392,7 +420,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, pitchedOuter: nPitchedOuter, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, southBankHouses: nSmall, eastRows: nEast, photoRoofs: nRoofs, pitchedRoofs: nPitched, pitchedOuter: nPitchedOuter, skeletonRoofs: nSkeleton, garages: nGarages, shops: nShops, types: nTyped, osmFloors: nFloors, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
