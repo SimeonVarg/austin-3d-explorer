@@ -56,7 +56,9 @@ for (const [name, x, y, want] of [['Housing Authority block, South Congress (21 
 // 5. the scan file's frame is bigger than its data (none north of 30.2813, south of 30.2541): 0 there is 'no data', and until
 //    Dec 17 (later) the bakes read it as 'pulled down' or left it to a bake that cannot see it
 for (const [name, x, y] of [['Dobie mall block, Guadalupe at 21st (22 m)', -97.74059, 30.2829],
-  ['South Lamar / Barton Springs block (15 m)', -97.7473, 30.2527], ['block below the south bank, west of South 1st (25 m)', -97.7512, 30.2521]]) {
+  ['South Lamar / Barton Springs block (15 m)', -97.7473, 30.2527], ['block below the south bank, west of South 1st (25 m)', -97.7512, 30.2521],
+  // ...and a big outline is no longer dropped whole for a small drawn building at its corner (bake: rest_of())
+  ['parking garage on South 1st by Barton Springs Rd (26 m; two small south-bank buildings at its corner)', -97.74683, 30.25364]]) {
   const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
   check(hit.length > 0, `5. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
 }
