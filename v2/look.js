@@ -134,7 +134,12 @@ export const LOOK = {
   // crossings, I-35's upper deck) is a raised deck with a concrete edge, an underside and a shadow, instead of a flat strip on the
   // water. The ground is flat at y = 0 (no elevation model), so the deck stands DECK_M above it and comes down over RAMP_M of the
   // road that continues past each end (an approach embankment). Shorter bridges (creek crossings at street grade) stay flat.
-  BRIDGE: { ON: true, MIN_RUN_M: 100, DECK_M: 6, THICK_M: 1.8, RAMP_M: 70, SIDE: '#9a968d', UNDER: '#4a4844' },
+  // TOP: the deck's top. Once the ground photograph is in, the flat road strips are hidden and the photo shows every road, and on
+  // the decks it shows pale concrete; in the road's asphalt colour (#38393b) each I-35 overpass stood up from the Lady Bird Lake
+  // camera as a dark slab in the pale highway. Fitted 2026-12-17 so a deck draws as the photo of the same road beside it does
+  // (that camera, midday, scripts/verify/v2-bridges-screen.mjs: I-35 mean difference 2.5, 4.2, 1.7 of 255; asphalt -34, -30, -27).
+  // null = the road's colour.
+  BRIDGE: { ON: true, MIN_RUN_M: 100, DECK_M: 6, THICK_M: 1.8, RAMP_M: 70, SIDE: '#9a968d', UNDER: '#4a4844', TOP: '#5a5854' },
 
   // ── plain buildings (the extrusions the Blender models replace) ─────
   // linear ~0.15 / ~0.12: under the Standard view (#512) the old 0.20 / 0.16 (#7d7a73 / #6f6c66, picked under Neutral's highlight
