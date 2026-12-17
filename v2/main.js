@@ -997,7 +997,7 @@ const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
-  lodHeight: () => Math.floor(innerHeight * DPR) });
+  lodHeight: () => Math.floor(innerHeight * DPR), plain: ground });
 
 function geometryOf(t, normals) {
   const g = new THREE.BufferGeometry();

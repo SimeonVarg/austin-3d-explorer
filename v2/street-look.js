@@ -36,6 +36,10 @@ export const GROUND_LOOK = {
   LIVE_PAUSE_MS: 60000,
   ANISOTROPY: 16,               // capped by the graphics card
   HIDE_RIBBONS: true,           // the photograph has the real roads and paths, so the drawn road/sidewalk bands go once it is in
+  SEAM_M: 0.01,                 // every tile is drawn this much larger on each side: the float rounding of two tiles' shared edge left
+                                // hairline cracks where the plain ground showed through (2026-12-17: 91 pixels in the Lady Bird Lake view)
+  PLAIN_SKIP: true,             // the plain ground is not shaded where the photograph is sure to cover it (speed only: same picture)
+  PLAIN_SKIP_INSET: 1,          // ...metres in from the edge of the root tiles' rectangle
 };
 
 export const STREET_LOOK = {

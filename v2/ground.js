@@ -26,7 +26,7 @@ const DATA = new URL('./data/aerial/', import.meta.url).href;
 
 // lodHeight: the canvas height in pixels the aerial's detail is chosen for (main.js passes the FULL-resolution height, so the
 // adaptive resolution's smaller canvas in motion does not swap the ground's tiles back and forth)
-export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height }) {
+export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height, plain = null }) {
   addCredits();
   // the street furniture (street.js) comes with the ground, so main.js keeps one hook
   try { installStreet({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 street]', e.message); }
@@ -247,8 +247,8 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     m.onBeforeCompile = (sh) => patch(sh, false);   // (three.js passes the renderer as a second argument: it must not be read as `array`)
     m.customProgramCacheKey = () => (near ? 'v2-aerial-1-gn' : 'v2-aerial-1');
     const mesh = new THREE.Mesh(quad, m);
-    mesh.position.set(n.x0, 0, n.z0);
-    mesh.scale.set(n.x1 - n.x0, 1, n.z1 - n.z0);
+    mesh.position.set(n.x0 - G.SEAM_M, 0, n.z0 - G.SEAM_M);
+    mesh.scale.set(n.x1 - n.x0 + 2 * G.SEAM_M, 1, n.z1 - n.z0 + 2 * G.SEAM_M);
     mesh.renderOrder = 0.5 + n.z * 0.01;     // above the plain ground (0), finer levels over coarser, under the roads (1)
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false; mesh.updateMatrix();
@@ -323,7 +323,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         let i = 0;
         for (const n of list) {
           n.used = t; if (i >= max) continue;
-          const o = i * 16; e.fill(0, o, o + 16); e[o] = n.x1 - n.x0; e[o + 5] = 1; e[o + 10] = n.z1 - n.z0; e[o + 12] = n.x0; e[o + 14] = n.z0; e[o + 15] = 1;
+          const o = i * 16, k = G.SEAM_M; e.fill(0, o, o + 16); e[o] = n.x1 - n.x0 + 2 * k; e[o + 5] = 1; e[o + 10] = n.z1 - n.z0 + 2 * k; e[o + 12] = n.x0 - k; e[o + 14] = n.z0 - k; e[o + 15] = 1;
           la[i++] = n.layer;
         }
         im.count = i;
@@ -346,7 +346,43 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   const group = new THREE.Group(); group.name = 'aerial ground';
   scene.add(group);
   const prevHook = scene.onBeforeRender;
-  scene.onBeforeRender = function (r, s, cam, target) { prevHook.call(this, r, s, cam, target); if (cam === camera && !target) update(); };
+  scene.onBeforeRender = function (r, s, cam, target) { prevHook.call(this, r, s, cam, target); mainRender = cam === camera && !target; if (mainRender) update(); };
+  let mainRender = false;
+
+  // ── the plain ground under the photograph (main.js's \`ground\`, drawn first, then painted over by the tiles): once every root tile
+  //    is in, a tile is drawn over every ground point inside the roots' rectangle that the camera sees (show(): each wanted tile, or
+  //    its nearest ready ancestor, and a root is never evicted). There the plain ground's pixels were lit, shadowed and then hidden:
+  //    2.9 of 23 GPU ms a frame at the Lady Bird Lake camera, 2560 x 1300 (2026-12-17). Its shader now stops at its first line inside
+  //    that rectangle (G.PLAIN_SKIP_INSET metres in from the edge), and only in the render update() chose the tiles for (the main
+  //    camera, to the screen): a mirror, a probe or a render target keeps the full plain ground. A pixel whose footprint reaches the edge
+//    is kept (with multisampling a pixel is shaded once for all its samples: at the horizon the edge was a line of sky). Same picture.
+//    ?plainskip=0 = off.
+  const skip = { value: new THREE.Vector4(0, 0, -1, -1) };   // x0, z0, x1, z1 (x1 < x0 = off)
+  let rootBox = null, skipOn = true;
+  if (plain && G.PLAIN_SKIP && params.get('plainskip') !== '0') {
+    const m = plain.material;
+    const prevCompile = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      if (prevCompile) prevCompile(sh, r);
+      sh.uniforms.gPlainSkip = skip;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPlainXZ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlainXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPlainXZ;\nuniform vec4 gPlainSkip;')
+        .replace('void main() {', `void main() {
+  {   // (ground.js: the photograph covers it; a pixel that reaches the edge is kept: with multisampling it is shaded once for all its samples)
+    vec2 v2fw = 2.0 * fwidth(vPlainXZ);
+    if (all(greaterThan(vPlainXZ - v2fw, gPlainSkip.xy)) && all(lessThan(vPlainXZ + v2fw, gPlainSkip.zw))) discard;
+  }`);
+    };
+    const prevKey = m.customProgramCacheKey.bind(m);
+    m.customProgramCacheKey = () => prevKey() + '|v2-plain-skip';
+    m.needsUpdate = true;
+    const prevPlain = plain.onBeforeRender;
+    plain.onBeforeRender = function (...a) {
+      prevPlain.apply(this, a);
+      if (mainRender && rootBox && skipOn) skip.value.copy(rootBox); else skip.value.set(0, 0, -1, -1);
+    };
+  }
 
   function update() {
     if (!state.index) return;
@@ -361,6 +397,10 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       if (state.baseReady && G.HIDE_RIBBONS) hideRibbons = true;
     }
     if (hideRibbons) for (const m of [...city.roads, ...city.sidewalks]) m.visible = false;
+    if (!rootBox && state.roots.length && state.roots.every((n) => n.state === 'ready')) {
+      const r = state.roots, k = G.PLAIN_SKIP_INSET;
+      rootBox = new THREE.Vector4(Math.min(...r.map((n) => n.x0)) + k, Math.min(...r.map((n) => n.z0)) + k, Math.max(...r.map((n) => n.x1)) - k, Math.max(...r.map((n) => n.z1)) - k);
+    }
     if (up) evict();
     if (state.ready.length) redraw();      // more uploads wait: draw again next frame
   }
@@ -409,8 +449,10 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       liveOk: state.liveOk, liveFail: state.liveFail, localOk: state.localOk, localFail: state.localFail,
       livePaused: performance.now() < state.livePausedUntil, lod: LOD, maxZoom: MAXZ, anisotropy: ANISO,
       gpuTiles: [...state.nodes.values()].filter((n) => n.state === 'ready').length,
+      plainSkip: rootBox ? rootBox.toArray().map((v) => +v.toFixed(1)) : null,
     }),
     uniforms: U,
+    setPlainSkip: (on) => { skipOn = !!on; redraw(); },   // (for the check: the same page with and without)
     // what is drawn, nearest first: [key, state, distance m] (for the verify scripts)
     shownList: () => [...state.shown].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
     selectedList: () => [...state.selected].sort((a, b) => a.d - b.d).map((n) => [n.key, n.state, +n.d.toFixed(1)]),
