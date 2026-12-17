@@ -2,7 +2,7 @@
  * v2-plain-skip.mjs - the plain ground is not shaded under the aerial photograph (v2/ground.js, GROUND_LOOK.PLAIN_SKIP), and the
  * picture is the same.
  *
- *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-plain-skip.mjs [--size 2560x1300] [--dir v2] [--phone]
+ *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-plain-skip.mjs [--size 2560x1300] [--dir v2] [--phone] [--query moment=IMG_1855]
  *   (--phone: 390 x 844 at ratio 3, touch, an iPhone's user agent, so the app takes its phone path)
  *
  * One page at the owner's screen (2560 x 1300, ratio 1), three cameras (the Lady Bird Lake view, a steep downtown view, a low street
@@ -21,6 +21,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : pr
 const [W, H] = arg('--size', '2560x1300').split('x').map(Number);
 const DIR = arg('--dir', 'v2');
 const PHONE = process.argv.includes('--phone');
+const QUERY = arg('--query', '');
 const PIX_MAX = 40, RATIO_MAX = 0.5, REPS = 4, N = 8;
 const CAMS = [
   ['Lady Bird Lake', { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 }],
@@ -34,7 +35,7 @@ const page = await (await browser.newContext(PHONE ? { viewport: { width: 390, h
   : { viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(`${BASE.replace(/\/$/, '')}/${DIR}/?intro=0`, { waitUntil: 'load', timeout: 180000 });
+await page.goto(`${BASE.replace(/\/$/, '')}/${DIR}/?intro=0${QUERY ? '&' + QUERY : ''}`, { waitUntil: 'load', timeout: 180000 });
 await page.waitForFunction(() => window.__v2 && window.__v2.ready && window.__v2ground, null, { timeout: 240000 });
 await page.evaluate(() => window.__v2.ready);
 await page.evaluate(() => window.cancelGraphicsAutoDetect && window.cancelGraphicsAutoDetect());
@@ -99,7 +100,7 @@ for (const [name, cam] of CAMS) {
     ` (same frame twice: ${r.noise ?? '-'})` + (process.env.WHERE ? ' WHERE' + JSON.stringify(r.at) : '') + (r.gpu ? `; GPU ms, plain ground alone ${r.gpu.plainOff} -> ${r.gpu.plainOn}, whole frame ${r.gpu.frameOff} -> ${r.gpu.frameOn}` : '; no GPU timer (timing not checked)'));
 }
 await browser.close();
-console.log(`v2-plain-skip at ${PHONE ? '390x844 @3 (phone)' : `${W}x${H} @1`} (${DIR}):`);
+console.log(`v2-plain-skip at ${PHONE ? '390x844 @3 (phone)' : `${W}x${H} @1`} (${DIR}${QUERY ? ' ?' + QUERY : ''}):`);
 for (const l of out) console.log('  ' + l);
 if (errors.length) { console.log('  page errors:', errors.slice(0, 3).join(' | ')); }
 console.log(fail ? `FAIL (${fail} of ${CAMS.length} views)` : 'PASS');
