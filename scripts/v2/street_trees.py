@@ -47,6 +47,9 @@ EXTRA_GRIDS = {
     'south': {'w': -97.762062, 'e': -97.725688, 'n': 30.262, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857},
     'west': {'w': -97.771812, 'e': -97.752312, 'n': 30.296269, 's': 30.262, 'dlon': 0.00325, 'dlat': 0.002857},
     'east': {'w': -97.725688, 'e': -97.706188, 'n': 30.296269, 's': 30.244858, 'dlon': 0.00325, 'dlat': 0.002857},
+    # (2026-12-16 night) the north band, the first grid's north edge (about 32nd Street) up to BOX's: Hyde Park, North University,
+    # Cherrywood, Heritage. The campus landing looks north-east, and every tree stopped on a straight line across that view.
+    'north': {'w': -97.771812, 'e': -97.706188, 'n': 30.310554, 's': 30.296269, 'dlon': 0.00325, 'dlat': 0.002857},
 }
 # which of them the app ships (--grids): all three since 2026-12-16 evening, once a phone draws far crowns as cards (TREE_LOOK.CARDS.PHONE).
 # Measured at the Lady Bird Lake camera, this Mac, interleaved loads: south adds 11,501 crowns, west + east 33,800 more (69,884 trees
@@ -311,7 +314,11 @@ def extend(a):
     n['detected'] += len(new); n['detected_dup'] += added['detected_dup']
     n['dropped_inside_buildings'] += added['dropped_inside_buildings']
     city['counts'] = n
-    city['counts_aerial_extension'] = {**added, 'detected_new': len(new), 'grids': {k: EXTRA_GRIDS[k] for k in names}}
+    prev = city.get('counts_aerial_extension') or {}
+    ext = {**added, 'detected_new': len(new), 'grids': {k: EXTRA_GRIDS[k] for k in names}}
+    if prev and set(names).isdisjoint(prev.get('grids', {})):   # a later run on new grids adds to the earlier one's counts
+        ext = {k: prev.get(k, 0) + ext[k] for k in ('detected_dup', 'dropped_inside_buildings', 'detected_new')} | {'grids': {**prev['grids'], **ext['grids']}}
+    city['counts_aerial_extension'] = ext
     city['trees'] = [v for t in old + new for v in t]
     json.dump(city, open(path, 'w'), separators=(',', ':'))
     print(json.dumps({k: v for k, v in city['counts_aerial_extension'].items() if k != 'grids'}))
