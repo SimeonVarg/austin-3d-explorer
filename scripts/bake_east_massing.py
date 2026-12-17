@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""bake_east_massing.py -- East Austin (east of I-35), as plain blocks.
+"""bake_east_massing.py -- East Austin and East Riverside (east of I-35), as plain blocks.
 
     City of Austin building footprints 2017 (ArcGIS feature service, the one
     scripts/bake_massing.py already reads; ELEVATION - BASE_ELEVATION = height)
@@ -41,8 +41,8 @@ CITY_URL = ("https://services.arcgis.com/0L95CJ0VTaxqcmED/ArcGIS/rest/services/"
 UA = {"User-Agent": "austin-3d-explorer bake (github.com/SimeonVarg/austin-3d-explorer)"}
 FT = 0.3048
 
-# I-35 to Airport Blvd / Pleasant Valley, the lake to 38th 1/2 St
-FRAME = dict(minlon=-97.7370, minlat=30.2450, maxlon=-97.6950, maxlat=30.2950)
+# I-35 to Airport Blvd / Pleasant Valley, Oltorf (East Riverside, south of the lake) to 38th 1/2 St
+FRAME = dict(minlon=-97.7450, minlat=30.2250, maxlon=-97.6950, maxlat=30.2950)
 SOUTHBANK_FRAME = dict(minlon=-97.7640, minlat=30.2500, maxlon=-97.7320, maxlat=30.2640)   # bake_southbank_massing.py owns it
 # I-35's east edge (data/roads.geojson, the I 35 ways: the largest longitude in each 0.005-degree band of latitude): a centre
 # west of it is downtown's or campus's, never this bake's (north of downtown the highway bends east past the stadium)
