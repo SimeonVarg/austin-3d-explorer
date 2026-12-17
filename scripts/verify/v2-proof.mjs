@@ -16,6 +16,12 @@
  *   3. COLLATERAL    outside the target (its box, padded by PAD_PX) more than MAX_COLLATERAL_PCT of the pixels changed
  *                    by over BIG_DIFF: the job broke or moved something else. Two loads of the SAME code measured
  *                    0.0 % here (2026-12-16, hero); a changed tile rebuilds its neighbours, so read the sheet too.
+ *   4. SLOWER        the view's frame costs more than SLOWER_SHARE + SLOWER_MS over the before frame (each side: the min of
+ *                    BENCH_REPS reps of BENCH_N back-to-back renders + a 1-pixel read, so the GPU's work is in the time).
+ *                    The owner's phone and laptop must still run the city (rule 16); one honest tower costs well under a
+ *                    millisecond (all ~60 Blender buildings at the hero camera: 6-7 ms of a 28 ms frame, Iris 655, 2026-12-16).
+ *                    The two pages are timed in alternating reps; a SLOWER near the line, run once more.
+ *                    The frame's triangles are printed beside it (not a fail: read them against the building's package).
  * It passes nothing on taste: the owner's eye decides (CLAUDE.md rules 10, 15, 16). It writes for each view
  * <view>-sheet.png (top: the whole before and after frames; bottom: the target, cropped, before | after) and proof.json.
  *
@@ -33,6 +39,8 @@ const MIN_CHANGE = 6;            // mean |after - before| over the target's pixe
 const BIG_DIFF = 40;             // a pixel "changed" outside the target when a channel moved by more than this
 const MAX_COLLATERAL_PCT = 2;    // % of the pixels outside the target allowed to change that much
 const PAD_PX = 24;               // the target's box is padded by this before "outside" starts
+const SLOWER_SHARE = 0.08, SLOWER_MS = 1.5;   // SLOWER: after frame > before x (1 + SLOWER_SHARE) + SLOWER_MS
+const BENCH_N = 8, BENCH_REPS = 6;            // renders per rep, reps (the min is kept)
 const W = +(process.env.VIEW_W || 2560), H = +(process.env.VIEW_H || 1300), DPR = +(process.env.VIEW_DPR || 1);
 
 const argv = process.argv.slice(2);
@@ -47,20 +55,30 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const browser = await launch(chromium, { args: GPU_ARGS, maxMs: 1500000 });
 const shots = {};
+// both pages stay open: each view is shot on both, then their frame costs are timed in alternating reps (one page measured
+// first ran 4.7 ms slower than the same code measured second, 2026-12-16)
+const pages = {};
 for (const [side, base] of [['before', BEFORE], ['after', AFTER]]) {
-  const { page, gl, manifest, errs } = await openV2(await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR })).newPage(), base);
-  console.log(`${side}: ${gl} | ${W}x${H} @${DPR} | ${base}`);
-  if (side === 'after') for (const t of targets) if (!manifest.buildings[t]) console.log(`  note: "${t}" is not in the after manifest (v2/tiles/manifest.json)`);
-  for (const v of views) {
+  pages[side] = await openV2(await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR })).newPage(), base);
+  console.log(`${side}: ${pages[side].gl} | ${W}x${H} @${DPR} | ${base}`);
+  if (side === 'after') for (const t of targets) if (!pages[side].manifest.buildings[t]) console.log(`  note: "${t}" is not in the after manifest (v2/tiles/manifest.json)`);
+}
+for (const v of views) {
+  shots[v] = {};
+  for (const side of ['before', 'after']) {
+    const { page, manifest } = pages[side];
     const file = path.join(OUT, `${v}-${side}.png`);
     const png = await placeAndShoot(page, VIEWS[v], file);
     // idMap runs in the page with a second argument (the mask): evaluate takes one, so it goes in as source text
     const full = await page.evaluate(`(${idMap.toString()})(${JSON.stringify(manifest)}, true)`);
-    shots[v] = shots[v] || {};
     shots[v][side] = { png: png.toString('base64'), mask: full.mask, rows: full.rows };
   }
-  if (errs.length) console.log(`  ${side} page errors: ${errs.slice(0, 3).join(' | ')}`);
-  await page.context().close();
+  const cost = await frameCost(pages.before.page, pages.after.page);
+  shots[v].before.cost = cost[0]; shots[v].after.cost = cost[1];
+}
+for (const side of ['before', 'after']) {
+  if (pages[side].errs.length) console.log(`  ${side} page errors: ${pages[side].errs.slice(0, 3).join(' | ')}`);
+  await pages[side].page.context().close();
 }
 
 // compare in a blank page (canvas decodes the PNGs)
@@ -77,15 +95,37 @@ for (const v of views) {
     if (r.modelPct < MIN_MODEL_PCT) fails.push(`NOT A MODEL: owns ${r.modelPct.toFixed(3)} % of ${v} as blender:${t} (needs ${MIN_MODEL_PCT} %)`);
     if (r.modelPct >= MIN_MODEL_PCT && r.change < MIN_CHANGE) fails.push(`NO CHANGE: mean change ${r.change.toFixed(1)} of 255 on its pixels (needs ${MIN_CHANGE})`);
     if (r.collateralPct > MAX_COLLATERAL_PCT) fails.push(`COLLATERAL: ${r.collateralPct.toFixed(2)} % of the frame outside it changed by > ${BIG_DIFF} (limit ${MAX_COLLATERAL_PCT} %)`);
+    const cb = B.cost, ca = A.cost, limit = cb.ms * (1 + SLOWER_SHARE) + SLOWER_MS;
+    r.frame = { beforeMs: cb.ms, afterMs: ca.ms, limitMs: +limit.toFixed(1), beforeTris: cb.tris, afterTris: ca.tris };
+    if (ca.ms > limit) fails.push(`SLOWER: the ${v} frame costs ${ca.ms} ms, before ${cb.ms} ms (limit ${limit.toFixed(1)}); triangles ${cb.tris} -> ${ca.tris}`);
     failed += fails.length;
     report.push({ view: v, target: t, ...r, fails });
-    console.log(`${fails.length ? 'FAIL' : 'PASS'} ${t} @ ${v}: model ${r.modelPct.toFixed(2)} % of the frame (before it was: ${r.beforeWas}); change ${r.change.toFixed(1)}; outside ${r.collateralPct.toFixed(2)} %`);
+    console.log(`${fails.length ? 'FAIL' : 'PASS'} ${t} @ ${v}: model ${r.modelPct.toFixed(2)} % of the frame (before it was: ${r.beforeWas}); change ${r.change.toFixed(1)}; outside ${r.collateralPct.toFixed(2)} %; frame ${r.frame.beforeMs} -> ${r.frame.afterMs} ms, ${(r.frame.beforeTris / 1e6).toFixed(2)} -> ${(r.frame.afterTris / 1e6).toFixed(2)} M triangles`);
     for (const f of fails) console.log('     ' + f);
   }
 }
 fs.writeFileSync(path.join(OUT, 'proof.json'), JSON.stringify({ before: BEFORE, after: AFTER, viewport: [W, H, DPR], report }, null, 1));
 await browser.close();
 process.exit(failed ? 1 : 0);
+
+// The view's frame cost on each page: BENCH_REPS reps of (BENCH_N renders + a 1-pixel read), the pages alternating (the first
+// page leading on even reps, the second on odd), the min in ms, and one frame's triangles.
+async function frameCost(...ps) {
+  const reps = ps.map(() => []);
+  const one = (page) => page.evaluate((n) => {
+    const { renderer: R, scene, camera } = window.__v2, gl = R.getContext(), px = new Uint8Array(4);
+    R.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) R.render(scene, camera);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return { ms: (performance.now() - t0) / n, tris: R.info.render.triangles };
+  }, BENCH_N);
+  for (let r = 0; r < BENCH_REPS; r++) {
+    const order = r % 2 ? ps.map((_, i) => ps.length - 1 - i) : ps.map((_, i) => i);
+    for (const i of order) { reps[i].push(await one(ps[i])); await ps[i].waitForTimeout(200); }
+  }
+  return reps.map((rs) => ({ ms: +Math.min(...rs.map((x) => x.ms)).toFixed(1), tris: rs[rs.length - 1].tris }));
+}
 
 // In a blank page: decode both frames, measure inside / outside the target, draw the sheet.
 async function compare({ B, A, t, P }) {

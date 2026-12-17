@@ -129,8 +129,11 @@ VERIFY_URL=http://127.0.0.1:<port> node scripts/verify/v2-proof.mjs OUT --target
 
 It writes a before | after sheet per view (whole frames, then the building close up at true pixel size) and fails when:
 the building is not drawn by its model; its own pixels did not change (mean under 6 of 255); or more than 2 % of the
-rest of the frame changed (you broke something else). Two loads of the same code differ by exactly 0 pixels here,
-so any change it reports is real. Today it fails for `waterline` (not a model) and for any built tower you did not
+rest of the frame changed (you broke something else); or the view's frame got slower than 8 % + 1.5 ms over the
+live site (SLOWER: both pages timed in alternating reps; it prints the frame's triangles beside it). Two loads of the
+same code differ by exactly 0 pixels and about 0.5 ms here, so any change it reports is real. For scale, on a 2019
+MacBook (Iris 655) at the hero camera all ~60 Blender buildings together cost 6-7 ms of a 28 ms frame: one tower
+should cost well under a millisecond. If yours trips SLOWER, reduce the light copy (CLAUDE.md rule 16), do not loosen the limit. Today it fails for `waterline` (not a model) and for any built tower you did not
 touch (no change), as it should.
 
 Then:
