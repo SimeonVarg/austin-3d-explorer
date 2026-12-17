@@ -22,6 +22,8 @@
 // only within LAMP_LOOK.REACH_M; past its fade each lamp of this layer gets its head: a point of the 3D lamp's own glass radiance,
 // HEAD.R_M (a Gaussian sigma) at HEAD.Y_M over the kerb. Under a pixel it is widened to MIN_HALF_PX a sigma with its light kept
 // (amplitude x (true / drawn)^2), as above: a far head adds exactly its share of light to the pixels round it and cannot twinkle.
+// A head is as bright as its road class's pool LEVEL to the power HEAD.LEVEL_POW: a parking aisle (service, 0.06) or a side street
+// (0.2) has few and dim lamps, and drawn at full they sprinkled white specks over dark blocks.
 import * as THREE from 'three';
 import { LAMP_LOOK } from './lamps.js';
 
@@ -104,11 +106,12 @@ varying vec2 vQ; varying float vAmp; varying float vLevel; varying float vOut;`)
     blending: THREE.AdditiveBlending, fog: true, side: THREE.DoubleSide }) : null;
   if (hMat) {
     hMat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uRes: uni.uRes, uHead });
+      Object.assign(sh.uniforms, { uRes: uni.uRes, uHead, uLevel: uni.uLevel });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec3 iPos;
-uniform vec2 uRes;
+attribute float iCls;
+uniform vec2 uRes; uniform float uLevel[${N}];
 varying vec2 vQ; varying float vAmp;`)
         // a billboard in view space round the head: sigma R_M, never under MIN_HALF_PX pixels (its light kept), faded in where
         // v2/lamps.js fades its models out, so near the camera a lamp is never drawn twice
@@ -117,7 +120,7 @@ varying vec2 vQ; varying float vAmp;`)
   float hd = max(-mvPosition.z, 1e-3), pxM = projectionMatrix[1][1] * uRes.y * 0.5 / hd;
   float hs = max(${f(H.R_M)}, ${f(L.MIN_HALF_PX)} / pxM);
   float hk = ${f(H.R_M)} / hs;
-  vAmp = hk * hk * smoothstep(${f(hFade[0])}, ${f(hFade[1])}, hd);
+  vAmp = hk * hk * pow(uLevel[int(iCls + 0.5)], ${f(H.LEVEL_POW)}) * smoothstep(${f(hFade[0])}, ${f(hFade[1])}, hd);
   vQ = position.xz * ${f(H.REACH)};
   mvPosition.xy += vQ * hs;
   gl_Position = vAmp < 1e-4 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * mvPosition;   // near the camera: clipped away`);
@@ -164,7 +167,7 @@ varying vec2 vQ; varying float vAmp;`)
     if (hMat) {
       const hg = new THREE.InstancedBufferGeometry();
       hg.setAttribute('position', g.getAttribute('position')); hg.setIndex(g.getIndex());
-      hg.setAttribute('iPos', g.getAttribute('iPos'));
+      hg.setAttribute('iPos', g.getAttribute('iPos')); hg.setAttribute('iCls', g.getAttribute('iCls'));
       hg.instanceCount = g.instanceCount;
       hMesh = new THREE.Mesh(hg, hMat);
       hMesh.name = 'street lamp heads'; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
