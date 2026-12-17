@@ -397,15 +397,41 @@ def main():
     taken = taken_outlines()
 
     seen, rows, city_rings = set(), [], []
-    n = dict(west_of_i35=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
+    n = dict(west_gone=0, west_scan=0, features=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0, outside=0, taken=0,
              scan_corrected=0)
     scan = json.load(open(LIDAR_CITY, encoding="utf-8"))["blocks"] if os.path.exists(LIDAR_CITY) else {}
     frames = [("east", FRAME)] + list(MORE_FRAMES.items())
 
+    # West of I-35 nothing is left out for being west of I-35 any more. Until Dec 17 the east frame dropped such a centre as
+    # downtown's or campus's, and since every outline was judged only in the first frame that holds it, that also dropped it
+    # from the south and north frames: the blocks between downtown's districts and I-35 (Waterloo Park, the medical district),
+    # South Congress below the south bank and the blocks round campus that the campus file does not have were nobody's.
+    # downtown() and taken() still give downtown's and campus's own outlines to them, and a Blender model hides any plain block
+    # it stands over. Where the repo's 2 m scan reaches (data/outer/downtown_scan_2m.png, to -97.729), such an outline takes
+    # its levels from the 2021 scan, the south bank's rule: no scan building under it in 2021 = gone (the old Brackenridge
+    # hospital on Red River is a 52 m 2017 outline and a vacant lot in the scan). Only in the strip no other frame holds:
+    # the north, south and west frames keep the City heights, as all their neighbours do.
+    import bake_southbank_massing as SB
+    from shapely.geometry import Polygon as _Poly
+    sb_scan = SB.Scan()
+    _f = sb_scan.f
+    _box = (_f["x0_m"], _f["y_top_m"] - sb_scan.ny * _f["cell_m"], _f["x0_m"] + sb_scan.nx * _f["cell_m"], _f["y_top_m"])
+
+    def scan_levels(cx, cy, outer):
+        """None = not this rule's (east of I-35, or the scan does not reach); else (levels or None if gone, cover)"""
+        if cx > i35_lon(cy) or any(inside(f, cx, cy) for f in MORE_FRAMES.values()):
+            return None              # east of I-35, or a frame of its own (the City heights, as all its neighbours)
+        if not all(_box[0] + 4 <= x <= _box[2] - 4 and _box[1] + 4 <= y <= _box[3] - 4
+                   for x, y in (sb_scan.to_m(*p) for p in outer)):
+            return None              # the scan must hold the whole outline: cut cells at its edge read as "gone"
+        try:
+            pm = sb_scan.poly_m(_Poly(outer).buffer(0))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        return SB.levels_of(sb_scan, pm)
+
     def keep(name, fr, cx, cy, outer, h):
         """None = a row; else the reason it is left out (the same rules for both sources)"""
-        if name == "east" and cx <= i35_lon(cy):
-            return "west_of_i35"
         if inside(SOUTHBANK_FRAME, cx, cy):
             return "southbank"
         if downtown(cx, cy):
@@ -425,6 +451,10 @@ def main():
         g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
         return {"id": rid, "src": src, "a": round(ring_area_m2(rr[0])), "p90": round(h, 1),
                 (src + "_h"): round(h, 1), "g": g, "lv": [[round(h, 1), None]]}
+
+    def scan_row(rid, rr, lv):
+        g = [[[round(p[0], 6), round(p[1], 6)] for p in r] for r in rr]
+        return {"id": rid, "src": "scan21", "a": round(ring_area_m2(rr[0])), "p90": lv[-1][0], "g": g, "lv": lv}
 
     for name, fr in frames:
         for f in fetch_frame(fr):
@@ -453,6 +483,14 @@ def main():
             if why:
                 n[why] += 1
                 continue
+            sl = scan_levels(cx, cy, outer)
+            if sl is not None:
+                if not sl[0]:
+                    n["west_gone"] += 1          # west of I-35, no building in the 2021 scan: pulled down
+                    continue
+                n["west_scan"] += 1
+                rows.append(scan_row("e%d" % oid, [outer] + [r for r in rr if r is not outer], sl[0]))
+                continue
             rows.append(row("e%d" % oid, src, [outer] + [r for r in rr if r is not outer], h))
 
     # Buildings finished since 2017: an OpenStreetMap outline that 2017 City outlines cover less than half of. Its height is
@@ -465,7 +503,7 @@ def main():
     permit = permit_height()
     city_has = overlap_test(city_rings)
     o = dict(features=0, lidar=0, tag=0, replaced=0, city_has=0, no_height=0, too_small=0, house=0, downtown=0, southbank=0,
-             west_of_i35=0, taken=0, permit=0)
+             west_gone=0, west_scan=0, taken=0, permit=0)
     gone = set()
     for w, ring, fr, cover in osm_candidates(frames, city_rings):
         o["features"] += 1
@@ -487,6 +525,16 @@ def main():
         why = keep(fr[0], fr[1], cx, cy, ring, h)
         if why:
             o[why] += 1
+            continue
+        sl = scan_levels(cx, cy, ring)
+        if sl is not None:
+            if not sl[0]:
+                o["west_gone"] += 1
+                continue
+            o["west_scan"] += 1
+            if cover > 0:
+                gone |= replaced_rows(ring, rows)
+            rows.append(scan_row("o%d" % w["id"], [ring], sl[0]))
             continue
         o[{"lidar21": "lidar", "osm": "tag"}.get(src, src)] += 1
         if src in ("lidar21", "permit") and cover > 0:

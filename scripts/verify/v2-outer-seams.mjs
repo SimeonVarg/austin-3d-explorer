@@ -10,7 +10,11 @@
  * 1. at least 30 east_massing rows have their middle in the south strip, and at least 80 in the west strip
  * 2. named buildings in the strips stand (a row of either file contains the point)
  * 3. no east_massing row's middle lies inside a southbank_massing row (a double)
- * On the bake before the fix, 1 and 2 fail.
+ * 4. (Dec 17, second seam) until then the east frame dropped every centre west of I-35 as downtown's or campus's, and an outline
+ *    was judged only in the first frame that holds it, so the south and north frames never saw their share of it: South
+ *    Congress below the south bank, the blocks between campus and I-35, the strip between downtown's districts and I-35. Named
+ *    buildings there stand; the old Brackenridge hospital (a 2017 outline, a vacant lot in the 2021 scan) does not.
+ * On the bake before the first fix, 1 and 2 fail; before the second, 4 fails.
  */
 import { readFile } from 'node:fs/promises';
 
@@ -42,6 +46,12 @@ for (const [name, x, y] of [['South Lamar block (19 m)', -97.76352, 30.2561], ['
   ['Riverside / South 1st block (40 m)', -97.74769, 30.25111], ['South Congress strip block', -97.7525, 30.2512]]) {
   const hit = all.filter((r) => inRing(x, y, ring(r)));
   check(hit.length > 0, `2. ${name} stands: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
+}
+for (const [name, x, y, want] of [['Housing Authority block, South Congress (21 m)', -97.73635, 30.2455, true],
+  ['South Congress block (23 m)', -97.73691, 30.2431, true], ['block east of campus by I-35 (44 m)', -97.72431, 30.28853, true],
+  ['Waller Creek block by I-35, from the 2021 scan', -97.73204, 30.2696, true], ['old Brackenridge hospital (pulled down)', -97.73345, 30.27418, false]]) {
+  const hit = east.rows.filter((r) => inRing(x, y, ring(r)));
+  check((hit.length > 0) === want, `4. ${name} ${want ? 'stands' : 'stays down'}: ${hit.map((r) => r.id + ' ' + r.p90 + ' m').join(', ') || 'no row'}`);
 }
 const doubles = east.rows.filter((r) => { const [x, y] = mid(r); return south.rows.some((s) => inRing(x, y, ring(s))); });
 check(doubles.length === 0, `3. ${doubles.length} east rows with their middle inside a south-bank row (want 0)`);
