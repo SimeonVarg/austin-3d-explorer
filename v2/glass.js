@@ -63,35 +63,42 @@ export function paneIds(geo, mat) {
     const a = find(idx ? idx[i] : i), b = find(idx ? idx[i + 1] : i + 1), c = find(idx ? idx[i + 2] : i + 2);
     par[b] = a; par[c] = a;
   }
-  const v = new THREE.Vector3();
-  const lo = new Map(), hi = new Map();
-  const world = new Float32Array(n * 3);
+  // (typed arrays indexed by the pane's root vertex, not Maps of vectors: the same numbers in the same order, a fraction of the
+  // time; this ran under the loading screen for every glass mesh of every tile)
+  const e = mat.elements, world = new Float32Array(n * 3), root = new Int32Array(n);
+  const lo = new Float64Array(n * 3).fill(Infinity), hi = new Float64Array(n * 3).fill(-Infinity);
   for (let i = 0; i < n; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mat); world.set([v.x, v.y, v.z], i * 3);
-    const r = find(i);
-    if (!lo.has(r)) { lo.set(r, v.clone()); hi.set(r, v.clone()); } else { lo.get(r).min(v); hi.get(r).max(v); }
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);   // (Vector3.applyMatrix4)
+    const vx = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w, vy = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w, vz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+    world[i * 3] = vx; world[i * 3 + 1] = vy; world[i * 3 + 2] = vz;
+    const r = root[i] = find(i), k = r * 3;
+    lo[k] = Math.min(lo[k], vx); lo[k + 1] = Math.min(lo[k + 1], vy); lo[k + 2] = Math.min(lo[k + 2], vz);
+    hi[k] = Math.max(hi[k], vx); hi[k + 1] = Math.max(hi[k + 1], vy); hi[k + 2] = Math.max(hi[k + 2], vz);
   }
-  const inv = new THREE.Matrix4().copy(mat).invert();
-  const a = new Float32Array(n * 4), s = new Float32Array(n * 2);
-  const info = new Map();
-  for (const [r, l] of lo) {
-    const h = hi.get(r), mid = l.clone().add(h).multiplyScalar(0.5), size = h.clone().sub(l);
-    const horiz = Math.hypot(size.x, size.z), vert = size.y;
+  const inv = new THREE.Matrix4().copy(mat).invert(), ie = inv.elements;
+  const mid = new Float64Array(n * 3), hw = new Float64Array(n), hh = new Float64Array(n), seed = new Float64Array(n);
+  let panes = 0;
+  for (let r = 0; r < n; r++) {
+    if (root[r] !== r) continue;
+    panes++;
+    const k = r * 3, mx = (lo[k] + hi[k]) * 0.5, my = (lo[k + 1] + hi[k + 1]) * 0.5, mz = (lo[k + 2] + hi[k + 2]) * 0.5;
+    const horiz = Math.hypot(hi[k] - lo[k], hi[k + 2] - lo[k + 2]), vert = hi[k + 1] - lo[k + 1];
     const big = Math.max(horiz, vert) > GLASS_REAL.MAX_PANE_M;
-    info.set(r, { mid, hw: horiz / 2, hh: vert / 2, seed: big ? -1 : seedOf(mid.x, mid.y, mid.z) });
+    mid[k] = mx; mid[k + 1] = my; mid[k + 2] = mz; hw[r] = horiz / 2; hh[r] = vert / 2; seed[r] = big ? -1 : seedOf(mx, my, mz);
   }
+  const a = new Float32Array(n * 4), s = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    const p = info.get(find(i));
+    const r = root[i], k = r * 3;
     // the offset from the pane's middle, back in the mesh's own units (the shader turns it to metres with modelViewMatrix)
-    v.set(world[i * 3] - p.mid.x, world[i * 3 + 1] - p.mid.y, world[i * 3 + 2] - p.mid.z);
+    const dx = world[i * 3] - mid[k], dy = world[i * 3 + 1] - mid[k + 1], dz = world[i * 3 + 2] - mid[k + 2];
     // exact inverse of the linear part (transformDirection normalises, so use the 3x3 directly)
-    const e = inv.elements, ox = e[0] * v.x + e[4] * v.y + e[8] * v.z, oy = e[1] * v.x + e[5] * v.y + e[9] * v.z, oz = e[2] * v.x + e[6] * v.y + e[10] * v.z;
-    a.set([ox, oy, oz, p.seed], i * 4);
-    s.set([Math.max(p.hw, 0.05), Math.max(p.hh, 0.05)], i * 2);
+    a[i * 4] = ie[0] * dx + ie[4] * dy + ie[8] * dz; a[i * 4 + 1] = ie[1] * dx + ie[5] * dy + ie[9] * dz; a[i * 4 + 2] = ie[2] * dx + ie[6] * dy + ie[10] * dz;
+    a[i * 4 + 3] = seed[r];
+    s[i * 2] = Math.max(hw[r], 0.05); s[i * 2 + 1] = Math.max(hh[r], 0.05);
   }
   geo.setAttribute('v2pane', new THREE.BufferAttribute(a, 4));
   geo.setAttribute('v2paneS', new THREE.BufferAttribute(s, 2));
-  return info.size;
+  return panes;
 }
 
 const f = (x) => Number(x).toFixed(5);
