@@ -51,8 +51,16 @@ export const LOOK = {
     // from FROM_EL[1] to FROM_EL[0] degrees; GLOW falls off with the sine of the height as e^(-sine / GLOW_SINE)
     // (a night photo is exposed ~10^4 x a day one: IMG_1855 1/9 s ISO 800 vs IMG_1778 1/7143 s ISO 64, so these are tiny in day units)
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
-             // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
-             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0] },
+             // lit windows: radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m).
+             // WINDOWS fitted 2026-12-16 to the owner's night photographs (docs/night-reference-package.md: a lit window is warm
+             // cream, median #a29671-#b09b78, about 4-6x the unlit wall beside it, and almost never clips): x the moment's white
+             // balance it has that cream's chroma, and at IMG_1855 a lit window on a plain tower draws ~(206,189,173), 4.4x its wall,
+             // no clipped pixel. The first pass (2e-4, 1.5e-4, 0.9e-4) drew every lit window white, 14 % of them clipped, and every
+             // glass tower as one white block (?nightwin=2,1.5,0.9 brings it back)
+             WINDOWS: [7.3e-5, 5.0e-5, 1.9e-5], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // ...and the part of a glass storey that can be lit: [sill, height] as shares of CELL_M's storey (the rest is the slab
+             // and the ceiling void behind the glass; [0, 1] = the whole storey, as before 2026-12-16)
+             GLASS_VISION: [0.25, 0.6] },
     GROUND_SHADE: true,          // the ground a face looks at, in the shadow of the sun, gives no sun bounce (PR #550 cause 4)
     GROUND_ALBEDO: 0.32,         // = LIGHT_B.ground
     GROUND_MAX_M: 600,           // ...the ground point looked at is at most this far from the face

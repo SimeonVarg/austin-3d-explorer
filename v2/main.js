@@ -32,6 +32,8 @@ const params = new URLSearchParams(location.search);
 // exact-photo pilot: put the sun where it stood in a photograph (?sunaz=242.4&sunel=20.2); absent = the app's own sun
 if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
 if (params.get('sunel')) LOOK.SUN_ELEVATION_DEG = +params.get('sunel');
+// a night moment's lit-window radiance, in units of 1e-4 (?nightwin=2,1.5,0.9 = the first pass of 2026-10, before 2026-12-16)
+{ const w = (params.get('nightwin') || '').split(',').map(Number); if (w.length === 3 && w.every((v) => isFinite(v) && v >= 0)) LOOK.MOMENT.NIGHT.WINDOWS = w.map((v) => v * 1e-4); }
 
 // The sky of a moment (sky.js): ?moment=2026-10-24T17:07 (Austin's clock) or ?moment=IMG_1778 (v2/data/moments.json), with optional
 // &haze= &cover= &exposure= &sun= overrides. Without ?moment nothing below runs and the light is Light B as before.
@@ -919,7 +921,15 @@ function nightWindowsGLSL(cell, footprint, cover, f) {
   }`;
 }
 // ...and the Blender tiles' glass (material extras v2_kind "glass"): a cell of NIGHT.CELL_M (storey x bay) on the wall, from the
-// world position (no per-pane ids in the merged tiles yet)
+// world position (no per-pane ids in the merged tiles yet). Only the cell's vision band (NIGHT.GLASS_VISION: sill, height, as shares
+// of the storey) can be lit: a curtain wall is glass over its floor slabs too, and with the whole cell lit every glass tower at dusk
+// drew as one even white block (2026-12-16, The Independent and The Republic at the Lady Bird Lake camera). The band is box
+// filtered over the pixel and fades to its share where the lit cells do (NIGHT_FADE_PX), so it cannot flicker.
+// ?nightvision=sill,height overrides it (?nightvision=0,1 = the whole cell, as before).
+const GLASS_VISION = (() => {
+  const q = (params.get('nightvision') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v >= 0) && q[0] + q[1] <= 1 ? q : LOOK.MOMENT.NIGHT.GLASS_VISION;
+})();
 function nightGlass(obj) {
   if (!(momentNow && momentNow.nightK > 0)) return;
   obj.traverse((o) => {
@@ -928,18 +938,24 @@ function nightGlass(obj) {
       if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || ''))) continue;
       m.userData.v2Night = true;
       const prev = m.onBeforeCompile, C = momentNow.night.CELL_M, f = (v) => v.toFixed(5);
+      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX;
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
         sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `
   {
     vec3 v2wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
     vec2 v2c = vec2( ( v2wp.x + v2wp.z ) / ${f(C[1])}, v2wp.y / ${f(C[0])} );
-    vec2 v2w = fwidth( v2c );${nightWindowsGLSL('floor(v2c)', 'max(v2w.x, v2w.y)', '1.0', f)}
+    vec2 v2w = fwidth( v2c );
+    // the vision band [${f(va)}, ${f(vb)}] of each storey, box filtered over the pixel's height: (I(y + w/2) - I(y - w/2)) / w with
+    // I(x) = floor(x) (b - a) + clamp(fract(x), a, b) - a
+    float v2bw = max(v2w.y, 1e-4), v2y0 = v2c.y - 0.5 * v2bw, v2y1 = v2c.y + 0.5 * v2bw;
+    float v2vis = (floor(v2y1) * ${f(vb - va)} + clamp(fract(v2y1), ${f(va)}, ${f(vb)}) - floor(v2y0) * ${f(vb - va)} - clamp(fract(v2y0), ${f(va)}, ${f(vb)})) / v2bw;
+    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));${nightWindowsGLSL('floor(v2c)', 'max(v2w.x, v2w.y)', 'v2vis', f)}
   }
 #include <lights_fragment_begin>`);
       };
       const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
-      m.customProgramCacheKey = () => key() + '|v2-night';
+      m.customProgramCacheKey = () => key() + '|v2-night' + GLASS_VISION.join(',');
       m.needsUpdate = true;
     }
   });
