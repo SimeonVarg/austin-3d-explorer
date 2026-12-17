@@ -291,6 +291,34 @@ def is_shop(t):
     return t.get("building") in ("retail", "supermarket", "kiosk") or bool(t.get("shop"))
 
 
+# Not homes: the OSM building types that are not drawn as apartment window rows (k: 'church' tall windows in one high storey,
+# k: 'hall' a warehouse's high window band, k: 'civic' a school's, office's or hospital's tall storeys and wide windows).
+# A rule by size alone was tried first and dropped: of 55 OSM-typed outer blocks over 1,500 m2 and under 10 m, 15 are apartments.
+CHURCH_TYPES = ("church", "chapel", "cathedral", "religious", "mosque", "synagogue", "temple")
+HALL_TYPES = ("warehouse", "industrial", "manufacture", "hangar", "storage")
+CIVIC_TYPES = ("school", "university", "college", "kindergarten", "government", "public", "civic", "hospital", "office",
+               "commercial", "fire_station", "library")
+CIVIC_AMENITIES = ("school", "college", "university", "hospital", "library", "townhall", "fire_station", "police")
+
+
+def is_church(t):
+    return t.get("building") in CHURCH_TYPES or t.get("amenity") == "place_of_worship"
+
+
+def is_hall(t):
+    return t.get("building") in HALL_TYPES
+
+
+def is_civic(t):
+    return t.get("building") in CIVIC_TYPES or t.get("amenity") in CIVIC_AMENITIES
+
+
+def tag_types(rows, osm):
+    """k: 'church', 'hall', 'civic' on the untagged rows an OSM building of that type covers (after garages and shops, in this order).
+    Returns {kind: how many}."""
+    return {k: tag_kind(rows, osm, test, k) for k, test in (("church", is_church), ("hall", is_hall), ("civic", is_civic))}
+
+
 def tag_kind(rows, osm, test, kind):
     """k: kind on each untagged row whose outline an OpenStreetMap building that passes test covers by GARAGE_MIN_OVERLAP or more.
     Returns how many."""
@@ -694,6 +722,7 @@ def main():
     n["osm"] = o
     osm_all = fetch_osm()
     n["garages"], n["shops"] = tag_garages(rows, osm_all)
+    n["types"] = tag_types(rows, osm_all)
     n["floors"] = tag_floors(rows, osm_all)
     rows.sort(key=lambda r: r["id"])
     with open(OUT, "w", encoding="utf-8") as fo:
