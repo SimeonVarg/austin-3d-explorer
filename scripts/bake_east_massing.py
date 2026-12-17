@@ -531,9 +531,10 @@ def main():
                     and abs(sc["p90"] - h) > CITY_SCAN_DIFF_M:
                 h, src = sc["p90"], "city21"      # the 2021 scan's roof (the 2017 height was off, or it was rebuilt lower)
                 n["scan_corrected"] += 1
-            elif h is None and sc and sc.get("used") == "bldg" and sc.get("p90") is not None \
+            elif h is None and sc and sc.get("p90") is not None \
                     and sc["p50"] >= CITY_SCAN_UNIFORM * sc["p90"]:
                 h, src = sc["p90"], "city21"      # no 2017 height at all (33 outlines over 400 m2): the 2021 scan's roof
+                #                                   (a p90 exists only where the scan classed enough points inside as building)
                 n["scan_height"] += 1
             why = keep(name, fr, cx, cy, outer, h)
             if why == "taken" and h is not None and M["min_height_m"] <= h <= M["max_height_m"] and not downtown_judges(cx, cy):
