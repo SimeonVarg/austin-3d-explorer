@@ -610,7 +610,7 @@
       const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
       gl.deleteShader(vs);gl.deleteShader(fs);
       if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-      v=gpu.visibility={program,vao:gl.createVertexArray(),textures:[],fbos:[],index:0,time:0,until:0,mode:TUNE.stable};
+      v=gpu.visibility={program,vao:gl.createVertexArray(),textures:[],fbos:[],index:0,time:0,left:0,mode:TUNE.stable};
       v.width=anchorWidth;v.height=anchors.length/4/anchorWidth;
       for(let i=0;i<2;i++) {
         const t=gl.createTexture(),f=gl.createFramebuffer();v.textures.push(t);v.fbos.push(f);
@@ -625,7 +625,11 @@
     const reset=!v.time || v.mode!==TUNE.stable || v.reset;
     const dt=Math.min(80,v.time?now-v.time:16);v.time=now;v.mode=TUNE.stable;v.reset=false;
     // Repaint only through the finite hold/fade tail. An idle page can sleep.
-    if(uploadDirty || gpu.depthUpdated || reset)v.until=now+TUNE.depthHoldMs+TUNE.depthFadeMs+100;
+    // The tail is counted in the shader's own time (dt, capped at 80 ms a frame), not the
+    // clock's: under ~12 frames a second a clock tail ended mid-fade and left names frozen
+    // half-transparent (grey 'ghost' names on a phone's landing view).
+    if(uploadDirty || gpu.depthUpdated || reset)v.left=TUNE.depthHoldMs+TUNE.depthFadeMs+100;
+    else v.left-=dt;
     gl.bindFramebuffer(gl.FRAMEBUFFER,v.fbos[1-v.index]);gl.viewport(0,0,v.width,v.height);
     gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.STENCIL_TEST);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.CULL_FACE);
     gl.colorMask(true,true,true,true);gl.useProgram(v.program);gl.bindVertexArray(v.vao);
@@ -639,7 +643,7 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER,source);gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
     gl.useProgram(gpu.program);gl.bindVertexArray(gpu.vao);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,v.textures[v.index]);gl.uniform1i(gpu.visibilitySampler,3);
-    if(TUNE.stable && now<v.until)map.triggerRepaint();
+    if(TUNE.stable && v.left>0)map.triggerRepaint();
   }
   const layer = {
     id: ID, type: 'custom', renderingMode: '3d',
@@ -731,7 +735,7 @@
       gl.readPixels(0,0,v.width,v.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER,source);
       return drawn.map(r=>({id:r.id,name:r.name,alpha:anchors[r.index*4+3]*pixels[r.index*4]/255,
-        raw:!!pixels[r.index*4+3],layoutAlpha:r.alpha,box:r.box.slice()}));
+        raw:!!pixels[r.index*4+3],fade:pixels[r.index*4]/255,accepted:pixels[r.index*4+2]/255,layoutAlpha:r.alpha,box:r.box.slice()}));
     },
     stats: () => ({ ready, failed, total: rows.length, pages: pages.length,
       atlas: pages[0] ? [pages[0].width, pages[0].height] : null,
