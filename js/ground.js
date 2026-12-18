@@ -360,7 +360,15 @@
     // that every tree in this scene is "a stack of flat octagonal discs", and
     // stacking is what makes that. Overlapping single prisms of varied radius
     // and height merge into a mass instead.
-    canopy: true,
+    //
+    // OFF (2026-12-17). The creek now has real tree models along it, and these
+    // prisms stood among them as flat-topped green boxes: one 27 m pecan by the
+    // Animal Resource Center is a building-sized olive block in the middle of
+    // the phone landing view (also docs/k7-floater.md section 3). With them off the
+    // real trees still line the creek. 334 of the 465 crowns have no tree
+    // trunk under them, so this is not a cull rule: the prisms are the wrong
+    // shape at any place. `true` brings them back.
+    canopy: false,
     canopyBaseFrac: 0.34,   // underside of the foliage, as a fraction of its top
     canopyJitter: 0.10,     // per-crown lightness, as a fraction of its own luma
     canopyOpacity: 1,
