@@ -54,6 +54,8 @@ From the north view (the Capitol) Waterline is out of that range, so a model of 
 say so instead of failing: `NOT LOADED ... at north` (`v2-building-map.mjs`) or `CANNOT JUDGE` (`v2-proof.mjs`), exit
 code 2. Read a 2 as "pick another view", never as a bad model and never as a pass. Widening the load range is an
 app-wide speed trade, not part of a building job.
+If the far band is in (branch `studio-a/far-band`: past 2,600 m a tile draws its small far copy out to 5,000 m), a new
+tile needs its far copy (`scripts/v2/far_coat_all.py`) before it can show from far views; the tools then say which it is.
 
 ## Known export defect: tinted glass comes out white (every Blender building, not one job)
 

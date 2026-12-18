@@ -33,17 +33,26 @@ const TILES_SRC = fs.readFileSync(new URL('../../v2/tiles.js', import.meta.url),
 const tileConst = (k) => { const m = new RegExp(k + ':\\s*([\\d.]+)').exec(TILES_SRC); return m ? +m[1] : NaN; };
 export const LOAD_M = tileConst('LOAD_DISTANCE_M');
 const TOP_M = tileConst('TILE_TOP_M');
+// the far band (branch studio-a/far-band, TILES.FAR_LOAD_DISTANCE_M): past LOAD_M a tile WITH a far copy (v2/tiles/coats.json) loads
+// that copy out to FAR_M. NaN where the app has no far band.
+const FAR_M = (() => { const m = /FAR_LOAD_DISTANCE_M:[^,]*?([\d.]+),/.exec(TILES_SRC); return m ? +m[1] : NaN; })();
+const COATS = (() => { try { return JSON.parse(fs.readFileSync(new URL('../../v2/tiles/coats.json', import.meta.url), 'utf8')); } catch { return {}; } })();
 export function tileReach(manifest, slug, cam) {
   const t = manifest.tiles.find((x) => x.buildings.includes(slug));
   if (!t || !cam) return null;
   const [x0, z0, x1, z1] = t.bounds, [cx, cy, cz] = cam;
   const d = Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(z0 - cz, 0, cz - z1), Math.max(0, cy - TOP_M));
-  return { tile: t.id, d: Math.round(d), loads: d <= LOAD_M };
+  const coat = !!COATS[t.id], band = d > LOAD_M && d <= FAR_M;
+  return { tile: t.id, d: Math.round(d), loads: d <= LOAD_M || (band && coat), band, coat };
 }
 export const cameraOf = (page) => page.evaluate(() => { const p = window.__v2.camera.position; return [p.x, p.y, p.z]; });
-export const notLoadedText = (key, view, r) => `NOT LOADED ${key} at ${view}: its tile ${r.tile} is ${r.d} m from the camera, beyond the app's ` +
-  `load range (v2/tiles.js TILES.LOAD_DISTANCE_M = ${LOAD_M} m), so the app draws its plain block here for every visitor. This view ` +
-  `cannot judge the model: use a view where it loads. (The load range itself is a separate, app-wide job.)`;
+export const notLoadedText = (key, view, r) => r.band && !r.coat
+  ? `NOT LOADED ${key} at ${view}: its tile ${r.tile} is ${r.d} m from the camera, past the full models' range (${LOAD_M} m), where the ` +
+    `app draws a tile's FAR COPY, and this tile has none (no ${r.tile} in v2/tiles/coats.json): run scripts/v2/far_coat_all.py after the ` +
+    `tile build, then prove again. Until then every visitor sees the plain block here.`
+  : `NOT LOADED ${key} at ${view}: its tile ${r.tile} is ${r.d} m from the camera, beyond the app's ` +
+    `load range (v2/tiles.js TILES.LOAD_DISTANCE_M = ${LOAD_M} m${FAR_M ? `, far copies to ${FAR_M} m` : ''}), so the app draws its plain block here for every visitor. This view ` +
+    `cannot judge the model: use a view where it loads. (The load range itself is a separate, app-wide job.)`;
 
 
 // headless Chrome on a Mac falls back to the CPU without --use-angle=metal
