@@ -64,8 +64,15 @@ assert.deepEqual(now.missing, [], 'every planned clause is applied');
 const ids = new Set([...Object.keys(old.filters), ...Object.keys(now.filters)]);
 const differ = [...ids].filter((id) => JSON.stringify(old.filters[id]) !== JSON.stringify(now.filters[id]));
 for (const id of differ) {
-  const o = new Set(old.filters[id] || []), n = new Set(now.filters[id] || []);
-  console.log(`${id}: only old ${JSON.stringify([...o].filter((c) => !n.has(c))).slice(0, 1500)}\n  only new ${JSON.stringify([...n].filter((c) => !o.has(c))).slice(0, 1500)}`);
+  const count = (a) => a.reduce((m, c) => m.set(c, (m.get(c) || 0) + 1), new Map());
+  const o = count(old.filters[id] || []), n = count(now.filters[id] || []);
+  for (const c of new Set([...o.keys(), ...n.keys()])) if (o.get(c) !== n.get(c)) console.log(`${id}: old x${o.get(c) || 0}, new x${n.get(c) || 0}: ${c.slice(0, 300)}`);
+}
+// (4) No layer carries a clause twice. js/moody.js re-applied its clause blind three times a load (each write a re-parse
+// of the buildings); the copies landed 2 or 3 times depending on timing, which also made (2) flaky.
+for (const r of [old, now]) {
+  const twice = Object.entries(r.filters).filter(([, cs]) => new Set(cs).size !== cs.length).map(([id]) => id);
+  assert.deepEqual(twice, [], 'no layer carries the same clause twice');
 }
 assert.deepEqual(differ, [],'every layer ends with the same set of clauses in both orders');
 // The whole-load parse count swings by hundreds between identical loads (late layers, tiles re-requested by the opening

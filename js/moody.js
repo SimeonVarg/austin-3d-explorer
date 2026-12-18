@@ -580,16 +580,21 @@
    * filter and wrapping it. Two modules doing read-modify-write on one filter
    * from two unsequenced fetches is a lost update if they interleave, and the
    * symptom — one building back to being a tan mesa — reads as a bake problem
-   * rather than as a race. Re-applying is harmless: ['all', f, mine] is
-   * idempotent in effect.
+   * rather than as a race. A re-apply writes only where the clause is missing:
+   * every setFilter makes MapLibre parse all of that source's tiles again, and
+   * the three blind writes of each load re-parsed the buildings twice for
+   * nothing (the last at the first idle, as the veil lifts) and left the clause
+   * in the filter three times.
    */
   function hideReplaced(map) {
     if (!_replaced.length) return;
     const gone = ['!', ['in', ['get', 'id'], ['literal', _replaced]]];
+    const mine = JSON.stringify(gone);
     for (const id of ['buildings-3d', 'buildings-roof']) {
       if (!map.getLayer(id)) continue;
       try {
         const f = map.getFilter(id);
+        if (f && JSON.stringify(f).includes(mine)) continue;
         map.setFilter(id, f ? ['all', f, gone] : gone);
       } catch (e) {}
     }
