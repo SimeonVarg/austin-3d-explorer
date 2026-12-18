@@ -122,6 +122,11 @@ export const LOOK = {
     GROUND_SPREAD: 1.0,          // (1.0 = 45 degrees off the look)
     GROUND_LIT_DOWN: 4,          // ...the taps read a ground-lit map this many times smaller than the shadow map (each texel = the share of
                                  // DOWN x DOWN shadow-map texels whose ground is in sun; speed only: 1 = the shadow map's own texels)
+    // The visitor's time-of-day slider (main.js setTimeOfDay; the old app's sun-to-moon control): t = 0 at the top is Light B itself
+    // (the default picture, unchanged), t = 1 at the bottom is night. SLIDER_EL = [t, sun elevation deg] keys (more travel around sunset,
+    // where the picture changes fastest); the sun's azimuth goes from Light B's to SLIDER_SET_AZ as it comes down to the horizon.
+    SLIDER_EL: [[0, 48], [0.3, 22], [0.5, 5], [0.6, 0], [0.72, -3], [0.85, -9], [1, -18]],   // (the track's colours: golden 0.5, sundown 0.6)
+    SLIDER_SET_AZ: 245,
     MIN_LIGHT_EL: 2,             // the sun light's direction (for its shadows) stays this many degrees up after sunset; its strength is 0
     // a real captured sky (v2/sky-real.js, ?sky=NAME or a moment's "sky"): FOG_SINE = the height (sine) at which the haze colour is read
     // all round; DISC_GLOW = the app's sun disc drawn on it (the HDRI keeps its own halo; its disc is painted out by sky_bake.py)

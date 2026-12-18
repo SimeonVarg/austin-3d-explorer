@@ -548,6 +548,11 @@ scene.add(sun, sun.target);
 // the mirror environment (x LIGHT_B.mirror), the diffuse light probe ((the lighting sky x SKY_GAIN x LIGHT_B.sky + the bounce) - the
 // mirror sky), the ground's bounce (the moment's sun on the ground + its sky, x LIGHT_B.ground) and the sun's colour and strength.
 let momentNow = null, momentTex = null;
+// the city's lights at night (nightWindowsGLSL, below): compiled in once a moment lights the city; their radiance is a uniform
+let nightLive = false, nightLiveHook = null;
+// Light B's own sky and light, kept when the page opens without a moment, so the time of day can come back to it exactly (setTimeOfDay)
+let LIGHT_B_SKY = null;
+const NIGHT_W = { value: new THREE.Vector3() };
 let waterLight = [1, 1, 1];   // the light on level ground relative to Light B's, per channel (water.js: the lake's body follows it)
 // The haze is the sky at the horizon seen through it, and that sky is not the same all round: after sunset the west glows and the
 // north is grey-blue. One all-round mean as the haze's colour drew a bright pink line under a dark sky looking north at 17:40
@@ -637,6 +642,8 @@ function nightSkySeen(el) {
 function applyMoment(spec) {
   const M = buildMoment(spec, LOOK, ORIGIN, lin255);
   momentNow = M;
+  NIGHT_W.value.set(...M.night.WINDOWS.map((v, c) => v * M.lightsK * M.wb[c]));
+  if (M.lightsK > 0 && !nightLive) { nightLive = true; if (nightLiveHook) nightLiveHook(); }
   // the sky table -> a half-float texture (linear, so the dome interpolates it)
   const { NPHI, NEL } = SKY_TABLE, half = new Uint16Array(M.tab.length);
   for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(M.tab[i], 65000));
@@ -695,11 +702,11 @@ function applyMoment(spec) {
   scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), THREE.LinearSRGBColorSpace);
   fogRing = LOOK.MOMENT.FOG_FOLLOW > 0 ? { ring, k: LOOK.SKY_DOME_GAIN * seen, x: NaN, z: NaN } : null;
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
-  const old = dome.material;
+  const old = dome.material, keep = (x) => LIGHT_B_SKY && (x === LIGHT_B_SKY.dome || x === LIGHT_B_SKY.env);
   const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow, hz) => momentMaterial(M, sc, below, glow, hz);
   dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET));
-  old.dispose();
-  if (scene.environment) scene.environment.dispose();
+  if (!keep(old)) old.dispose();
+  if (scene.environment && !keep(scene.environment)) scene.environment.dispose();
   scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
   const sh = new THREE.SphericalHarmonics3(), basis = new Array(9).fill(0), v = new THREE.Vector3(), add = new THREE.Vector3();
   dirs.forEach((d, k) => {
@@ -767,6 +774,8 @@ function realMaterial(R, M, scale, below, glow) {
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
   });
 }
+if (!MOMENT) LIGHT_B_SKY = { dome: dome.material, env: scene.environment, sh: diffuseProbe.sh.clone(), fog: scene.fog.color.clone(), sunColor: sun.color.clone(),
+  sunI: sun.intensity, cast: sun.castShadow, exposure: renderer.toneMappingExposure, az: LOOK.SUN_AZIMUTH_DEG, el: LOOK.SUN_ELEVATION_DEG };
 if (MOMENT) applyMoment(MOMENT);
 if (params.get('sun') === '0') sun.intensity = 0;   // diagnosis: the indirect light alone
 
@@ -946,6 +955,15 @@ function followShadow(moving = false) {
   sun.shadow.needsUpdate = true;
 }
 
+// the sun's direction changed inside the page (setTimeOfDay): the sky's sunDir, the shadow box's axes, and the box placed again
+function aimSun(az, el) {
+  LOOK.SUN_AZIMUTH_DEG = az; LOOK.SUN_ELEVATION_DEG = el;
+  const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
+  sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+  lightF.copy(sunDir).negate(); lightR.crossVectors(lightF, new THREE.Vector3(0, 1, 0)).normalize(); lightU.crossVectors(lightR, lightF).normalize();
+  shadowKey = ''; followShadow();
+}
+
 // ── ground layers: flat, painted in order (no depth write, so nothing on the ground can z-fight) ──
 const ORDER = { GROUND: 0, ROADS: 1, SIDEWALKS: 2, ROUTE: 3 };
 // the ground reaches past the far plane in every direction the camera can look from inside VIEW.BOUNDS: its edge is never seen
@@ -968,8 +986,9 @@ buildingMaterial.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHz;')
     .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, vHz);\n#endif');
   if (FACADES) facadeShader(sh);
+  if (nightLive) { sh.uniforms.v2NightW = NIGHT_W; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 v2NightW;'); }
 };
-buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '');
+buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '') + (nightLive ? '-night' : '');
 // After dusk under a moment (first pass): a share of the windows lit (LOOK.MOMENT.NIGHT), one random choice per window cell, faded to
 // the lit share as the cell nears the pixel's footprint (the facade's own FADE_PX), so far walls glow evenly instead of flickering.
 // The lit/dark choice is BOX FILTERED over the pixel's footprint (LOOK.FACADE.NIGHT_BOX): the share of the footprint that falls in
@@ -985,10 +1004,12 @@ const NIGHT_BOX_FADE = (() => {
   const q = (params.get('nightboxfade') || '').split(',').map(Number);
   return q.length === 2 && q.every((v) => isFinite(v) && v > 0) && q[0] < q[1] ? q : LOOK.FACADE.NIGHT_BOX_FADE_PX;
 })();
+// The windows' radiance is a uniform (NIGHT_W: NIGHT.WINDOWS x lightsK x the white balance, set by applyMoment), so the time of day
+// can change inside the page without a new program. The code is compiled in only once a moment has lit the city (nightLive): by
+// day, with no moment, the facades cost what they did.
 function nightWindowsGLSL(pos, width, offset, cover, f) {
-  const N = momentNow && momentNow.lightsK > 0 ? momentNow.night : null;
-  if (!N) return '';
-  const k = momentNow.lightsK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
+  if (!nightLive) return '';
+  const N = momentNow ? momentNow.night : LOOK.MOMENT.NIGHT;
   // lit or dark is decided per unit of UNIT_BAYS windows (an apartment or an office bay, never one pane), at a share that each
   // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1)
   const lit = (c) => `step(1.0 - clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * fract(sin(dot(vec2(floor(${c}.x / ${f(N.FLOOR_RUN_BAYS)}), ${c}.y), vec2(39.3468, 11.1351))) * 24634.6345) - 1.0), 0.0, 1.0), fract(sin(dot(vec2(floor(${c}.x / ${f(N.UNIT_BAYS)}), ${c}.y), vec2(12.9898, 78.233))) * 43758.5453))`;
@@ -1005,7 +1026,7 @@ function nightWindowsGLSL(pos, width, offset, cover, f) {
     : `vec2 v2c00 = floor(v2p) + v2o;
     v2lit = ${lit('v2c00')};`}
     v2lit = mix(v2lit, ${f(N.LIT_SHARE)}, smoothstep(${f(fade[0])}, ${f(fade[1])}, max(v2fw.x, v2fw.y)));
-    totalEmissiveRadiance += vec3(${W.map((v) => v.toExponential(4)).join(', ')}) * ${cover} * v2lit;
+    totalEmissiveRadiance += v2NightW * ${cover} * v2lit;
   }`;
 }
 // ...and the Blender tiles' glass (material extras v2_kind "glass"): a cell of NIGHT.CELL_M (storey x bay) on the wall, from the
@@ -1022,17 +1043,19 @@ const GLASS_VISION = (() => {
 // as well: without it every tower glazed in dark glass (The Austonian and its neighbours) stayed black at dusk. ?nightdark=0 = glass only.
 const NIGHT_DARKPANE = params.get('nightdark') !== '0';
 function nightGlass(obj) {
-  if (!(momentNow && momentNow.lightsK > 0)) return;
+  if (!nightLive) return;
   obj.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || '') || (NIGHT_DARKPANE && m.userData.v2_kind === 'darkpane'))) continue;
       m.userData.v2Night = true;
-      const prev = m.onBeforeCompile, C = momentNow.night.CELL_M, f = (v) => v.toFixed(5);
-      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX, WNY = params.get('glasswall') === '0' ? [2, 3] : momentNow.night.GLASS_WALL_NY || [2, 3];   // ?glasswall=0: glass roofs lit too, as before
+      const NN = momentNow ? momentNow.night : LOOK.MOMENT.NIGHT;
+      const prev = m.onBeforeCompile, C = NN.CELL_M, f = (v) => v.toFixed(5);
+      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX, WNY = params.get('glasswall') === '0' ? [2, 3] : NN.GLASS_WALL_NY || [2, 3];   // ?glasswall=0: glass roofs lit too, as before
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
-        if (NIGHT_BAND_TENT) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${pulseGLSL()}`);
+        sh.uniforms.v2NightW = NIGHT_W;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 v2NightW;${NIGHT_BAND_TENT ? '\n' + pulseGLSL() : ''}`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `
   {
     vec3 v2wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
@@ -1055,6 +1078,8 @@ function nightGlass(obj) {
     }
   });
 }
+// a moment that lights the city after load: the plain buildings' program and every loaded tile's glass take the lights in (once)
+nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); dirty = true; };
 // The facade pattern's filter, shared by the plain buildings' windows and the Blender glass's lit storeys at night:
 // pulseF(x, w, a, b) = the pulses [a, b] of a pattern with period 1, filtered over a footprint w and faded to their share b - a
 // where the pattern nears a pixel (LOOK.FACADE.FADE_PX)
@@ -1501,6 +1526,55 @@ controls.addEventListener('end', () => { clearTimeout(movingTimer); movingTimer 
 const body = document.body;
 let movingTimer = 0;
 
+// ── the time of day (the old app's sun-to-moon slider, #tod-panel) ─────
+// t = 0 is Light B exactly (the default picture); t > 0 is a moment whose sun comes down along LOOK.MOMENT.SLIDER_EL, so the evening
+// and the night (the sky, the lit windows, the street lamps, their light in the lake) are one drag away, not only behind ?moment=.
+// ?tod=0.85 opens at that time. A page opened with ?moment= keeps its moment and shows no slider (the verify tools use those).
+let todNow = 0;
+function sunAtTime(t) {
+  const K = LOOK.MOMENT.SLIDER_EL;
+  let el = K[K.length - 1][1];
+  for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const u = (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); el = K[i - 1][1] + (K[i][1] - K[i - 1][1]) * u; break; }
+  const b = LIGHT_B_SKY || { az: LOOK.MOMENT.REF.AZ, el: LOOK.MOMENT.REF.EL };
+  const az = b.az + (LOOK.MOMENT.SLIDER_SET_AZ - b.az) * (1 - THREE.MathUtils.smoothstep(el, 0, b.el));
+  return { az, el };
+}
+function setTimeOfDay(t) {
+  if (!LIGHT_B_SKY) return null;   // a ?moment= page
+  t = THREE.MathUtils.clamp(+t || 0, 0, 1);
+  todNow = t;
+  if (t <= 0) {
+    const B = LIGHT_B_SKY;
+    MOMENT = null; momentNow = null; fogRing = null; waterLight = [1, 1, 1];
+    if (dome.material !== B.dome) { dome.material.dispose(); dome.material = B.dome; }
+    if (scene.environment !== B.env) { scene.environment.dispose(); scene.environment = B.env; }
+    diffuseProbe.sh.copy(B.sh); scene.fog.color.copy(B.fog);
+    sun.color.copy(B.sunColor); sun.intensity = B.sunI; sun.castShadow = B.cast;
+    renderer.toneMappingExposure = B.exposure;
+    NIGHT_W.value.set(0, 0, 0);
+    aimSun(B.az, B.el);
+  } else {
+    const { az, el } = sunAtTime(t);
+    MOMENT = { name: 'tod:' + t.toFixed(2), az, el };
+    applyMoment(MOMENT);
+    aimSun(az, Math.max(el, LOOK.MOMENT.MIN_LIGHT_EL));
+  }
+  if (water && water.rebakeSky) water.rebakeSky();
+  dirty = true;
+  return { t, az: LOOK.SUN_AZIMUTH_DEG, el: momentNow ? momentNow.el : LOOK.SUN_ELEVATION_DEG, lightsK: momentNow ? momentNow.lightsK : 0 };
+}
+{
+  const panel = $('tod-panel'), slider = $('tod-slider');
+  if (panel && slider) {
+    if (!LIGHT_B_SKY) panel.hidden = true;
+    else {
+      let want = null;
+      const apply = () => { if (want != null) { setTimeOfDay(want); want = null; } };
+      slider.addEventListener('input', () => { if (want == null) requestAnimationFrame(apply); want = +slider.value; });
+    }
+  }
+}
+
 // ── UI ─────────────────────────────────────────────────────────────────
 const aptSel = $('apt'), clsSel = $('cls'), resultEl = $('result');
 const store = { get(k) { try { return localStorage.getItem('v2.' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('v2.' + k, v); } catch (e) {} } };
@@ -1908,7 +1982,10 @@ import('./finder-boot.js').catch((e) => console.warn('[v2] finder', e.message));
 // ── hooks for the verify scripts (read-only, plus a timed orbit) ──────
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; };
+{ const p0 = params.get('tod'), s = $('tod-slider'); if (p0 != null && isFinite(+p0) && LIGHT_B_SKY) { if (s) s.value = p0; setTimeOfDay(+p0); } }
 window.__v2 = {
+  // the visitor's time of day (0 = Light B, 1 = night); returns the sun it set
+  setTimeOfDay: (t) => { const s = $('tod-slider'); if (s) s.value = t; return setTimeOfDay(t); }, timeOfDay: () => todNow,
   THREE, scene, camera, controls, renderer, city, LOOK, VIEW, TILES, FAR, STEADY, steady: () => steady, REST, rest: () => rest, FLY, fly: () => controls.state(), field, COVER, coverStats, tileStreamer: () => tiles,
   ready: Promise.all([cityReady, tilesReady, routeReady, wires, lamps]),
   tiles: () => tiles && tiles.summary(),

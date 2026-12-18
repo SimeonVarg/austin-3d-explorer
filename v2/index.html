@@ -69,6 +69,15 @@
     <div id="joystick-base"><div id="joystick-knob"></div></div>
   </div>
 
+  <!-- Time of day: the old app's sun-to-moon slider and its look (../style.css #tod-panel). Top = the day as it opens, bottom = night
+       (main.js setTimeOfDay). No play button here. -->
+  <div id="tod-panel">
+    <span id="tod-sun" class="tod-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.2v2.7M12 19.1v2.7M2.2 12h2.7M19.1 12h2.7M5.05 5.05l1.9 1.9M17.05 17.05l1.9 1.9M18.95 5.05l-1.9 1.9M6.95 17.05l-1.9 1.9"/></svg></span>
+    <div id="tod-slider-wrap">
+      <input id="tod-slider" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time of day" />
+    </div>
+    <span id="tod-moon" class="tod-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20.8 14.1A8.6 8.6 0 0 1 9.9 3.2a8.9 8.9 0 1 0 10.9 10.9z"/></svg></span>
+  </div>
   <div id="status" aria-live="polite">Loading the city…</div>
   <footer id="credits"><a href="../terms.html" target="_blank" rel="noopener">Terms</a> | <a href="./credits.html" target="_blank" rel="noopener">Credits</a> | Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="wide">, <a href="./credits.html" target="_blank" rel="noopener">City of Austin</a> open data</span></footer>
   <noscript>This 3D map needs JavaScript and WebGL 2.</noscript>
