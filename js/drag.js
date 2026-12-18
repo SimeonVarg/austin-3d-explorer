@@ -699,7 +699,10 @@
   function ensureFiltered(map) {
     if (!_gone.length) return;
     const mine = ['!', ['in', ['get', 'id'], ['literal', _gone]]];
-    const carries = (f) => JSON.stringify(f || '').indexOf(_gone[0]) !== -1;
+    // the whole clause, not its first id: js/slopes-apartments.js hides a longer list that starts with some of the same ids,
+    // and when it landed first this pass skipped its own and 2 of its 24 old blocks drew inside the new models (2026-12-17)
+    const tag = JSON.stringify(mine);
+    const carries = (f) => JSON.stringify(f || '').indexOf(tag) !== -1;
     for (const id of ['buildings-3d', 'buildings-roof']) {
       if (!map.getLayer(id)) continue;
       let f = null;

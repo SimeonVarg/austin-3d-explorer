@@ -79,6 +79,12 @@
     // they are short so a rebuild (a detail change) does not stutter the frame.
     buildSliceMs: 150,
     buildSliceMsLive: 12,
+    // HIDE WHAT THE MODELS REPLACE WHEN THE FIRST BUILD STARTS, not when it lands, while the veil is up (?earlyhide=0: the
+    // old order). Each setFilter makes MapLibre parse every tile of that layer's source again; the 33 clauses that came at
+    // the END of the build re-parsed almost the whole map after it had loaded once, and the veil waited ~10 s for it
+    // (live root, 2560 desk, Intel Mac, 2026-12-17). Under the veil the brief hole is never seen; a building that fails
+    // gets its prism back when the build lands (filterPlan leaves it out), and a veil that lifts early puts them all back.
+    earlyHide: q.get('earlyhide') !== '0',
     facadeFilter:{
       // Bounded desktop rollout; physical phone memory acceptance is open.
       on:q.has('facadefilter')?q.get('facadefilter')==='1':!window.LITE_PROFILE?.on,
@@ -3231,22 +3237,27 @@
   // legacy prisms before there is a mesh to stand in for them — the filters
   // follow the GROUP, never the intent, or the swap would be a hole first.
   let _building = null;
+  // APTS.earlyHide: the core's first build is in flight under the veil and the filters already hide what it will replace
+  let _early = false;
+  const veiled = () => !!document.getElementById('veil') && !document.getElementById('veil').classList.contains('lift');
+  function endEarly() { if (!_early) return; _early = false; if (!_group) setFilters(false); }
   function startBuild(map) {
     const S = window.slopes;
+    _early = !!(APTS.earlyHide && !_group && veiled());
     // Never beside an area build: they share the counts. An area build in
     // flight has been superseded by dropAreas() and stops at its next building.
     const p = _building = _areaChain.then(() => build()).then(g => {
       if (_building !== p) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); return; } // superseded
       _building = null;
       const want = !!(window.SLOPES.on && APTS.on);
-      if (!want) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); return; }
-      _group = g; S.add(_group);
+      if (!want) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); endEarly(); return; }
+      _group = g; S.add(_group); _early = false;
       setFilters(true); setLabels(true);
       count.collision = extendCollision(map || _map);
       (map || _map).triggerRepaint();
       console.log('[slopes-apartments]', count.buildings, 'building(s) built in', count.ms, 'ms over', count.buildSlices, 'slice(s):', count.names.join(', '), '—', count.blocks, 'blocks,', count.faces, 'faces,', count.cells, 'cells,', count.triangles, 'triangles; collision:', count.collision);
       checkAreas(map || _map);   // a camera that is already near an area
-    }).catch(e => { if (_building === p) _building = null; console.error('[slopes-apartments] build failed', e); });
+    }).catch(e => { if (_building === p) { _building = null; endEarly(); } console.error('[slopes-apartments] build failed', e); });
     return p;
   }
   window.applySlopesApartments = function applySlopesApartments(map) {
@@ -3260,7 +3271,7 @@
     // Keep ownership while an off-state build finishes. Its completion checks
     // the latest intent and disposes when still off; an off/on toggle must not
     // start a competing allocator while the first build is yielding.
-    setFilters(want && !!_group);
+    setFilters(want && (!!_group || _early));
     setLabels(want && !!_group);
     map.triggerRepaint();
   };
@@ -3684,6 +3695,7 @@
         if (!mapStyleAvailable(map)) return;
         if (_attachingArea) return;
         if (_pendingApply) window.applySlopesApartments(map);
+        if (_early && !veiled()) endEarly();   // the veil lifted before the build landed (a late model): the prisms come back
         if (!_filtered || !(window.SLOPES.on && APTS.on)) return;
         setLabels(true);
         for (const name of ['applySlopesRoofs', 'applyWestcampusSettings', 'applyOuterSettings']) if (typeof window[name] === 'function' && !window[name].__aptsHooked) hook(name);
