@@ -72,13 +72,15 @@ const day = await frame('day');
 //     disposed material's program is deleted). Built during the drag, they froze it 0.6-1.6 s here at sundown. Now they are built
 //     when the visitor reaches for the slider (pointerenter) and the sky's materials are refreshed in place: after the reach, a drag
 //     from the afternoon to night adds no program. ?nightpre=0 or ?skyrefresh=0 (V2_QUERY) is the old path and fails this.
-await page.evaluate(() => document.getElementById('tod-panel').dispatchEvent(new PointerEvent('pointerenter')));
 const progIds = () => page.evaluate(() => window.__v2.renderer.info.programs.map((x) => x.id));
 // (the warm-up's last step compiles the moment sky; a count that held still for 2 s between its steps once let the snapshot miss
-// the sky's programs, and the check then counted them as built in the drag: wait for them too, up to 10 s; s58, 2026-12-18)
+// the sky's programs, and the check then counted them as built in the drag: wait for them too, up to 10 s; s58, 2026-12-18. The
+// day's dome is a moment-sky program already, so "any sky program" was true before the reach: wait for one MORE than before it; s61)
 const skyProgs = () => page.evaluate(() => window.__v2.renderer.info.programs.filter((x) => x.name === 'v2-moment-sky').length);
+const sky0 = await skyProgs();
+await page.evaluate(() => document.getElementById('tod-panel').dispatchEvent(new PointerEvent('pointerenter')));
 let ids0 = await progIds();
-for (let i = 0; i < 20; i++) { await page.waitForTimeout(500); const n = await progIds(); if (n.length === ids0.length && i > 3 && await skyProgs() > 0) break; ids0 = n; }
+for (let i = 0; i < 20; i++) { await page.waitForTimeout(500); const n = await progIds(); if (n.length === ids0.length && i > 3 && await skyProgs() > sky0) break; ids0 = n; }
 await page.evaluate(async () => {
   const s = document.getElementById('tod-slider');
   for (let i = 0; i <= 30; i++) { s.value = String(0.4 + 0.6 * i / 30); s.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 30)); }
