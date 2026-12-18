@@ -35,6 +35,10 @@
       "est_s": 300,
       "timeout_s": 1500
     },
+    "v2-haze-colour.mjs": {
+      "est_s": 240,
+      "timeout_s": 1200
+    },
     "v2-glide.mjs": {
       "est_s": 900,
       "timeout_s": 1500
