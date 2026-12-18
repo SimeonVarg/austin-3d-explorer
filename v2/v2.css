@@ -122,3 +122,5 @@ body.moving .v2-label { pointer-events: none; }
 @media (max-width: 600px) {
   #card { top: auto; bottom: calc(44px + var(--safe-bottom)); left: 12px; right: 12px; width: auto; }
 }
+/* a ?moment= page has no slider (main.js hides it: it would do nothing there); style.css's #tod-panel display:flex beat [hidden] */
+#tod-panel[hidden] { display: none; }
