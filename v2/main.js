@@ -1162,7 +1162,7 @@ function floodTower(obj, def) {
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
         sh.uniforms.v2FloodK = FLOOD_K;
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 v2FloodK;')
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 v2FloodK;\n#define V2_FAR_EMIT')
           .replace('#include <lights_fragment_begin>', `
   {
     vec3 v2fp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
@@ -2170,7 +2170,7 @@ window.__v2 = {
     REAL_SKY = name && name !== 'param' ? await loadRealSky(name, ph, renderer) : null;
     const r = applyMoment(MOMENT); dirty = true; return r;
   },
-  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, water: () => water, flyTo, map, INTRO, skipIntro,
+  tower: () => towerAt && { ...towerAt }, setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, water: () => water, flyTo, map, INTRO, skipIntro,
   intro: () => introFlight.flight && { ...introFlight.flight }, FILM, film: () => film && { ...film.stats, t: film.timeMs() }, introPoseAt, filmPose, GLIDE, glide: () => glide && { ...glide.stats, busy: glide.busy() }, glideBench: (n) => glide && glide.bench(n),
   labels: () => ({ items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },

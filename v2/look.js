@@ -138,9 +138,12 @@ export const LOOK = {
              // added to the Tower's own surfaces above the Main Building's roof (which is NOT lit), inside the box of its model above
              // FIND_M (+ PAD_M). Per level: [from height m, falloff m, floor share, gain]; radiance = albedo x colour x wash x GAIN x lightsK.
              // CONFIG 'orange' | 'white' | 'white-orange-top' (the old app's default is orange); ?towerlight= overrides; ?towerlight=off.
+             // The old app's levels drew a pale peach shaft here that fell 1.3x; refitted 2026-12-18 to two Wikimedia Commons photographs
+             // (UT-Tower-BurntOrange.jpg, UT_tower_lit_entirely_in_orange.jpg): the shaft near-pure red, about 4x down in screen red from
+             // the roof to the cornice (L 14 m, floor 0.03), the deck orange-yellow, belfry and cap red. Check: v2-tower-flood.mjs.
              TOWER_FLOOD: { ID: 'ut-tower-main-building', FIND_M: 60, PAD_M: 1, ROOF_M: 20.2, GAIN: 2.8e-4, CONFIG: 'orange',
-               LEVELS: { shaft: [20.2, 20.3, 0.30, 1.0], cornice: [66.3, 1e9, 0.45, 0.45], deck: [70.1, 6.4, 0.34, 1.0], belfry: [78.2, 14.0, 0.62, 1.25], cap: [90.7, 5.0, 0.68, 1.0] },
-               ORANGE: { shaft: [252, 134, 22], deck: [250, 112, 42], belfry: [216, 54, 30], cap: [238, 64, 34] },
+               LEVELS: { shaft: [20.2, 14.0, 0.03, 2.2], cornice: [66.3, 1e9, 0.45, 0.45], deck: [70.1, 6.4, 0.34, 1.6], belfry: [78.2, 14.0, 0.62, 1.6], cap: [90.7, 5.0, 0.68, 1.6] },
+               ORANGE: { shaft: [255, 40, 0], deck: [255, 120, 5], belfry: [255, 30, 0], cap: [255, 60, 0] },
                WHITE: { shaft: [216, 210, 198], deck: [238, 232, 216], belfry: [216, 210, 198], cap: [226, 218, 204] } },
              // the CITY's lights (street lamps, lit windows) have their own ramp: on from LIGHTS_EL[1] to full at LIGHTS_EL[0] (deg).
              // Austin's street lamps switch on by photocell around sunset; on FROM_EL (the sky's floor, full only at -8) they were dark

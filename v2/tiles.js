@@ -160,6 +160,9 @@ function farMaterial(material) {
   #ifdef USE_MAP
   { vec3 v2E = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
     vec3 v2w = v2E * v2bright + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+    #ifdef V2_FAR_EMIT
+    v2w += totalEmissiveRadiance;                              // light the surface gives out (the Tower's floodlights: main.js floodTower), on the bright part only, as the full model lights walls and not glass
+    #endif
     vec3 v2p = v2E * vFarDark.yzw * vFarDark.yzw + v2mirror;   // (the dark colour is stored as its square root: fine steps near black)
     #if defined( TONE_MAPPING )
       gl_FragColor.rgb = mix(clamp(toneMapping(v2w), 0.0, 1.0), clamp(toneMapping(v2p), 0.0, 1.0), v2d);
