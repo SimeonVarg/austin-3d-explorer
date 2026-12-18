@@ -214,6 +214,9 @@ The older v1 app had an authored Capitol (red granite, dome, wings: `js/capitol.
 a visitor who knew v1 this is a step back. Its name is now drawn over the stand-in (branch `studio-a/labels-clear-ui`,
 `LABELS.NAMED_PLACES` in `v2/labels.js`); a model named "Texas State Capitol" takes that name over by itself. It is a
 decorated building: CLAUDE.md rule 16 sends those to the strongest builder, so the owner decides who builds it and when.
+It is also in every phone visitor's opening flight: on a 390 x 844 screen the flight passes straight over it, and it is the
+second-largest plain block of that flight (0.71 % mean, 1.2 % peak at 7.3 s; only a 66 m block is larger), seen as a pink drum with a flat
+roof (measured 2026-12-18, `VIEW_W=390 VIEW_H=844 VIEW_DPR=2 v2-building-map.mjs OUT --views flight --flight 6`).
 v1's shapes are a check on the plan sizes (wings, rotunda, dome drum), not a look to copy. Done when the model stands on
 outline `w25758443`, the Explore view of it passes the photo audit (`docs/photo-audit.md`), and the owner has seen it.
 
