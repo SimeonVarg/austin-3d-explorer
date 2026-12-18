@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <script>/* the controls hint names the input the device has (style.css .desktop-hint): mark it before the first paint */ document.documentElement.classList.add(navigator.maxTouchPoints > 0 ? "has-touch" : "no-touch");</script>
   <script>/* ?clip=1 = cinematic capture: scene only, no chrome (style.css .clip rules).
        ?clip=1&drive=1 additionally keeps the joystick and BOOST, because a
        phone has no WASD and ?clip=1 alone gives it a frame it cannot walk in
@@ -18,6 +17,7 @@
       if (ap) document.documentElement.classList.add('autopilot', 'clip-drive');
       if (sd) document.documentElement.classList.add('sliderdemo');
       if (q.get('drive') === '1') document.documentElement.classList.add('clip-drive'); })();</script>
+  <script>/* the controls hint names the input the device has (style.css .desktop-hint): mark it before the first paint */ document.documentElement.classList.add(navigator.maxTouchPoints > 0 ? "has-touch" : "no-touch");</script>
   <title>Austin 3D Explorer</title>
   <!-- Link previews (LinkedIn, iMessage, Slack, X). Every string is on its own
        line so any one can be changed in place. og:image must stay an absolute
