@@ -1136,18 +1136,52 @@ function nightGlass(obj) {
 // white balance (applyMoment). Compiled in with the other night code (nightLive), on the full model and on the far copy.
 // (FLOOD_K and TOWER_FLOOD are defined beside NIGHT_W: a page opened with ?moment= runs applyMoment before this point.)
 let towerAt = null;   // the Tower's centre in the scene (x, z), from the tiles' manifest
+// The scan for the Tower's box, a slice of TOWER_SCAN points a call; next() is true when it is done (towerAt.box set, or nothing that
+// tall). It reads every point of the tile: ~35-55 ms on the desk, and in the night code it ran inside the first slider hover (s64).
+// So it is run ahead, in the page's idle time once the Tower's tile is in the scene (towerAhead); the night code finds the box made.
+// ?towerahead=0 = scanned in the night code, as before.
+const TOWER_SCAN = 50000;
+function towerScan(obj) {
+  const F = TOWER_FLOOD.F, v = new THREE.Vector3(), lo = [1e9, 1e9], hi = [-1e9, -1e9], meshes = [];
+  obj.updateMatrixWorld(true);
+  obj.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  let m = 0, i = 0;
+  return { next() {
+    for (let n = 0; m < meshes.length && n < TOWER_SCAN; n++) {
+      const o = meshes[m], a = o.geometry.attributes.position;
+      if (i >= a.count) { m++; i = 0; continue; }
+      v.fromBufferAttribute(a, i++).applyMatrix4(o.matrixWorld);
+      if (v.y > F.FIND_M) { lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.z); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.z); }
+    }
+    if (m < meshes.length) return false;
+    if (hi[0] >= lo[0] && !towerAt.box) towerAt.box = [lo[0] - F.PAD_M, lo[1] - F.PAD_M, hi[0] + F.PAD_M, hi[1] + F.PAD_M];
+    return true;
+  } };
+}
+function towerAhead(def, s) {
+  if (!TOWER_FLOOD || !towerAt || towerAt.box || towerAt.ahead || !def || def.id !== towerAt.tile || params.get('towerahead') === '0') return;
+  towerAt.ahead = true;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+  let scan = null, wait = 0;
+  const go = (d) => {
+    if (towerAt.box) return;
+    // from the full model (the night code's choice, and the far copy's box is ~0.3 m off), once it is in the scene: its matrix is
+    // final then. A tile seen only as a far copy stops after ~30 tries: the next prepare of the Tower's tile tries again.
+    const obj = s && s.full;
+    if (!obj || !obj.parent) { if (++wait > 30) towerAt.ahead = false; else idle(go, { timeout: 2000 }); return; }
+    scan ||= towerScan(obj);
+    while (d.timeRemaining() > 2) if (scan.next()) return;
+    idle(go, { timeout: 2000 });
+  };
+  idle(go, { timeout: 2000 });
+}
 function floodTower(obj, def) {
   if (!nightLive || !TOWER_FLOOD || !towerAt || !def || def.id !== towerAt.tile) return;
   const { F, col } = TOWER_FLOOD, f = (v) => v.toFixed(5), lin = (c) => lin255(c).map(f).join(', ');
   // where the Tower stands: the box of the tile's geometry above FIND_M (only the Tower is that tall; the manifest's point is the
   // centre of the whole Main Building outline, 27 m off), + PAD_M
-  if (!towerAt.box) {
-    const v = new THREE.Vector3(), lo = [1e9, 1e9], hi = [-1e9, -1e9];
-    obj.updateMatrixWorld(true);
-    obj.traverse((o) => { if (!o.isMesh) return; const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); if (v.y > F.FIND_M) { lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.z); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.z); } } });
-    if (hi[0] < lo[0]) return;
-    towerAt.box = [lo[0] - F.PAD_M, lo[1] - F.PAD_M, hi[0] + F.PAD_M, hi[1] + F.PAD_M];
-  }
+  if (!towerAt.box) { const scan = towerScan(obj); while (!scan.next()) ; }
+  if (!towerAt.box) return;
   const B = towerAt.box;
   const order = ['shaft', 'cornice', 'deck', 'belfry', 'cap'];
   // the wash at height y on each level: floor + (1 - floor) x exp(-(y - from) / falloff), x gain, in that level's colour
@@ -1521,7 +1555,7 @@ const tilesReady = (async () => {
     const t = new TileStreamer({ scene, camera, manifestUrl,
       onShow: (ids) => setHidden(ids, true), onHide: (ids) => setHidden(ids, false), onFade: fadeBuildings,
       // the camera's collision tops from the model (#529), and the plain blocks the model stands over (covers.js)
-      prepare: (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); clayPrepare(obj, def, renderer); nightGlass(obj); floodTower(obj, def); if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); coverOf(obj, def, s); },
+      prepare: (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); clayPrepare(obj, def, renderer); nightGlass(obj); floodTower(obj, def); towerAhead(def, s); if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); coverOf(obj, def, s); },
       onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.dirty = true; }, onAnimate: () => { dirty = true; } });
     if (params.get('fade') === '0') t.instant = true;
     // which colours of which campus buildings are clay tile roof (v2/clay.js); before the first tile
