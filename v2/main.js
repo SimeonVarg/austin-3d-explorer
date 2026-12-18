@@ -1255,7 +1255,20 @@ function precompileNight() {
     dome.material = was;
     return j;
   };
-  step(city(sun.castShadow)).then(() => step(city(!sun.castShadow))).then(() => step(skies)).then(done, done);
+  // three.js reads a new program's uniform and attribute places from the driver the first time it is drawn: for the ~56 evening
+  // programs that was one ~50 ms block in the first picture after the hold (desk, 2026-12-18, s63; a plain frame is ~10 ms). Read
+  // here, PRE_CHUNK programs a task. ?pretouch=0 = left to the first draw, as before.
+  const touch = () => {
+    if (params.get('pretouch') === '0' || !PRE_CHUNK) return null;
+    const progs = renderer.info.programs.slice();
+    let q = Promise.resolve();
+    for (let i = 0; i < progs.length; i += PRE_CHUNK) {
+      const part = progs.slice(i, i + PRE_CHUNK);
+      q = q.then(() => step(() => { for (const p of part) { p.getUniforms(); p.getAttributes(); } }));
+    }
+    return q;
+  };
+  step(city(sun.castShadow)).then(() => step(city(!sun.castShadow))).then(() => step(skies)).then(touch).then(done, done);
   setTimeout(done, 4000);   // (never hold the picture longer than this)
 }
 // The facade pattern's filter, shared by the plain buildings' windows and the Blender glass's lit storeys at night:
