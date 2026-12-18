@@ -1532,6 +1532,9 @@ function frame(now) {
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
+    // a camera flight that is not the opening (Explore, search, home): the place it flies to loads first (tiles.js TILES.GOAL_M)
+    const E = map.ease;
+    if (E && !(E.data && E.data.introLeg)) tiles.aim(map.easeEye(), now);
     if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }

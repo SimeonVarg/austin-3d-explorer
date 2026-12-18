@@ -31,6 +31,13 @@ export const TILES = {
   UNLOAD_DISTANCE_M: 3200,     // tiles beyond this are dropped (must be > LOAD_DISTANCE_M)
   TILE_TOP_M: 160,             // assumed top of a tile, for the in-view test
   UPDATE_EVERY_MS: 200,        // how often the load plan is made again (the fades run every frame)
+  // While the camera flies somewhere (an Explore place, a search result), the tiles this near the place it is flying to load first,
+  // whatever is in view on the way. Without it the place's tile waited behind every tile seen during the flight, and the camera
+  // arrived inside the plain stand-in block (phone, 2026-12-18: ~1 s inside DKR's white South End Zone block). main.js sets goal.
+  // The place stays first until its tiles are in (or GOAL_MAX_MS has passed), not only while the flight lasts: on a busy phone the
+  // flight is over before a load slot is free. A tile near the place may also take one load slot beyond MAX_DECODES.
+  GOAL_M: PQ.has('goal') ? +PQ.get('goal') : 250,  // around the point the camera will stand at; the tile under it loads first
+  GOAL_MAX_MS: 20000,
   MAX_TRIES: 2,                // a tile that fails this many times is left out (the plain extrusions stay)
   FADE: {
     OUT_MS: 350,               // the plain extrusions a tile replaces fade into the haze over this
@@ -318,6 +325,12 @@ export class TileStreamer {
         if (FAR.FORCE ? FAR.FORCE === 'far' : d > s.line * (s.full || s.jobs.lod0 ? 1 / FAR.BACK : 1)) want = 'far';
       }
       this.box.min.set(x0, 0, z0); this.box.max.set(x1, TILES.TILE_TOP_M, z1);
+      s.goal = false;
+      if (this.goal && TILES.GOAL_M > 0) {
+        const gx = Math.max(x0 - this.goal[0], 0, this.goal[0] - x1), gz = Math.max(z0 - this.goal[1], 0, this.goal[1] - z1);
+        s.gd = Math.hypot(gx, gz);
+        if (s.gd <= TILES.GOAL_M) { s.goal = true; want = 'lod0'; }   // (the camera will be there: not its far copy)
+      }
       s.want = want; s.d = d; s.inView = this.frustum.intersectsBox(this.box);
       this.note(s);
       order.push(s);
@@ -358,11 +371,21 @@ export class TileStreamer {
       if (!s.want) { if (s.full || s.far) this.drop(s); continue; }
       if (s.full && s.far && !this.wanted(s, 'lod0')) this.dropFull(s);     // past the line: the far copy alone
     }
-    // queue: in view first, a tile with nothing on screen before one that only adds a copy, then nearest; the far copy (small) before the full model
+    // queue: near the place the camera flies to first (TILES.GOAL_M; the tile under it before its neighbours), then in view, a tile with nothing on screen before one that only adds a copy, then nearest; the far copy (small) before the full model
     const queue = [];
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
-    queue.sort((a, b) => (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
-    while (this.active < (this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES) && queue.length) { const q = queue.shift(); this.start(q.s, q.level); }
+    queue.sort((a, b) => (b.s.goal - a.s.goal) || (a.s.goal && b.s.goal ? a.s.gd - b.s.gd : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
+    const max = this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES;
+    while (queue.length && this.active < max + (queue[0].s.goal ? 1 : 0)) { const q = queue.shift(); this.start(q.s, q.level); }
+    // the place the camera flew to is done when none of its tiles waits for a copy any more
+    if (this.goal && (now - this.goalT > TILES.GOAL_MAX_MS || !all.some((s) => s.goal && (queue.some((q) => q.s === s) || s.jobs.lod0 || s.jobs.far)))) this.goal = null;
+  }
+
+  // main.js, while a camera flight that is not the opening runs: the [x, z] where the camera will stand at its end (TILES.GOAL_M)
+  aim(p, now = performance.now()) {
+    const fresh = !this.goal || this.goal[0] !== p[0] || this.goal[1] !== p[1];
+    this.goal = p; this.goalT = now;
+    if (fresh) this.last = -Infinity;
   }
 
   start(s, level) {
@@ -476,7 +499,8 @@ export class TileStreamer {
     }
     // lod1 = tiles drawing their far copy now (0 with ?far=0); planned = the plan ran since the camera last moved
     const cam = this.camera.matrixWorld.elements.join(',');
-    return { tiles: this.tiles.size, lod0, lod1, loading, fading, wanting, planned: this.plannedFor === cam, ...this.stats };
+    let goal = 0; for (const s of this.tiles.values()) if (s.goal) goal++;
+    return { tiles: this.tiles.size, lod0, lod1, loading, fading, wanting, goal, planned: this.plannedFor === cam, ...this.stats };
   }
 }
 
