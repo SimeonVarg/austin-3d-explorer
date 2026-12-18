@@ -35,8 +35,21 @@ export const TILES = {
   FADE: {
     OUT_MS: 350,               // the plain extrusions a tile replaces fade into the haze over this
     IN_MS: 650,                // then the model fades out of the haze over this
+    // what the two fade toward: 'haze' = the haze colour (a near building turned pale sky-blue for about a second, like a glass
+    // box, while it arrived in the opening flight); 'wall' = a light plain wall (WALL, display rgb) keeping KEEP of the building's
+    // own shading, under the same haze as the building. ?fadeto=haze|wall
+    TO: PQ.get('fadeto') || 'wall',
+    WALL: [0.96, 0.95, 0.91],  // the plain wall, as a share of the haze's brightness (so it is as dark as the haze at night)
+    KEEP: 0.35,
   },
 };
+// the GLSL line that mixes a fragment toward what an arriving tile fades through, by k (after fog_fragment: hazeC, hazeK in scope)
+export function fadeGLSL(k) {
+  const F = TILES.FADE;
+  if (F.TO === 'haze') return `gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, ${k});`;
+  const w = F.WALL.map((x) => x.toFixed(3)).join(', ');
+  return `gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(mix(vec3(${w}) * dot(hazeC, vec3(0.2126, 0.7152, 0.0722)), gl_FragColor.rgb, ${F.KEEP.toFixed(3)}), hazeC, hazeK), ${k});`;
+}
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const LEVELS = ['far', 'lod0'];
@@ -62,7 +75,7 @@ function fadeable(material, uniform, ao) {
     if (prev) prev(sh, r);
     sh.uniforms.uFade = uniform;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFade;')
-      .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, uFade);\n#endif');
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  ' + fadeGLSL('uFade') + '\n#endif');
     if (ao) {
       sh.uniforms.uAOStrength = AO_STRENGTH;
       sh.uniforms.uAOFar = AO_FAR; sh.uniforms.uAOScale = AO_SCALE;

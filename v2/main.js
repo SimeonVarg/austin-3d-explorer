@@ -11,7 +11,7 @@ import { LOOK, QUALITY, FAST, PHONE_QUERY } from './look.js';
 import { installSteady, STEADY, PX } from './steady.js';
 import { installRest, REST } from './rest.js';
 import { ORIGIN, setOrigin, toLocal, toLonLat } from './geo.js';
-import { TileStreamer, TILES, FAR, setAOPixelScale } from './tiles.js';
+import { TileStreamer, TILES, FAR, setAOPixelScale, fadeGLSL } from './tiles.js';
 import { COVER, objectArrays, outlinesNear } from './covers.js';
 import { MapLite, MarkerLayer, MercatorCoordinate } from './maplite.js';
 import { MapLayers } from './map-layers.js';
@@ -901,7 +901,7 @@ buildingMaterial.onBeforeCompile = (sh) => {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hz;\nvarying float vHz;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHz = hz;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHz;')
-    .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, vHz);\n#endif');
+    .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  ' + fadeGLSL('vHz') + '\n#endif');
   if (FACADES) facadeShader(sh);
 };
 buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '');
