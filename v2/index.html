@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <script>/* every path here is relative to /v2/: make sure the address ends in a slash */ if (!location.pathname.endsWith("/") && !/\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script>/* the controls hint names the input the device has (style.css .desktop-hint): mark it before the first paint */ document.documentElement.classList.add(navigator.maxTouchPoints > 0 ? "has-touch" : "no-touch");</script>
   <title>Austin 3D Explorer</title>
   <meta name="description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; West Campus, UT and downtown Austin in 3D.">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">

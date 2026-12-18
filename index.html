@@ -17,6 +17,7 @@
       if (ap) document.documentElement.classList.add('autopilot', 'clip-drive');
       if (sd) document.documentElement.classList.add('sliderdemo');
       if (q.get('drive') === '1') document.documentElement.classList.add('clip-drive'); })();</script>
+  <script>/* the controls hint names the input the device has (style.css .desktop-hint): mark it before the first paint */ document.documentElement.classList.add(navigator.maxTouchPoints > 0 ? "has-touch" : "no-touch");</script>
   <title>Austin 3D Explorer</title>
   <!-- Link previews (LinkedIn, iMessage, Slack, X). Every string is on its own
        line so any one can be changed in place. og:image must stay an absolute
