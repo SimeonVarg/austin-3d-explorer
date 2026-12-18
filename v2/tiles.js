@@ -34,10 +34,12 @@ export const TILES = {
   // in one default wall. Why (2026-12-18): the still every visitor gets after the opening flight looks from West Campus at downtown,
   // about 3 km off, and the Capitol view looks at the river towers from 3 km; both drew the city's modelled towers as plain blocks.
   // Only once the main lane's tiles do not compete with it (main.js sets farBand after the opening flight) and only where the far copy is
-  // on (desktop fast mode). ?farband=0 = off (as before); ?farload=M sets FAR_LOAD_DISTANCE_M (the unload = it + 600).
+  // on (desktop fast mode). ?farband=0 = off (as before); ?farload=M sets FAR_LOAD_DISTANCE_M (the unload = it + 600). 4000, not 5000:
+  // at the Lady Bird Lake camera both bring in the UT Tower and campus (3.32 vs 3.33 % of the frame drawn by models), 4000 with 170k
+  // more triangles instead of 280k (Iris 655, 2560 x 1300; the frame time moved within its own noise of several ms either way).
   FAR_BAND: !PQ.has('farband') || PQ.get('farband') !== '0',
-  FAR_LOAD_DISTANCE_M: PQ.has('farload') ? +PQ.get('farload') : 5000,
-  FAR_UNLOAD_DISTANCE_M: (PQ.has('farload') ? +PQ.get('farload') : 5000) + 600,
+  FAR_LOAD_DISTANCE_M: PQ.has('farload') ? +PQ.get('farload') : 4000,
+  FAR_UNLOAD_DISTANCE_M: (PQ.has('farload') ? +PQ.get('farload') : 4000) + 600,
   TILE_TOP_M: 160,             // assumed top of a tile, for the in-view test
   UPDATE_EVERY_MS: 200,        // how often the load plan is made again (the fades run every frame)
   MAX_TRIES: 2,                // a tile that fails this many times is left out (the plain extrusions stay)
