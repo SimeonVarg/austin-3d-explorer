@@ -69,6 +69,37 @@ Measured in the shipped tiles (`v2/tiles/t_*.glb`, near files, materials with `e
 those tiles and a look by the owner, beside the photographs, before it ships. It is a rule, not a building: do it once,
 for all, not inside one tower's job.
 
+## Towers finished after the 2021 scan are drawn as stubs (the biggest jobs; the screen-share list below ranks them LOW)
+
+The plain blocks take their height from the 2021 laser scan. A tower that was a building site then is drawn at the site's
+height today, so a 200 m tower shows as a 6-15 m block, covers almost no screen, and sits near the bottom of the ranked list
+below even though the real one dominates the skyline. `data/outer/downtown_massing.json` already marks them `"st": "late"`
+(a public height far above the scan). None of them has a Blender model in `v2/tiles/manifest.json` (2026-12-18). Drawn = what
+the app draws today (the row's `p90`); public = OpenStreetMap `osm_h`, else the City's `city_h` with its year. Check each
+height against your own reference before you build (OpenStreetMap heights are sometimes a plan): a model at the wrong height
+is a new defect from every camera.
+
+| Tower | Map id | Drawn (m) | Public (m) | Notes |
+|---|---|---|---|---|
+| ATX Tower | w55932534 | 6.5 | 205.7 (OSM) | City 38.5 in 2023 (then rising) |
+| Modern Austin Residences | w1124723253 | 12.6 | 200.6 (OSM) | in Astra's eight (Dec 17) |
+| 415 Colorado | w328631279 | 10.7 | 195.1 (OSM) | |
+| 44 East | w971496027 | 93.9 | 174.7 (OSM) | in Astra's eight; its garage neighbour w971496030 carried a 94 m phantom wall, see below |
+| Hanover Republic Square | w850669088 | 88.7 | 157.3 (OSM) | |
+| The Waller | w972240013 | 7.3 | 112.5 (City 2023) | |
+| Hyatt Centric Congress Avenue | w328526440 | 52.7 | 105.5 (OSM) | |
+| Innovation Tower | w975143663 | 38.4 | 82.8 (City 2023) | |
+
+Already modelled, so no stub on screen: Block 185 (w961789209) and Hanover Brazos Street (w55932516). Left out: Valhalla and
+Seaholm Intake Building 2 (small), and the Heman Marion Sweatt Courthouse (w516187643, a 1931 building: its OSM 62.8 m is
+more likely a wrong tag than a new tower; the scan's own max there is 42.9 m).
+
+**A rebuilt tower can uncover a phantom wall next to it.** The scan laid tower wall points on the next outline, and the bake
+made them a thin upper level of the smaller building, hidden inside the old tower's wall until the tower is replaced by a
+model of another shape (it happened at The Independent, and at 44 East's garage, 94 m over a 27 m roof). Branch
+`studio-a/phantom-slivers` removes that whole class by rule (and the street trees read as roofs on Rainey Street); merge it
+before judging a rebuilt tower's neighbours, and `node scripts/verify/v2-scan-tops.mjs` proves it.
+
 ## Job list: plain blocks, by weighted screen share
 
 Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
