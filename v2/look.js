@@ -79,7 +79,12 @@ export const LOOK = {
     // jointly with MULTI_SCATTER 0.3, MULTI_HORIZON 0 and OZONE_RGB's green 2.1e-6 over 70 variants against all ten v2-sky-horizon
     // steps (b-scratch fit, one browser load): greenest slider sky 1.22 -> 1.09, shape 0.185 -> 0.187, away 0.259 -> 0.234, every
     // step passes (the old table already failed step 4's cirrus zenith, 1.49 vs 1.86). null = off.
-    SECOND_ORDER_DAY: [1.75, 2],
+    // The third entry: the strength by the sun's elevation, [[deg, strength], ...] (linear between, held past the ends; sky.js knots).
+    // One strength for every sun drew the golden hour's low sky 1.4 x too bright over its 30 deg value (1 deg up away from the sun:
+    // 2.51 against the photo's 1.70, a pale band over the skyline at the slider's golden hour) and the afternoon's 0.85 x too dark.
+    // Fitted 2026-12-18 (s59) to the same ten steps: profile error 0.187 -> 0.099, away 0.234 -> 0.183, greenest slider sky 1.09 ->
+    // 1.08. The 19 deg knot rests on ONE photo (golden_hour); 0.75 fits it a little closer (0.092), 0.9 is kept for that reason.
+    SECOND_ORDER_DAY: [1.75, 2, [[8, 2.25], [19, 0.9], [41, 2.5]]],
     // Ozone absorption (per metre at the layer's peak), red / green / blue; sky.js ATM.BO is the reference's 680 / 550 / 440 nm. A
     // screen's red channel sees mostly 590-630 nm, the top of ozone's Chappuis band, where ozone absorbs ~3 x what it does at 680 nm
     // (Bruneton's cross-sections averaged over the sRGB red channel, CIE 1931, a 5800 K sun: 1.98e-6). With 680 nm, ozone took green

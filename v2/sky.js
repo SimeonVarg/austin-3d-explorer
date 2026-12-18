@@ -112,12 +112,19 @@ export function sunTransmittance(elDeg, haze) {
 // clear skies do not (see LOOK.MOMENT.MULTI_HORIZON). The light ADDED to a long path is the path's own in-scattered light, so it
 // keeps that colour: an earlier form added the sky's MEAN colour instead, which at a low sun is orange and greyed the blue zenith.
 // `sd` = [strength, power]: the same second bounce at any sun height, x (the view path's opacity) ^ power (LOOK.MOMENT.SECOND_ORDER_DAY).
+function knots(K, x) {
+  if (x <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (x <= K[i][0]) return K[i - 1][1] + (K[i][1] - K[i - 1][1]) * (x - K[i - 1][0]) / (K[i][0] - K[i - 1][0]);
+  return K[K.length - 1][1];
+}
 export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0, sa = 0, sd = null) {
   const { NPHI, NEL, VIEW_STEPS, SUN_STEPS } = SKY_TABLE;
   const out = new Float32Array(NPHI * NEL * 4);
   const se = sunElDeg * D2R, s = [Math.cos(se), Math.sin(se), 0];
   const r0 = ATM.RE + ATM.H0, g = ATM.G, g2 = g * g;
-  const sdK = sd && sd[0] > 0 ? sd[0] : 0, sdP = sd ? sd[1] : 1;
+  // (sd[2], optional: the strength by the sun's elevation, [[deg, strength], ...] rising, linear between, held past the ends)
+  const sdS = sd ? (sd[2] ? knots(sd[2], sunElDeg) : sd[0]) : 0;
+  const sdK = sdS > 0 ? sdS : 0, sdP = sd ? sd[1] : 1;
   const op = mh > 0 || sdK > 0 ? new Float32Array(NPHI * NEL) : null;
   const sh = sf > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // per direction: the scattering seen along its path in the earth's shadow
   const sl = sa > 0 || sdK > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // ...and along its sunlit part (LOOK.MOMENT.SECOND_ORDER)
