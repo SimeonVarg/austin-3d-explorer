@@ -417,8 +417,8 @@ def tag_types(rows, osm):
     return n
 
 
-def tag_kind(rows, osm, test, kind):
-    """k: kind on each untagged row whose outline an OpenStreetMap building that passes test covers by GARAGE_MIN_OVERLAP or more.
+def tag_kind(rows, osm, test, kind, share=GARAGE_MIN_OVERLAP):
+    """k: kind on each untagged row whose outline an OpenStreetMap building that passes test covers by share or more.
     Returns how many."""
     from shapely.geometry import Polygon
     from shapely.strtree import STRtree
@@ -438,7 +438,7 @@ def tag_kind(rows, osm, test, kind):
         p = Polygon(r["g"][0])
         if not p.is_valid or p.area <= 0:
             continue
-        if any(polys[i].intersection(p).area >= GARAGE_MIN_OVERLAP * p.area for i in tree.query(p)):
+        if any(polys[i].intersection(p).area >= share * p.area for i in tree.query(p)):
             r["k"] = kind
             n += 1
     return n
@@ -479,6 +479,23 @@ def tag_floors(rows, osm):
                     n += 1
                 break
     return n
+
+
+# A roof on posts (petrol station canopies, park shelters, solar car ports): OSM building=roof. Only a roof the map DESCRIBES
+# (a height, or what it is for) counts out here: checked against the City's aerial on 2026-12-18, all 10 described roofs over
+# outer rows are canopies, while the 3 bare ones (building=roof, layer=1, nothing else) cover whole buildings with rooftop units.
+ROOF_MIN_SHARE = 0.6   # ...and it must cover this share of the row (a shop with a canopy over its forecourt stays a shop)
+ROOF_SAYS = ("height", "amenity", "power", "shelter_type")
+
+
+def is_described_roof(t):
+    return t.get("building") == "roof" and any(t.get(k) for k in ROOF_SAYS)
+
+
+def tag_roofs(rows, osm):
+    """k: 'roof' on each row a described OSM roof on posts covers (v2/city-worker.js draws only the roof, with an underside).
+    Runs before the garages and shops: a petrol station's shop tag also covers its canopy. Returns how many."""
+    return tag_kind(rows, osm, is_described_roof, "roof", ROOF_MIN_SHARE)
 
 
 def tag_garages(rows, osm=None):
@@ -826,6 +843,7 @@ def main():
     rows[:] = [r for r in rows if r["id"] not in by_eye]
     n["gone_by_eye"] = n_rows - len(rows)
     osm_all = fetch_osm()
+    n["roofs"] = tag_roofs(rows, osm_all)
     n["garages"], n["shops"] = tag_garages(rows, osm_all)
     n["types"] = tag_types(rows, osm_all)
     fr = [FRAME] + list(MORE_FRAMES.values())
