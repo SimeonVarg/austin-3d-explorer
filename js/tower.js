@@ -666,6 +666,18 @@
   let _canvas = null, _ctx = null;
 
   /**
+   * Finished tiles of ONE repaint, by everything a tile is drawn from. The
+   * night relight cuts the shaft into ~50 sub-bands that differ only in their
+   * NIGHT colour, so for the whole day half of the slider they are the same
+   * picture, and painting each one again (mottle, blur, getImageData) was the
+   * largest single cost of a slider step on the live root: 58 ms of a 125 ms
+   * input handler on a 2019 MacBook Pro. Cleared at the start of every
+   * repaint, so it never holds more than one hour's tiles. `?towermemo=0` = old.
+   */
+  const MEMO = new URLSearchParams(window.location.search).get('towermemo') !== '0';
+  const _memo = new Map();
+
+  /**
    * One 64 px tile for (family, colour) at time-of-day p.
    *
    * The block-to-block value scatter is applied to the finished pixel buffer
@@ -687,6 +699,9 @@
     // correctly through dusk instead of glowing against a darker sky.
     const sunElev = (typeof window.skyBodies === 'function') ? window.skyBodies(p).sun.elev : (0.5 - p) * 100;
     const dark = Math.max(0, Math.min(1, Math.max((p - 0.55) / 0.45, -sunElev / 9)));
+    const key = MEMO ? fam + '|' + seed + '|' + wall.join(',') + '|' + dark : null;
+    const hit = key && _memo.get(key);
+    if (hit) return { width: TILE, height: TILE, data: hit.slice(0) };
 
     const ctx = _ctx;
     ctx.clearRect(0, 0, TILE, TILE);
@@ -744,7 +759,9 @@
     const rOv = TOWER_SOFTEN.RADIUS[fam] != null ? TOWER_SOFTEN.RADIUS[fam] : TOWER_SOFTEN.RADIUS.twplain;
     const aOv = TOWER_SOFTEN.AMOUNT[fam] != null ? TOWER_SOFTEN.AMOUNT[fam] : TOWER_SOFTEN.AMOUNT.twplain;
     window.PatternLowpass.blurWrap(d, TILE, rOv, aOv);
-    return { width: TILE, height: TILE, data: new Uint8Array(d.buffer.slice(0)) };
+    const out = new Uint8Array(d.buffer.slice(0));
+    if (key) _memo.set(key, out);
+    return { width: TILE, height: TILE, data: key ? out.slice(0) : out };
   }
 
   // pattern id -> { fam, trio, seed }. Built from the BAKE's own colours, so the
@@ -792,6 +809,7 @@
 
   function registerPatterns(map, p) {
     if (!_pats) return 0;
+    _memo.clear();
     let n = 0;
     for (const id of Object.keys(_pats)) {
       const s = _pats[id];
@@ -806,6 +824,7 @@
 
   function repaintPatterns(map, p) {
     if (!_pats) return;
+    _memo.clear();
     for (const id of Object.keys(_pats)) {
       const s = _pats[id];
       try {
