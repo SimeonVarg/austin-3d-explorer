@@ -57,6 +57,8 @@ if (params.get('moment')) {
     // the light's direction (shadows) never goes below LOOK.MOMENT.MIN_LIGHT_EL: after sunset the sun's strength is 0 anyway (sky.js)
     LOOK.SUN_AZIMUTH_DEG = spec.az; LOOK.SUN_ELEVATION_DEG = Math.max(spec.el, LOOK.MOMENT.MIN_LIGHT_EL);
     if (params.get('mh')) spec.mh = +params.get('mh');   // the sky's horizon light (LOOK.MOMENT.MULTI_HORIZON)
+    if (params.get('sf')) spec.sf = +params.get('sf');   // the air in the earth's shadow after sunset (LOOK.MOMENT.SHADOW_FILL)
+    if (params.get('fogfollow')) LOOK.MOMENT.FOG_FOLLOW = +params.get('fogfollow');   // the haze follows the heading (0 = all round)
     MOMENT = spec;
   } catch (e) { console.warn('[v2 moment]', e.message); }
 }
@@ -532,6 +534,27 @@ scene.add(sun, sun.target);
 // the mirror environment (x LIGHT_B.mirror), the diffuse light probe ((the lighting sky x SKY_GAIN x LIGHT_B.sky + the bounce) - the
 // mirror sky), the ground's bounce (the moment's sun on the ground + its sky, x LIGHT_B.ground) and the sun's colour and strength.
 let momentNow = null, momentTex = null;
+// The haze is the sky at the horizon seen through it, and that sky is not the same all round: after sunset the west glows and the
+// north is grey-blue. One all-round mean as the haze's colour drew a bright pink line under a dark sky looking north at 17:40
+// (2026-12-17). So with a moment the haze (and the dome below the level line) takes the horizon around where the camera looks,
+// weighted cos^FOG_FOLLOW from its heading (LOOK.MOMENT.FOG_FOLLOW; 0 = the all-round mean). Updated when the heading changes.
+let fogRing = null;
+function followFog() {
+  if (!fogRing) return false;
+  const f = camera.getWorldDirection(new THREE.Vector3()), h = Math.hypot(f.x, f.z);
+  if (h < 1e-4) return false;
+  const x = f.x / h, z = f.z / h;
+  if (Math.abs(x - fogRing.x) + Math.abs(z - fogRing.z) < 2e-3) return false;
+  fogRing.x = x; fogRing.z = z;
+  const c = [0, 0, 0], P = LOOK.MOMENT.FOG_FOLLOW;
+  let W = 0;
+  for (const [cx, cz, v] of fogRing.ring) { const w = Math.max(0, cx * x + cz * z) ** P; W += w; for (let k = 0; k < 3; k++) c[k] += v[k] * w; }
+  const col = c.map((v) => (v / W) * fogRing.k);
+  scene.fog.color.setRGB(...col, THREE.LinearSRGBColorSpace);
+  const u = dome.material.uniforms && dome.material.uniforms.below;
+  if (u) u.value.set(...col);
+  return true;
+}
 function momentMaterial(M, scale, below, glow) {
   const C = M.C, N = M.night, sMax = Math.max(...M.sunRGB, 1e-9);
   return new THREE.ShaderMaterial({
@@ -644,9 +667,10 @@ function applyMoment(spec) {
   // not, nor the mirror image (in three.js the environment also lights a wall's diffuse: dimmed, the walls went dark with the sky)
   const seen = R || params.get('nightsky') === '0' ? 1 : nightSkySeen(M.el);
   M.skySeen = seen;
-  const fog = [0, 0, 0];
-  for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
+  const fog = [0, 0, 0], ring = [];
+  for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); ring.push([Math.cos(a), Math.sin(a), s]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
   scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), THREE.LinearSRGBColorSpace);
+  fogRing = LOOK.MOMENT.FOG_FOLLOW > 0 ? { ring, k: LOOK.SKY_DOME_GAIN * seen, x: NaN, z: NaN } : null;
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
   const old = dome.material;
   const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow) => momentMaterial(M, sc, below, glow);
@@ -1544,6 +1568,7 @@ function frame(now) {
   if (!moving && wasMoving && (steady || SHADOW_MOVE_MULT > 1 || shadowWaits)) { if (steady) steadySoft = true; else dirty = true; }   // the camera stopped: draw the still with the still's shadow box, and with a fresh shadow map
   wasMoving = moving; shadowMovingNow = moving;
   if (moved) { markers.update(); if (!easing) map.fire('move'); }
+  if ((!glide || !glide.drawing()) && followFog() && !moving) dirty = true;   // (glide: not inside a key picture)
   if (frameLog.on && frameLog.orbit) { orbitStep(); }
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory

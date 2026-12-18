@@ -18,6 +18,10 @@
  *   4. ...and at a low sun: the CC0 cirrus sky (sun 5.7 deg; its streaks are thin, so only its colour high up is used, at 60 and
  *      80 deg) against the app at that sun. The second form, which added the mean in proportion to the path's opacity, passed 1-3
  *      and turned this zenith grey (blue / green 1.19 against 1.72-1.86): an orange sky mean at a low sun.
+ *   5. ...and after sunset: at 17:40 on 2026-12-17 (sun -2.2 deg) the sky toward the Lady Bird Lake camera's heading (north, 107 deg
+ *      from the sun) is at 1 deg up at least MIN_DUSK x its value at 10 deg. Single scattering puts all the air near the ground in the
+ *      earth's shadow and drew it black (0.001 x), a black band over the skyline at sunset; LOOK.MOMENT.SHADOW_FILL lights it from
+ *      the sky above (0.3 x). No photo of that moment is in the repo: the bar is "not black", not a fit.
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';
@@ -25,7 +29,7 @@ import { launch, BASE } from './chrome.mjs';
 
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
-const MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60];
+const MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15;
 const root = BASE.replace(/\/$/, '');
 const browser = await launch(chromium, { maxMs: 300000 });
 const page = await (await browser.newContext()).newPage();
@@ -77,7 +81,13 @@ const r = await page.evaluate(async (TINT_ELS) => {
         tint: tintEls.map((e) => ({ el: e, photo: photoTint(az, e), app: appTint(az, e) })) });
     }
   }
-  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW };
+  // 5. after sunset, toward the hero camera's heading
+  const { sunPosition, austinToUtc } = await import('./sky.js');
+  const sp = sunPosition(austinToUtc('2026-12-17T17:40'), 30.26832, -97.74572), b = (360 - 9.2) * D;
+  const MO = LOOK.MOMENT, dt = skyTable(sp.el, MO.HAZE, MO.MULTI_SCATTER, MO.MULTI_HORIZON, MO.MULTI_HORIZON_POW, MO.SHADOW_FILL ?? 0);
+  const sunXZ = [Math.sin(sp.az * D), -Math.cos(sp.az * D)];
+  const dusk = (el) => Y(tableAt(dt, [Math.sin(b) * Math.cos(el * D), Math.sin(el * D), -Math.cos(b) * Math.cos(el * D)], sunXZ));
+  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) } };
 }, TINT_ELS);
 await browser.close();
 
@@ -93,6 +103,8 @@ for (const o of r.out) {
   console.log('   tint (r/g, b/g) photo vs app: ' + o.tint.map((t) => `${t.el}: ${t.photo.map((v) => v.toFixed(2)).join(',')} vs ${t.app.map((v) => v.toFixed(2)).join(',')}`).join('  '));
   if (!o.tintOnly && !(low >= MIN_LOW)) fails.push(`${o.name} ${o.az} deg: the app's sky at 1 deg is ${low.toFixed(2)} x its value at 6 deg (< ${MIN_LOW}): it darkens toward the horizon`);
 }
+console.log(`after sunset (sun ${r.dusk.el.toFixed(1)} deg), toward the hero heading: 1 deg / 10 deg = ${r.dusk.r.toFixed(3)}`);
+if (!(r.dusk.r >= MIN_DUSK)) fails.push(`after sunset the sky at 1 deg is ${r.dusk.r.toFixed(3)} x its value at 10 deg (< ${MIN_DUSK}): a black band over the skyline`);
 const err = Math.sqrt(e2 / n);
 if (!(err <= MAX_LOG_ERR)) fails.push(`log-RMS error against the photos ${err.toFixed(3)} > ${MAX_LOG_ERR}`);
 if (errs.length) fails.push('page errors: ' + errs.slice(0, 3).join(' | '));

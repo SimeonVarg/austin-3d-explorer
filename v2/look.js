@@ -49,6 +49,12 @@ export const LOOK = {
     // log error 0.17 but at sun 6 deg the zenith turned grey, blue / green 1.19 against the photo's 1.72-1.86.) The light on the city
     // is re-calibrated to Light B as before (calibration() includes it).
     MULTI_HORIZON: 1, MULTI_HORIZON_POW: 24,
+    // ...and after sunset, the air in the earth's shadow (near the ground, so just above the horizon) lit by the sky above it:
+    // scattering x the lit sky's mean x SHADOW_FILL (0.5 = an isotropic second bounce from the upper half of the sphere). 0 = single
+    // scattering: at 17:40 in December (sun -2 deg) the last ~3 degrees over the skyline drew pure black. Day skies have no point in
+    // shadow, so they and the calibration do not change; past about -8 deg the night floor (NIGHT) is far brighter than either.
+    SHADOW_FILL: 0.5,
+    FOG_FOLLOW: 4,               // the haze's colour = the horizon around the camera's heading, weight cos^this (main.js followFog; 0 = all round)
     SKY_GLOW: 0.25,              // the sun's halo in the visible dome (as SKY_SUN_GLOW)
     // the cloud layer: a plane at ALT_M, features SIZE_M across, COVER = the share of the sky covered (0 = clear), SOFT = edge softness
     // in noise units, lit by the moment's sun (SUN, SILVER = forward-scattering halo toward the sun, G its sharpness) and sky (AMBIENT),
