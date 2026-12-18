@@ -138,6 +138,7 @@ export const LOOK = {
   BUILDING_ROOF: '#615f5a',
   BUILDING_TINT: 0.25,          // how much of the surveyed wall / roof HUE each extrusion takes (its brightness stays the plain one)
   BUILDING_ROUGHNESS: 0.92,
+  BUILDING_SLIVERS_OFF: false,   // v2/city-worker.js SLIVER: true draws a neighbour's wall points as this building's level again (?slivers=0)
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:
@@ -210,6 +211,7 @@ const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search)
 export const BRICK_MIPS_SLUGS = new Set(['mccombs-school-of-business']);
 export const LIGHT_OLD = Q.get('light') === 'old';
 if (LIGHT_OLD) { LOOK.SHADOW_SLOPE_BIAS = 0; LOOK.AO.ON = false; }
+if (Q.get('slivers') === '0') LOOK.BUILDING_SLIVERS_OFF = true;
 if (Q.get('ao') === '0') LOOK.AO.ON = false;
 if (Q.get('shadowaim') === '0') LOOK.SHADOW_AIM.ON = false;
 if (Q.get('probemirror') === '0') LOOK.PROBE_MIRROR_SKY = false;

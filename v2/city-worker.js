@@ -24,6 +24,13 @@ const MIN_HEIGHT_M = 2.5;
 // on the podium's outline, so with the Blender Independent in place it drew a phantom white tower east of it (the site photograph shows
 // open sky there; check 2026-10-25). Its podium top is 25.4 m.
 const MASSING_CAP_M = { w516271470: 25.4 };
+// The same fault as a RULE (2026-12-18): a scan level of a plain massing row is a taller neighbour's wall, not the row's own, when it is
+// well above the row's roof (p90), covers a thin share of the outline, lies in a strip along the outline's edge and a neighbour that
+// touches the outline reaches its height. The scan lays a tower's wall points on the next outline by a metre or two, and the massing bake
+// made them a level: a 1175 m2 garage at Rainey Street (w971496030, roof 24-27 m) drew thin walls to 94 m beside its tower, and four
+// more downtown rows did the same (w112836385, w516187627, and the podium above, whose 172.6 m level it also catches; the podium keeps
+// its cap: the overhang covers so much of it that its own p90 reads 115.7 m). Such a level is left out; ?slivers=0 draws it again.
+const SLIVER = { ABOVE_ROOF_M: 8, MAX_SHARE: 0.1, EDGE_M: 4, NEAR_M: 3, REACH_M: 5 };
 
 let LOOK = null;
 // every data file is reported to the page (the loading screen counts them: js/loader.js "Paperwork")
@@ -85,6 +92,23 @@ function pointInRing(x, z, r) {
     if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
   }
   return inside;
+}
+function segDist(x, z, a, b) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz;
+  const t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L)) : 0;
+  return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+}
+function ringDist(x, z, r) { let d = Infinity; for (let i = 0; i < r.length; i++) d = Math.min(d, segDist(x, z, r[i], r[(i + 1) % r.length])); return d; }
+// the least distance between two outlines (vertex to edge both ways; 0 when they cross or touch)
+function outlineGap(a, b) { let d = Infinity; for (const p of a) d = Math.min(d, ringDist(p[0], p[1], b)); for (const p of b) d = Math.min(d, ringDist(p[0], p[1], a)); return d; }
+// SLIVER above: is the level `plan` (polys) at `top` of the row with outline `polys` and roof `roof` a neighbour's wall? `near(ring)`
+// lists the other outlines around [{ ring, top }].
+function isSliver(polys, plan, top, roof, near) {
+  if (!(roof > 0) || top < roof + SLIVER.ABOVE_ROOF_M) return false;
+  const A = polys.reduce((s, p) => s + Math.abs(area(p[0])), 0), a = plan.reduce((s, p) => s + Math.abs(area(p[0])), 0);
+  if (!(A > 0) || a > SLIVER.MAX_SHARE * A) return false;
+  for (const p of plan) for (const q of p[0]) if (Math.min(...polys.map((o) => ringDist(q[0], q[1], o[0]))) > SLIVER.EDGE_M) return false;
+  return polys.some((o) => near(o[0]).some((n) => n.top >= top - SLIVER.REACH_M && outlineGap(o[0], n.ring) <= SLIVER.NEAR_M));
 }
 // GeoJSON Polygon coordinates or MultiPolygon coordinates -> [[outer, ...holes], ...] in local metres, outer CCW (+area), holes CW.
 function polysOf(coords) {
@@ -149,11 +173,18 @@ async function buildBuildings() {
   const EXCLUDED = new Set(Object.entries(OVB).filter(([, v]) => v && v.exclude).map(([k]) => k));
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
   const out = new Map();
-  let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0;
+  let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0, nSliver = 0;
 
   // A coarse grid of the campus outlines, so downtown rows that the campus file already has are dropped.
   const GRID = 50, grid = new Map();
   const put = (x, z, v) => { const k = Math.floor(x / GRID) + ',' + Math.floor(z / GRID); (grid.get(k) || grid.set(k, []).get(k)).push(v); };
+  // all outlines (campus and downtown) with their tops, by grid cell, for SLIVER
+  const NB = new Map();
+  const nbPut = (polys, top) => { for (const rings of polys) { const e = { ring: rings[0], top, polys }, seen = new Set();
+    for (const q of rings[0]) { const k = Math.floor(q[0] / GRID) + ',' + Math.floor(q[1] / GRID); if (!seen.has(k)) { seen.add(k); (NB.get(k) || NB.set(k, []).get(k)).push(e); } } } };
+  const nbNear = (ring) => { const out = new Set(), m = SLIVER.NEAR_M;
+    for (const q of ring) for (const dx of [-m, 0, m]) for (const dz of [-m, 0, m]) for (const e of NB.get(Math.floor((q[0] + dx) / GRID) + ',' + Math.floor((q[1] + dz) / GRID)) || []) out.add(e);
+    return [...out]; };
 
   // the camera's collision footprints (flycam.js CollisionField): every level of every building, outer ring + holes, with its top
   const CO = { coords: [], ringStart: [0], polyRing: [0], polyTop: [], polyId: [], ids: [], idIndex: new Map() };
@@ -193,13 +224,20 @@ async function buildBuildings() {
     add(p.id, polys, [{ polys, y0: 0, y1: h }], p.wd, p.rd);
     outlineById.set(String(p.id).slice(0, 8), polys.map((r) => r[0]));
     for (const rings of polys) { const [cx, cz] = centroid(rings[0]); put(cx, cz, rings[0]); for (const q of rings[0]) put(q[0], q[1], rings[0]); }
+    nbPut(polys, h);
     nCampus++;
   }
 
+  // every downtown outline with its top, for SLIVER's neighbour test
+  const rows = [];
   for (const r of downtown.rows) {
     if (!r.g) continue;
     const polys = polysOf(r.g);
     if (!polys.length) continue;
+    rows.push([r, polys]);
+    nbPut(polys, Array.isArray(r.lv) && r.lv.length ? Math.max(...r.lv.map((l) => l[0])) : (r.p90 || r.osm_h || r.city_h || 0));
+  }
+  for (const [r, polys] of rows) {
     const [cx, cz] = centroid(polys[0][0]);
     const near = grid.get(Math.floor(cx / GRID) + ',' + Math.floor(cz / GRID));
     if (near && near.some((ring) => pointInRing(cx, cz, ring))) { nDup++; continue; }
@@ -209,6 +247,7 @@ async function buildBuildings() {
       for (const [top, plans] of r.lv) {
         if (MASSING_CAP_M[r.id] != null && top > MASSING_CAP_M[r.id] + 0.01) continue;
         const lp = plans ? polysOf(plans) : polys;
+        if (plans && !LOOK.BUILDING_SLIVERS_OFF && isSliver(polys, lp, top, r.p90, (ring) => nbNear(ring).filter((n) => n.polys !== polys))) { nSliver++; continue; }
         if (top > y0) levels.push({ polys: lp, y0, y1: top });
         y0 = Math.max(y0, top);
       }
@@ -226,7 +265,7 @@ async function buildBuildings() {
   const co = { coords: new Float32Array(CO.coords), ringStart: new Uint32Array(CO.ringStart), polyRing: new Uint32Array(CO.polyRing),
     polyTop: new Float32Array(CO.polyTop), polyId: new Uint32Array(CO.polyId), ids: CO.ids };
   postMessage({ type: 'collide', data: co }, [co.coords.buffer, co.ringStart.buffer, co.polyRing.buffer, co.polyTop.buffer, co.polyId.buffer]);
-  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, tiles: list.length };
+  return { campus: nCampus, downtown: nDown, downtownDropped: nDup, lidarHeights: nLidar, slivers: nSliver, tiles: list.length };
 }
 
 // ── ribbons (roads, sidewalks) ─────────────────────────────────────────
