@@ -3249,9 +3249,10 @@
     const p = _building = _areaChain.then(() => build()).then(g => {
       if (_building !== p) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); return; } // superseded
       _building = null;
+      _early = false;   // from here the filters follow the group (an off switch already took them off: applySlopesApartments)
       const want = !!(window.SLOPES.on && APTS.on);
-      if (!want) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); endEarly(); return; }
-      _group = g; S.add(_group); _early = false;
+      if (!want) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if(o.userData?.disposeFacade)o.userData.disposeFacade(); }); return; }
+      _group = g; S.add(_group);
       setFilters(true); setLabels(true);
       count.collision = extendCollision(map || _map);
       (map || _map).triggerRepaint();
