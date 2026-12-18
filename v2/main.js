@@ -1223,8 +1223,24 @@ function precompileNight() {
   // three steps, each its own task (one block of ~360 ms here before): the city with the sun's shadow, without it, and the moment
   // sky's two materials (the dome, the mirror environment; kept for applyMoment: momentSpare) with sky.js's one-time calibration
   const step = (f) => new Promise((ok) => setTimeout(() => { try { Promise.resolve(f()).then(ok, ok); } catch (e) { ok(); } }, 0));
-  const city = (c) => () => { const cast = sun.castShadow; sun.castShadow = c; scene.updateMatrixWorld();
-    const j = pre === 'all' ? renderer.compileAsync(scene, camera) : renderer.compileAsync(onScreen(scene, camera), camera, scene); sun.castShadow = cast; return j; };
+  // The city in small pieces (2026-12-18, s62): one compileAsync over the ~50 on-screen materials of the desk view built every program's
+  // source and handed it to the driver in ONE task, a 140-170 ms block of the page right as the mouse reached the slider (a phone:
+  // 220 ms). Now PRE_CHUNK materials a task, each piece's promise collected, not waited for before the next piece, so the driver still
+  // links them in parallel. Desk, longest block 140-170 -> 0-50 ms; the picture is held 1.1 s (all at once 0.8 s; pieces of 4: 2 s).
+  // ?prechunk=0 = the whole list in one task, as before.
+  const PRE_CHUNK = +(params.get('prechunk') ?? 8);
+  const city = (c) => () => {
+    if (pre === 'all' || !PRE_CHUNK) { const cast = sun.castShadow; sun.castShadow = c; scene.updateMatrixWorld();
+      const j = pre === 'all' ? renderer.compileAsync(scene, camera) : renderer.compileAsync(onScreen(scene, camera), camera, scene); sun.castShadow = cast; return j; }
+    scene.updateMatrixWorld();
+    const pieces = [], seen = new Map();
+    onScreen(scene, camera).traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!seen.has(m)) { seen.set(m, seen.size); const k = Math.floor(seen.get(m) / PRE_CHUNK); (pieces[k] ||= new Set()).add(o); } else pieces[Math.floor(seen.get(m) / PRE_CHUNK)].add(o); } });
+    const jobs = [];
+    return pieces.reduce((q, set) => q.then(() => step(() => { const cast = sun.castShadow; sun.castShadow = c;
+      const list = [...set]; jobs.push(renderer.compileAsync({ traverse: (f) => list.forEach(f), traverseVisible: () => {} }, camera, scene)); sun.castShadow = cast; })),
+    Promise.resolve()).then(() => Promise.all(jobs));
+  };
   const skies = () => {
     if (REAL_SKY || SKY_KEY || params.get('skyrefresh') === '0') return null;
     const Mw = buildMoment({ az: LOOK.SUN_AZIMUTH_DEG, el: 0 }, LOOK, ORIGIN, lin255, new Float32Array(SKY_TABLE.NPHI * SKY_TABLE.NEL * 4));
