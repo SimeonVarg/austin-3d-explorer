@@ -152,6 +152,11 @@ its OWN private film (another camera path, along East Avenue) and moved Windsor 
 in the flight a visitor gets, the Rainey Street blocks beside Waterline are what shows (Paseo, 70 Rainey, The Quincy, The Shore).
 Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO` changes.
 
+Build packages for the flight's next towers were written on 2026-12-18 (private, on the owner's Mac): **Paseo** (two photographs, outline =
+the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step). **The Quincy** has its outline
+and scan levels but no usable photograph: its gate says FAIL until Earth 3D or street views are captured (that needs a visible browser).
+The Shore and LINE have no reference photographs at all.
+
 The first pose has its own view, `opening` (the flight 0.8 s in, taken from the app itself, so it follows `INTRO`). Both tools take it:
 prove a rebuilt building there too (`v2-proof.mjs OUT --target waterline --views hero,opening`), since it is the first picture of
 the city every visitor gets. A model's flight share can also be required
@@ -184,8 +189,8 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 | 0 |  |  |
 | 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | 0 | yes |  |
 | 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | 0.09 | yes |  |
-| 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | 0.21 | yes |  |
-| 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | 0.44 | yes |  |
+| 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | 0.21 | yes | yes (12-18; 1 photo + scan levels) |
+| 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | 0.44 | yes | yes (12-18; 2 photos) |
 | 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | 0 | yes |  |
 | 8 | Austin Convention Center (being torn down and rebuilt since 2025: ask the owner first) | c655736 | 0.70 | 0.14 | 0.30 | 0.09 | 0.03 | 0.54 |  |  |
 | 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 | 0.21 |  |  |
