@@ -77,7 +77,7 @@ export const LABELS = {
   OBSTACLE_GAP_PX: 2,
   // the page's own buttons and panels: a name that would sit under one is not shown (it ran under "Where should I live?").
   // The stick is #joystick-base: its holder #joystick-zone is a 0 px high strip (../style.css), so it alone kept no name off the stick.
-  UI_SELECTORS: '#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-base, #joy-boost, #fd-pill, #finder, #fd-tray', UI_PAD_PX: 4, UI_EVERY_MS: 250,
+  UI_SELECTORS: '#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-base, #joy-boost, #fd-pill, #finder, #fd-tray, #tod-panel', UI_PAD_PX: 4, UI_EVERY_MS: 250,
   LIFT_ABOVE_M: 4, TOP_BAND_PX: 56, LANDMARK_SLIDE_MIN: 0.35,
                                        // (a landmark's name slides down to stay on screen: below the title band, at least this share of its height up)
                     // a name lifted onto a Blender model's top sits this far above it (as the models' own names)
