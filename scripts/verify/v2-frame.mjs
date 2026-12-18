@@ -16,6 +16,8 @@
  *   - --refs "main|." compares app VERSIONS on one machine, interleaved like --q: each git ref's v2/ folder is extracted to
  *     v2-ref-<ref>/ beside v2/ (so its ../data and ../js are this checkout's) and loaded as its own page; "." is this checkout's v2/.
  *     A ref this clone does not hold is fetched from origin (depth 1). --refs and --q combine (every ref x every query).
+ *   - --water adds two views over Lady Bird Lake (street level on the shore, and from 75 m); compare with --q "|water=1".
+ *     --views "opening,street level" keeps only the views whose names start with one of the given prefixes.
  *   - memory, per view: GPU buffers = the bytes of every geometry attribute and index and every texture in the scene, counted from
  *     three.js's own objects (what the page has handed the GPU, not a driver reading); JS heap = performance.memory.usedJSHeapSize.
  *   - The v2 app has no graphics auto-detect probe (that is the old app's `cancelGraphicsAutoDetect`), so there is nothing to cancel.
@@ -63,7 +65,12 @@ const VIEWS = [
   { name: 'The Independent close', slug: 'the-independent', distance: 420, polar: 72, azimuth: 20 },
   { name: 'South Mall street (trees)', xz: [0, 110], distance: 50, polar: 80, azimuth: 0 },
   { name: 'Drag 300 m (trees)', xz: [-235, 30], distance: 300, polar: 60, azimuth: 250 },
-].filter((v) => !process.env.V2_FRAME_VIEWS || process.env.V2_FRAME_VIEWS.split(/[|;]/).some((k) => v.name.includes(k)));   // V2_FRAME_VIEWS="opening|street level" (or ';')
+  // the water views (--water adds them; ?water=1 is the water layer, v2/water.js): street level on Lady Bird Lake's north shore
+  // looking across, and the lake from 75 m (the height of the owner's Mount Bonnell photographs over Lake Austin)
+  { name: 'street level (Lady Bird Lake shore)', xz: [-1123, 2450], distance: 45, polar: 80, azimuth: 180, water: true },
+  { name: 'Lady Bird Lake from 75 m', xz: [-2180, 1980], distance: 290, polar: 75, azimuth: 180, water: true },
+].filter((v) => !v.water || process.argv.includes('--water'))
+ .filter((v) => !process.env.V2_FRAME_VIEWS || process.env.V2_FRAME_VIEWS.split(/[|;]/).some((k) => v.name.includes(k)));   // V2_FRAME_VIEWS="opening|street level" (or ';')
 const args = [...HW_ARGS, ...(UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])];
 // VERIFY_MAX_MS raises the watchdog for a long run (2 arms x 3 views x 2 versions x 3 reps did not fit in 25 min on the Mac)
 const browser = await launch(chromium, { args, maxMs: +process.env.VERIFY_MAX_MS || 1500000 });

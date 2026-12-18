@@ -548,6 +548,7 @@ scene.add(sun, sun.target);
 // the mirror environment (x LIGHT_B.mirror), the diffuse light probe ((the lighting sky x SKY_GAIN x LIGHT_B.sky + the bounce) - the
 // mirror sky), the ground's bounce (the moment's sun on the ground + its sky, x LIGHT_B.ground) and the sun's colour and strength.
 let momentNow = null, momentTex = null;
+let waterLight = [1, 1, 1];   // the light on level ground relative to Light B's, per channel (water.js: the lake's body follows it)
 // The haze is the sky at the horizon seen through it, and that sky is not the same all round: after sunset the west glows and the
 // north is grey-blue. One all-round mean as the haze's colour drew a bright pink line under a dark sky looking north at 17:40
 // (2026-12-17). So with a moment the haze (and the dome below the level line) takes the horizon around where the camera looks,
@@ -681,6 +682,7 @@ function applyMoment(spec) {
   // fit above has already used the exposure)
   if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) M.exposure = Math.max(1, LOOK.MOMENT.AUTO_EXPOSURE / Math.max(groundE[1], 1e-9));
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
+  waterLight = groundE.map((e, c) => e / groundEB[c]);
   // the sky as SEEN (the dome and the haze, which is the sky's colour at a distance) darkens after dusk; the light it casts above does
   // not, nor the mirror image (in three.js the environment also lights a wall's diffuse: dimmed, the walls went dark with the sky)
   // ...and by day the seen sky takes Light B's haze at REF (sky.js calibration SEEN, LOOK.MOMENT.DOME_HAZE_MATCH), faded out as the sun
@@ -837,10 +839,12 @@ function sortCasters(root, cam) {
   visit(root);
   return missing;
 }
+let shadowHold = false;
 if (SHADOW_CACHE) {
   const drawShadows = renderer.shadowMap.render;
   let lastSig = '', lastShadowDraw = -1e9;
   renderer.shadowMap.render = function (lights, s, cam) {
+    if (shadowHold) return;   // the water's mirror pass (water.js): the main pass's map is current
     if (s !== scene) return drawShadows.call(this, lights, s, cam);
     const t = performance.now();
     const sig = casterSignature(scene);
@@ -1116,6 +1120,13 @@ const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () =
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
   lodHeight: () => Math.floor(innerHeight * DPR) });
+// the water (water.js): Lady Bird Lake and the rest as a moving mirror. OFF unless ?water=1 until the owner accepts it.
+let water = null;
+if (params.get('water') === '1') {
+  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE, light: () => waterLight,
+    holdShadows: (on) => { shadowHold = on; }, redraw: () => { dirty = true; } }))
+    .then((w) => { water = w; }).catch((e) => console.warn('[v2 water]', e.message));
+}
 
 function geometryOf(t, normals) {
   const g = new THREE.BufferGeometry();
@@ -1668,13 +1679,17 @@ function frame(now) {
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
   labels.update(now);
+  // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
+  // on as a running mean instead: a plain frame each time would stop the still for good over any view with the lake in it
+  const waterMoving = !!(water && water.update(now));
+  if (waterMoving && (moving || !rest)) dirty = true;
   // While the film plays (film.js) the canvas is under it. The live city goes on LOADING (tiles.update above) but draws nothing:
   // on the owner's Mac each live frame under the film held the film up (measured 2026-11-12: 234 of 757 film frames dropped,
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
   if (glide) {
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
-      if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+      if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
       return;
     }
     if (rest) { rest.reset(); restFrom = now; }
@@ -1689,7 +1704,7 @@ function frame(now) {
   }
   if (!(moved || dirty || steadySoft || frameLog.on)) {
     // nothing changed: one more frame of the clean still, until it is complete
-    if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+    if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
     return;
   }
   if (rest) { rest.reset(); restFrom = now; }
@@ -1921,7 +1936,7 @@ window.__v2 = {
     REAL_SKY = name && name !== 'param' ? await loadRealSky(name, ph, renderer) : null;
     const r = applyMoment(MOMENT); dirty = true; return r;
   },
-  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, flyTo, map, INTRO, skipIntro,
+  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, water: () => water, flyTo, map, INTRO, skipIntro,
   intro: () => introFlight.flight && { ...introFlight.flight }, FILM, film: () => film && { ...film.stats, t: film.timeMs() }, introPoseAt, filmPose, GLIDE, glide: () => glide && { ...glide.stats, busy: glide.busy() }, glideBench: (n) => glide && glide.bench(n),
   labels: () => ({ items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },
