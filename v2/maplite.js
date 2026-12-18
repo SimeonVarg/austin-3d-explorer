@@ -88,12 +88,12 @@ export class MapLite {
   // where the camera stands for a look-at point (local x, z), a distance, a pitch and a bearing
   eyeAt(x, zz, d, p, b) { const pr = p * D2R, a = -b * D2R; return [x + d * Math.sin(pr) * Math.sin(a), d * Math.cos(pr), zz + d * Math.sin(pr) * Math.cos(a)]; }
   // where the camera will stand at the end of the running flight (null when none): tiles.js loads the tiles there first
-  easeEye() {
-    const E = this.ease; if (!E) return null;
-    const c = E.to.center, [x, zz] = toLocal(c.lng, c.lat);
-    const d = THREE.MathUtils.clamp(this.distanceFor(E.to.zoom, c.lat), this.limits.minDistance ?? 1, this.limits.maxDistance ?? 1e9);
-    const e = this.eyeAt(x, zz, d, THREE.MathUtils.clamp(E.to.pitch, 0, this.limits.maxPitch ?? 85), E.to.bearing);
-    return [e[0], e[2]];
+  easeEye() { return this.ease ? this.eyeOf(this.ease.to).filter((v, i) => i !== 1) : null; }
+  // where the camera stands for a pose ({ center, zoom, pitch, bearing }): [x, y, z], local metres
+  eyeOf(o) {
+    const c = lngLatOf(o.center), [x, zz] = toLocal(c.lng, c.lat);
+    const d = THREE.MathUtils.clamp(this.distanceFor(o.zoom, c.lat), this.limits.minDistance ?? 1, this.limits.maxDistance ?? 1e9);
+    return this.eyeAt(x, zz, d, THREE.MathUtils.clamp(o.pitch, 0, this.limits.maxPitch ?? 85), o.bearing ?? 0);
   }
   jumpTo(o, data) { this.stop(); this.setPose(o); this.fire('move', data); this.fire('moveend', data); return this; }
   easeTo(o, data = {}) {

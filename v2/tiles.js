@@ -331,6 +331,14 @@ export class TileStreamer {
         s.gd = Math.hypot(gx, gz);
         if (s.gd <= TILES.GOAL_M) { s.goal = true; want = 'lod0'; }   // (the camera will be there: not its far copy)
       }
+      // the opening flight's warm (main.js FLIGHT_WARM): the full models the camera will want where the flight LANDS, as plan() would
+      // choose them standing there (in reach, nearer than the far line), are wanted from the loading screen on
+      s.warm = false;
+      if (this.warm && want !== 'lod0') {
+        const [wx, wy, wz] = this.warm;
+        const wd = Math.hypot(Math.max(x0 - wx, 0, wx - x1), Math.max(z0 - wz, 0, wz - z1), Math.max(0, wy - TILES.TILE_TOP_M));
+        if (wd <= TILES.LOAD_DISTANCE_M && !(s.coat && !FAR.FORCE && wd > s.coat.texel_m * FAR.PX / mpp)) { want = 'lod0'; s.warm = true; }
+      }
       s.want = want; s.d = d; s.inView = this.frustum.intersectsBox(this.box);
       this.note(s);
       order.push(s);
@@ -386,6 +394,21 @@ export class TileStreamer {
     const fresh = !this.goal || this.goal[0] !== p[0] || this.goal[1] !== p[1];
     this.goal = p; this.goalT = now;
     if (fresh) this.last = -Infinity;
+  }
+
+  // main.js, under the loading screen of the opening: [x, y, z] where the opening flight lands (null = off), see plan()
+  warmAt(p) { this.warm = p; this.last = -Infinity; }
+  // the warmed tiles are all in: draw each of their meshes once into ONE pixel of the canvas (not into a render target: its colour
+  // space and tone mapping are part of a program's key, so it would build other programs), so every program and pipeline the flight
+  // will need is built under the loading screen, not in the flight (measured 2026-12-18: 4.8-5.1 s -> 1.5-2.8 s of blocked page)
+  warmReady() { const w = [...this.tiles.values()].filter((s) => s.warm); return w.length > 0 && w.every((s) => s.full); }
+  warmDraw(renderer, scene, camera) {
+    const cull = [];
+    for (const s of this.tiles.values()) if (s.warm && s.full) s.full.traverse((o) => { if (o.isMesh && o.frustumCulled) { cull.push(o); o.frustumCulled = false; } });
+    const t = performance.now();
+    renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.render(scene, camera); renderer.setScissorTest(false);
+    for (const o of cull) o.frustumCulled = true;
+    return { meshes: cull.length, ms: +(performance.now() - t).toFixed(1) };
   }
 
   start(s, level) {

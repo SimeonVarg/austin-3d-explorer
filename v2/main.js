@@ -236,6 +236,11 @@ export const INTRO = {
   minVeilMs: 2500,   // the loading screen stays at least this long, so it is seen, not flashed (v2 loads in a few seconds)
   maxVeilMs: 30000,  // and lifts by this time whatever is still loading
   liftMs: 1150,      // the fade (style.css #veil transition)
+  // The flight's warm (?flightwarm=1, off by default until the owner has seen the trade): the tiles the flight LANDS among are loaded
+  // and drawn once under the loading screen, so their programs are not built in the flight (the flight's hitches: 4.8-5.1 s of
+  // blocked page -> 1.5-2.8 s in its first 40 s, 2560 x 1300, 2026-12-18). The price: the loading screen waits for them, at most this long
+  warm: params.get('flightwarm') === '1',
+  warmWaitMs: 8000,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1589,7 +1594,7 @@ function orbitStep() {
 // The loading card reads "the map" through these few names (loader.js readings()): the streets and plain city are in, the
 // Blender buildings in view are standing (counted per building), the light is drawn. Every number is v2's own, measured.
 const inViewTiles = () => tiles ? [...tiles.tiles.values()].filter((s) => s.want && s.inView) : [];
-const tilesSettled = () => !!tiles && !!tiles.last && inViewTiles().every((s) => s.have);
+const tilesSettled = () => !!tiles && !!tiles.last && inViewTiles().every((s) => s.have || s.warm);   // (a tile wanted only for the flight's warm waits at most INTRO.warmWaitMs)
 let cityDone = false;
 cityReady.then(() => { cityDone = true; });
 map.tilesLoaded = () => cityDone && tilesSettled();
@@ -1689,10 +1694,12 @@ if (INTRO.on) {
   }
   const noFilm = () => { filmAsked = false; if (film) { film.end(0, 'failed'); film = null; } map.jumpTo(INTRO.start); };   // back to the live flight
   const t0 = performance.now();
-  let inViewAt = 0;
+  let inViewAt = 0, warm = INTRO.warm ? 'want' : null;
   const gate = setInterval(() => {
     const ms = performance.now() - t0;
     if (!$('veil')) { clearInterval(gate); return; }
+    if (warm === 'want' && tiles && tiles.manifest) { tiles.warmAt(map.eyeOf(INTRO.end)); warm = 'loading'; }
+    if (warm === 'loading' && tiles.warmReady()) { timings.flightWarm = { at: Math.round(ms), ...tiles.warmDraw(renderer, scene, camera) }; warm = 'done'; }
     if (filmAsked) {
       // (the film element's own state counts too: on a page that was busy for long, this timer can run before the element's
       // "ready" event has been handed over, and a film that is ready must not be dropped for being late)
@@ -1706,7 +1713,12 @@ if (INTRO.on) {
     // loads under the first second of the flight makes it stutter (52 to 57 ms a frame against 43, measured 2026-11-12)
     const g = window.__v2ground ? window.__v2ground.stats() : null;   // (the aerial photograph's tiles of this view: ground.js)
     const rest = ((!tiles || tiles.active === 0) && (!g || (g.missing === 0 && g.loading === 0 && g.waitingUpload === 0))) || ms - inViewAt >= INTRO.restWaitMs;
-    if ((inView && rest) || ms >= INTRO.maxVeilMs) { clearInterval(gate); liftVeil(ms >= INTRO.maxVeilMs ? 'ceiling' : 'ready'); }
+    const warmed = !warm || warm === 'done' || ms - inViewAt >= INTRO.warmWaitMs;
+    if ((inView && rest && warmed) || ms >= INTRO.maxVeilMs) {
+      clearInterval(gate); liftVeil(ms >= INTRO.maxVeilMs ? 'ceiling' : 'ready');
+      // the warmed tiles stay wanted until the flight is over (it flies to them); then plan() alone decides again
+      if (warm && tiles) { const end = setInterval(() => { const F = introFlight.flight; if (!F || F.state === 'done' || F.state === 'cancelled') { clearInterval(end); tiles.warmAt(null); } }, 500); }
+    }
   }, 200);
 } else skipIntro();
 
