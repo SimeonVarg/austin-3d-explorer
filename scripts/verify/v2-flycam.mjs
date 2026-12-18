@@ -15,6 +15,9 @@
  *   drag 50 px down          pitch +50 x 0.13 x 40/58 (toward the horizon)
  *   wheel 100 px down        altitude x e^(-0.18)
  *   Q held 1 s               altitude x e^0.25
+ *   trackpad pinch, fingers  (a wheel event with ctrlKey, deltaY -69.3 = the browser's scale 2) altitude x 0.5: closer, as on every
+ *   twice apart              map. v1 and v2 before 2026-12-17 read it as a wheel turned up and flew the eye UP (x 1.13)
+ *   Safari pinch             the same pinch as Safari's gesture events (scale 1 -> 2): cancelled (no page zoom), altitude x 0.5
  *   limits                   pitch 5..88 degrees from straight down, eye 1.7..900 m
  *   a building               flying low at the UT Tower never puts the eye inside it (the camera's point is always above the roof
  *                            under it) and stops it short of the Tower's middle
@@ -93,6 +96,25 @@ const fly = (page) => page.evaluate(() => window.__v2.fly());
   check(near(s1.alt / s0.alt, Math.exp(-100 * K.WHEEL_GAIN), 0.01), `wheel 100 px down: altitude x${(s1.alt / s0.alt).toFixed(3)} (v1 ${Math.exp(-100 * K.WHEEL_GAIN).toFixed(3)})`);
   s0 = s1; await page.keyboard.down('q'); s1 = await step(page, 60); await page.keyboard.up('q');
   check(near(s1.alt / s0.alt, Math.exp(K.VERT_GAIN), 0.02), `Q 1 s: altitude x${(s1.alt / s0.alt).toFixed(3)} (v1 ${Math.exp(K.VERT_GAIN).toFixed(3)})`);
+  // as a trackpad sends it: many small events, one a frame (one big event would meet the 30 m a frame ALT_SLACK)
+  s0 = await step(page, 120); await page.keyboard.down('Control');
+  for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -10 * Math.log(2)); await step(page, 1); }
+  await page.keyboard.up('Control'); s1 = await step(page, 120);
+  check(near(s1.alt / s0.alt, 0.5, 0.02), `trackpad pinch, fingers twice apart: altitude x${(s1.alt / s0.alt).toFixed(3)} (want 0.5: closer)`);
+  // Safari's own gesture events (scale 1 -> 2 over ten frames), and a Ctrl wheel during one must not count twice. Chromium has no
+  // GestureEvent, so they are plain events with a scale; what is checked is the page's answer: cancelled (no page zoom) and x0.5
+  const gest = (type, scale) => page.evaluate(([type, scale]) => {
+    const e = new Event(type, { bubbles: true, cancelable: true }); e.scale = scale;
+    document.elementFromPoint(550, 350).dispatchEvent(e); return e.defaultPrevented;
+  }, [type, scale]);
+  s0 = await step(page, 120); let cancelled = await gest('gesturestart', 1);
+  for (let i = 1; i <= 10; i++) {
+    cancelled = (await gest('gesturechange', Math.pow(2, i / 10))) && cancelled;
+    if (i === 5) { await page.keyboard.down('Control'); await page.mouse.wheel(0, -30); await page.keyboard.up('Control'); }
+    await step(page, 1);
+  }
+  cancelled = (await gest('gestureend', 2)) && cancelled; s1 = await step(page, 120);
+  check(cancelled && near(s1.alt / s0.alt, 0.5, 0.02), `Safari pinch, fingers twice apart: altitude x${(s1.alt / s0.alt).toFixed(3)} (want 0.5), page zoom cancelled: ${cancelled}`);
   await step(page, 600);
 
   // limits

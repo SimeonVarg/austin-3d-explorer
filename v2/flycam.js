@@ -42,6 +42,10 @@ export const FLY = {
   WHEEL_GAIN: 0.0018,                   // per wheel pixel (one notch of 100 px = x0.84 / x1.2); wheel down = down
   PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
   DT_MAX: 0.10, DT_BAIL: 1.0,
+  // a trackpad pinch reaches the page as a wheel event with ctrlKey, fingers apart = deltaY < 0, and the browser's own page zoom
+  // would be scale = e^(-deltaY / 100): at this gain the height follows the fingers (twice apart = half as high), the way every
+  // map zooms. Without it a pinch-out flew the eye UP (it was read as a wheel turned up)
+  PINCH_GAIN: 0.01,
   // ── collision (controls.js 162-186) ──
   R_CAM: 6, SKIN: 2.5, SKIN_V: 8, STEP_UP: 12, HARD_CLEAR: 4,
   R_CAM_GROUND: 1.0, SKIN_V_GROUND: 0.8, STEP_UP_GROUND: 0.5,
@@ -232,7 +236,7 @@ export class FlyControls extends THREE.EventDispatcher {
     // feel state (output offsets, never part of the eye)
     Object.assign(this, { yawRate: 0, rollNow: 0, fovKickNow: 0, bobGain: 0, settleT: Infinity, peakSpeed: 0, prevSpeed: 0, pitchSpdNow: 0,
       lastRealInputT: -1e9, lastPitchInputT: -1e9, fxAltOff: 0, fxPitchOff: 0, fxLive: false, trunkStuck: false });
-    this.pointers = new Map(); this.lookId = null; this.pinchDist = null; this.pinchCy = 0;
+    this.pointers = new Map(); this.lookId = null; this.pinchDist = null; this.pinchCy = 0; this.gestureScale = null;
     this.lastTapAt = 0; this.lastTapX = 0; this.lastTapY = 0; this.tapDragId = null;
     this.joyId = null; this.joyFwd = 0; this.joyStrafe = 0; this.joyOx = 0; this.joyOy = 0;
     this.flyingSince = 0; this.flyingTimer = 0;
@@ -563,9 +567,23 @@ export class FlyControls extends THREE.EventDispatcher {
       e.preventDefault();
       let px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
       px = clamp(px, -240, 240);
-      this.wheelLogAcc += -px * FLY.WHEEL_GAIN;
+      if (e.ctrlKey && this.gestureScale != null) return;   // Safari's gesture events below already carry this pinch
+      this.wheelLogAcc += e.ctrlKey ? px * FLY.PINCH_GAIN : -px * FLY.WHEEL_GAIN;   // ctrlKey: a trackpad pinch (FLY.PINCH_GAIN)
       this.markFlying();
     }, { passive: false });
+    // Safari on a Mac sends a trackpad pinch as its own gesture events (e.scale from 1 at the start), not as a Ctrl wheel, and zooms
+    // the whole PAGE unless they are cancelled. Same rule as the touch pinch: the height follows the fingers. On a phone the same
+    // events come with two touch pointers, which the touch pinch above already reads, so they are only cancelled there
+    const gesture = (e) => {
+      e.preventDefault();
+      if (e.type === 'gestureend') { this.gestureScale = null; return; }
+      const s = e.scale > 0 ? e.scale : 1;
+      if (e.type === 'gesturechange' && this.enabled && this.gestureScale != null && this.pointers.size === 0) {
+        this.wheelLogAcc += Math.log(this.gestureScale / s); this.markFlying();
+      }
+      this.gestureScale = s;
+    };
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) L(cv, t, gesture, { passive: false });
     L(cv, 'contextmenu', (e) => e.preventDefault());
     L(window, 'keydown', (e) => {
       this.sprintHeld = e.shiftKey;
@@ -578,7 +596,7 @@ export class FlyControls extends THREE.EventDispatcher {
       e.preventDefault(); this.markFlying();
     });
     L(window, 'keyup', (e) => { this.sprintHeld = e.shiftKey; this.keys[e.code] = false; });   // always release (controls.js 1471-1484)
-    const blur = () => this.clearInputs();
+    const blur = () => { this.gestureScale = null; this.clearInputs(); };
     L(window, 'blur', blur); L(window, 'pagehide', blur);
     L(document, 'visibilitychange', () => { if (document.hidden) this.clearInputs(); });
     cv.style.touchAction = 'none'; cv.style.cursor = 'crosshair';
