@@ -66,6 +66,14 @@ export const LOOK = {
     // 2026-12-18); the air there is also lit by the whole sky, whose zenith is still blue (b/g 0.01 -> 0.89, 2.7 x brighter). By day
     // MULTI_SCATTER is the fitted stand-in (v2-sky-horizon steps 1 and 6), so this is off above the second number. [0, 0, 0] = off.
     SECOND_ORDER: [0.5, 0, 8],
+    // Ozone absorption (per metre at the layer's peak), red / green / blue; sky.js ATM.BO is the reference's 680 / 550 / 440 nm. A
+    // screen's red channel sees mostly 590-630 nm, the top of ozone's Chappuis band, where ozone absorbs ~3 x what it does at 680 nm
+    // (Bruneton's cross-sections averaged over the sRGB red channel, CIE 1931, a 5800 K sun: 1.98e-6). With 680 nm, ozone took green
+    // and spared red, so twilight (sunlight that crossed the ozone layer sideways) came out purple: the slider's dusk (sun -3 deg) lit
+    // the whole city magenta, r/g 1.57 b/g 1.59, under a purple zenith (2026-12-18). Red is FITTED between the two (green and blue
+    // stay the reference's: their band averages turned the low-sun day sky grey): v2-sky-horizon step 9 (the CC0 blue hour, sun -4)
+    // 0.46 -> 0.28, steps 3-4 (golden hour, cirrus) still within limits; 1.8 fails the golden-hour sky. null = the reference's.
+    OZONE_RGB: [1.6e-6, 1.881e-6, 0.085e-6],
     // The seen sky's scale (sky.js calibration SEEN): 1 = at REF the model's haze (the dome all round at REAL.FOG_SINE) IS Light B's
     // haze (SKY_STOPS[2]), as the light on the city already is Light B's; 0 = the dome keeps the light's scale (before 2026-12-17: haze
     // 2.35 x darker than Light B's, a slate sky over a bright far land by day). Only the dome and haze; light and mirrors keep theirs;

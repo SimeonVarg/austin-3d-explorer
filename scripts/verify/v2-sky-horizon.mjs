@@ -33,6 +33,12 @@
  *      some blue: blue / green >= MIN_SUNDOWN_BG. Single scattering lights that air only with sunlight that crossed ~38 air masses
  *      (blue / green 0.01): a dark rust band over the skyline (2026-12-18); LOOK.MOMENT.SECOND_ORDER lights it from the whole sky (0.89).
  *      Again no photo of that moment: the bar is "not blue-less", not a fit.
+ *   9. the sky at dusk has the colour of a real one: the CC0 blue_hour sky (Poly Haven qwantani_dusk_2, sun -4 deg) against the
+ *      app's at sun -4, red / green and blue / green at 0-180 deg of azimuth from the sun and 3-85 deg up; log-RMS <= MAX_DUSK_TINT.
+ *      With ozone at the reference's single wavelengths (680 / 550 / 440 nm) ozone took green and spared red, and the dusk sky was
+ *      purple (zenith red / green 1.53 against the photo's 0.85, log-RMS 0.46): the slider's dusk lit the whole city plum
+ *      (2026-12-18). LOOK.MOMENT.OZONE_RGB (red's ozone as a screen's red channel sees it, fitted): 0.28. VERIFY_OZONE=ref runs the old numbers
+ *      (or a JSON list of three to try others).
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';
@@ -40,7 +46,7 @@ import { launch, BASE } from './chrome.mjs';
 
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
-const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5, MIN_SUNDOWN_BG = 0.3;
+const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5, MIN_SUNDOWN_BG = 0.3, MAX_DUSK_TINT = 0.38;
 const root = BASE.replace(/\/$/, '');
 const browser = await launch(chromium, { maxMs: 300000 });
 const page = await (await browser.newContext()).newPage();
@@ -48,9 +54,11 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.route(`${root}/v2/__sky-horizon.html`, (r) => r.fulfill({ contentType: 'text/html', body:
   '<!doctype html><script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script><body></body>' }));
 await page.goto(`${root}/v2/__sky-horizon.html`, { waitUntil: 'load', timeout: 120000 });
-const r = await page.evaluate(async (TINT_ELS) => {
-  const { skyTable, tableAt } = await import('./sky.js');
+const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
+  const { skyTable, tableAt, setOzone } = await import('./sky.js');
   const { LOOK } = await import('./look.js');
+  if (ozoneRef) LOOK.MOMENT.OZONE_RGB = ozoneRef === 'ref' ? null : JSON.parse(ozoneRef);
+  setOzone(LOOK.MOMENT.OZONE_RGB);   // (buildMoment does this; steps 1-6 call skyTable directly)
   const skies = (await (await fetch('./data/sky/skies.json')).json()).skies;
   const D = Math.PI / 180, ELS = [1, 3, 6, 10, 20, 30, 45, 60, 80], AZS = [180, 90];
   const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -118,8 +126,24 @@ const r = await page.evaluate(async (TINT_ELS) => {
   const sd = buildMoment({ az: 245, el: 0 }, LOOK, { lat: 30.26832, lon: -97.74572 }, lin);
   const sdc = (el) => tableAt(sd.tab, [Math.sin(b) * Math.cos(el * D), Math.sin(el * D), -Math.cos(b) * Math.cos(el * D)], sd.sunXZ);
   const sundown = { bg: sdc(0.5)[2] / sdc(0.5)[1], low: Y(sdc(0.5)) / Y(sdc(6)) };
-  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) }, lightsK, sundown };
-}, TINT_ELS);
+  // 9. dusk against the CC0 blue hour (sun -4 deg; its sun is below the horizon: the glow's column is the sun's azimuth)
+  const bh = skies.blue_hour, bm = buildMoment({ az: 0, el: bh.glow.sun_el_deg }, LOOK, { lat: 30.26832, lon: -97.74572 }, lin);
+  const im = new Image(); im.src = './data/sky/' + bh.file; await im.decode();
+  const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height;
+  const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0); const px = cx.getImageData(0, 0, cv.width, cv.height).data;
+  const tint = [];
+  for (const az of [0, 45, 90, 135, 180]) for (const el of [3, 10, 30, 60, 85]) {
+    const u = (bh.glow.u + az / 360) % 1, row = Math.round((1 - el / 90) * (cv.height - 1)), c = [[], [], []];
+    for (let dx = -12; dx <= 12; dx++) for (let dy = -4; dy <= 4; dy++) {
+      const x = ((Math.floor(u * cv.width) + dx) % cv.width + cv.width) % cv.width, y = Math.min(cv.height - 1, Math.max(0, row + dy)), k = (y * cv.width + x) * 4;
+      for (let i = 0; i < 3; i++) c[i].push(f(px[k + i]));
+    }
+    const p = c.map((a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; });
+    const a = tableAt(bm.tab, [Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), -Math.cos(az * D) * Math.cos(el * D)], bm.sunXZ);
+    tint.push({ az, el, photo: [p[0] / p[1], p[2] / p[1]], app: [a[0] / a[1], a[2] / a[1]] });
+  }
+  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) }, lightsK, sundown, tint, ozone: LOOK.MOMENT.OZONE_RGB };
+}, [TINT_ELS, process.env.VERIFY_OZONE || null]);
 await browser.close();
 
 let e2 = 0, n = 0, a2 = 0, an = 0; const fails = [];
@@ -145,6 +169,12 @@ console.log(`the city's lights at 17:40 (sun ${r.dusk.el.toFixed(1)} deg): light
 if (!(r.lightsK >= MIN_LIGHTS)) fails.push(`at sunset the street lamps and windows are ${r.lightsK.toFixed(2)} on (< ${MIN_LIGHTS}): the city dark at dusk`);
 console.log(`sundown (sun 0 deg), 0.5 deg over the skyline toward the hero heading: blue / green ${r.sundown.bg.toFixed(2)} (at least ${MIN_SUNDOWN_BG}), 0.5 / 6 deg ${r.sundown.low.toFixed(2)}`);
 if (!(r.sundown.bg >= MIN_SUNDOWN_BG)) fails.push(`at sundown the sky over the skyline has blue / green ${r.sundown.bg.toFixed(2)} (< ${MIN_SUNDOWN_BG}): a dark rust band`);
+{
+  let t2 = 0; for (const t of r.tint) for (let i = 0; i < 2; i++) t2 += Math.log(t.app[i] / t.photo[i]) ** 2;
+  const tErr = Math.sqrt(t2 / (2 * r.tint.length)), z = r.tint.find((t) => t.az === 0 && t.el === 85);
+  console.log(`dusk (sun -4 deg) against the CC0 blue hour: tint log-RMS ${tErr.toFixed(3)} (limit ${MAX_DUSK_TINT}); zenith r/g, b/g app ${z.app.map((v) => v.toFixed(2)).join(',')} photo ${z.photo.map((v) => v.toFixed(2)).join(',')}; ozone ${JSON.stringify(r.ozone)}`);
+  if (!(tErr <= MAX_DUSK_TINT)) fails.push(`the dusk sky's colour is off a real blue hour: log-RMS ${tErr.toFixed(3)} > ${MAX_DUSK_TINT} (zenith r/g ${z.app[0].toFixed(2)} vs ${z.photo[0].toFixed(2)}: a purple dusk)`);
+}
 const err = Math.sqrt(e2 / n), awayErr = Math.sqrt(a2 / an);
 console.log(`the sky away from the sun, over its light: log-RMS error ${awayErr.toFixed(3)} over ${an} points (limit ${MAX_AWAY_ERR})`);
 if (!(awayErr <= MAX_AWAY_ERR)) fails.push(`the sky away from the sun is off for its light: log-RMS ${awayErr.toFixed(3)} > ${MAX_AWAY_ERR} (a slate sky looking away from the sun at a clock moment)`);

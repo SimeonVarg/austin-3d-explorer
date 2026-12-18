@@ -33,6 +33,7 @@ const params = new URLSearchParams(location.search);
 // exact-photo pilot: put the sun where it stood in a photograph (?sunaz=242.4&sunel=20.2); absent = the app's own sun
 if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
 if (params.get('sunel')) LOOK.SUN_ELEVATION_DEG = +params.get('sunel');
+if (params.get('ozone') === '0') LOOK.MOMENT.OZONE_RGB = null;   // ?ozone=0: ozone at the reference's single wavelengths (before 2026-12-18)
 // a night moment's lit-window radiance, in units of 1e-4 (?nightwin=2,1.5,0.9 = the first pass of 2026-10, before 2026-12-16)
 { const w = (params.get('nightwin') || '').split(',').map(Number); if (w.length === 3 && w.every((v) => isFinite(v) && v >= 0)) LOOK.MOMENT.NIGHT.WINDOWS = w.map((v) => v * 1e-4); }
 // ...and how they group: ?nightunit=<windows per unit>,<floor bias> (?nightunit=1,0 = one window at a time, before 2026-12-16)

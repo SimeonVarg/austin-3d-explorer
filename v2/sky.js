@@ -95,7 +95,9 @@ function opticalDepth(r, mu, steps) {
   }
   return [dR, dM, dO];
 }
-const trans = (d, haze, c) => Math.exp(-(ATM.BR[c] * d[0] + ATM.BM * haze * ATM.MIE_EXT * d[1] + ATM.BO[c] * d[2]));
+let BO = ATM.BO;   // the ozone absorption in use: LOOK.MOMENT.OZONE_RGB (set by buildMoment), else the reference's single wavelengths
+export function setOzone(rgb) { BO = rgb || ATM.BO; }
+const trans = (d, haze, c) => Math.exp(-(ATM.BR[c] * d[0] + ATM.BM * haze * ATM.MIE_EXT * d[1] + BO[c] * d[2]));
 // the sun's transmittance from the top of the atmosphere to the eye (rgb), for the sun's elevation in degrees
 export function sunTransmittance(elDeg, haze) {
   const d = opticalDepth(ATM.RE + ATM.H0, Math.sin(elDeg * D2R), 64);
@@ -272,6 +274,7 @@ export function cloudColor(C, M, d, den) {
 // M = { utcMs, az, el, haze, clouds: {...cover}, exposure }; L = LOOK (SKY_STOPS etc.), lin255 = sRGB -> linear helper
 export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   const MO = LOOK.MOMENT;
+  setOzone(MO.OZONE_RGB);
   const C = { ...MO.CLOUDS, ...(spec.clouds || {}) };
   if (spec.cover != null) C.COVER = spec.cover;
   C.T = coverThreshold(C);
@@ -312,7 +315,7 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
 
 let calibCache = null;
 function calibration(LOOK, lin255, ms, mh, mhp, dm) {
-  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, LOOK.MOMENT.REAL.FOG_SINE]);
+  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, LOOK.MOMENT.REAL.FOG_SINE, BO]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
   const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp);
