@@ -154,7 +154,7 @@ Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO`
 
 Build packages were written on 2026-12-18 (private, on the owner's Mac) for the flight's next towers, **Paseo** (two photographs, outline =
 the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step), and for the ranked list's rows that had
-photographs and no package: Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
+photographs and no package: the Texas State Capitol (with the Library of Congress measured drawings: the strongest brief on the list), Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
 photograph of it was found the same night (Wikimedia Commons). Earth 3D views of the far sides would still help every one of them.
 The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
 that were never built: they are ready to build as they are.
@@ -198,7 +198,7 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 | 0.21 |  |  |
 | 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | 0.12 | yes | yes (12-18; 3 photos) |
 | 11 | Milago | w134786203 | 0.55 | 0.22 | 0.02 | 0.00 | 0.08 | 0 |  |  |
-| 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | 0.11 | yes |  |
+| 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | 0.11 | yes | yes (12-18; 22 photos + 26 measured drawings) |
 | 13 | (no name; east of I-35 near 12th St, 19 m, 2023) | c726431 | 0.52 | 0.01 | 0.37 | 0.10 | 0.02 | 0.06 |  |  |
 | 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | 0.09 | yes | yes (12-18; 7 photos) |
 | 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | 0.28 | yes | yes (12-18; 1 photo + scan levels) |
