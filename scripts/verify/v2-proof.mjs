@@ -10,7 +10,9 @@
  *
  * Per target and view it FAILS when:
  *   1. NOT A MODEL   the target owns under MIN_MODEL_PCT of the AFTER frame as "blender:<slug>" (still a plain block,
- *                    not placed, wrong slug, or hidden behind something).
+ *                    not placed, wrong slug, or hidden behind something). If its tile is beyond the app's load range from
+ *                    that view (v2/tiles.js LOAD_DISTANCE_M) it says NOT LOADED / CANNOT JUDGE instead, and the run exits 2
+ *                    when nothing else failed: no model can show there (the north view for Waterline, 2026-12-18).
  *   2. NO CHANGE     inside the target's own pixels the after frame differs from the before frame by under
  *                    MIN_CHANGE (mean over R, G, B, 0-255). A result he cannot tell apart is not a result.
  *   3. COLLATERAL    outside the target (its box, padded by PAD_PX) more than MAX_COLLATERAL_PCT of the pixels changed
@@ -31,7 +33,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
-import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap } from './v2-map-lib.mjs';
+import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap, tileReach, cameraOf, notLoadedText } from './v2-map-lib.mjs';
 
 // ── PARAMETERS ──────────────────────────────────────────────────────────
 const MIN_MODEL_PCT = 0.05;      // % of the frame the target must own as its model (0.05 % of 2560 x 1300 = 1664 px)
@@ -71,7 +73,7 @@ for (const v of views) {
     const png = await placeAndShoot(page, VIEWS[v], file);
     // idMap runs in the page with a second argument (the mask): evaluate takes one, so it goes in as source text
     const full = await page.evaluate(`(${idMap.toString()})(${JSON.stringify(manifest)}, true)`);
-    shots[v][side] = { png: png.toString('base64'), mask: full.mask, rows: full.rows };
+    shots[v][side] = { png: png.toString('base64'), mask: full.mask, rows: full.rows, camera: await cameraOf(page), manifest };
   }
   const cost = await frameCost(pages.before.page, pages.after.page);
   shots[v].before.cost = cost[0]; shots[v].after.cost = cost[1];
@@ -84,7 +86,7 @@ for (const side of ['before', 'after']) {
 // compare in a blank page (canvas decodes the PNGs)
 const cmp = await (await browser.newContext({ viewport: { width: 400, height: 300 } })).newPage();
 const report = [];
-let failed = 0;
+let failed = 0, untestable = 0;
 for (const v of views) {
   const B = shots[v].before, A = shots[v].after;
   for (const t of targets) {
@@ -92,7 +94,10 @@ for (const v of views) {
     fs.writeFileSync(path.join(OUT, `${v}-${t}-sheet.png`), Buffer.from(r.sheet.split(',')[1], 'base64'));
     delete r.sheet;
     const fails = [];
-    if (r.modelPct < MIN_MODEL_PCT) fails.push(`NOT A MODEL: owns ${r.modelPct.toFixed(3)} % of ${v} as blender:${t} (needs ${MIN_MODEL_PCT} %)`);
+    // the target's tile is beyond the app's load range from this view: no model can show here (not a fail of the job, not a pass)
+    const reach = r.modelPct < MIN_MODEL_PCT ? tileReach(A.manifest, t, A.camera) : null;
+    if (reach && !reach.loads) { untestable++; r.notLoaded = reach; console.log(notLoadedText('blender:' + t, v, reach)); }
+    else if (r.modelPct < MIN_MODEL_PCT) fails.push(`NOT A MODEL: owns ${r.modelPct.toFixed(3)} % of ${v} as blender:${t} (needs ${MIN_MODEL_PCT} %)`);
     if (r.modelPct >= MIN_MODEL_PCT && r.change < MIN_CHANGE) fails.push(`NO CHANGE: mean change ${r.change.toFixed(1)} of 255 on its pixels (needs ${MIN_CHANGE})`);
     if (r.collateralPct > MAX_COLLATERAL_PCT) fails.push(`COLLATERAL: ${r.collateralPct.toFixed(2)} % of the frame outside it changed by > ${BIG_DIFF} (limit ${MAX_COLLATERAL_PCT} %)`);
     const cb = B.cost, ca = A.cost, limit = cb.ms * (1 + SLOWER_SHARE) + SLOWER_MS;
@@ -100,13 +105,13 @@ for (const v of views) {
     if (ca.ms > limit) fails.push(`SLOWER: the ${v} frame costs ${ca.ms} ms, before ${cb.ms} ms (limit ${limit.toFixed(1)}); triangles ${cb.tris} -> ${ca.tris}`);
     failed += fails.length;
     report.push({ view: v, target: t, ...r, fails });
-    console.log(`${fails.length ? 'FAIL' : 'PASS'} ${t} @ ${v}: model ${r.modelPct.toFixed(2)} % of the frame (before it was: ${r.beforeWas}); change ${r.change.toFixed(1)}; outside ${r.collateralPct.toFixed(2)} %; frame ${r.frame.beforeMs} -> ${r.frame.afterMs} ms, ${(r.frame.beforeTris / 1e6).toFixed(2)} -> ${(r.frame.afterTris / 1e6).toFixed(2)} M triangles`);
+    console.log(`${fails.length ? 'FAIL' : r.notLoaded ? 'CANNOT JUDGE' : 'PASS'} ${t} @ ${v}: model ${r.modelPct.toFixed(2)} % of the frame (before it was: ${r.beforeWas}); change ${r.change.toFixed(1)}; outside ${r.collateralPct.toFixed(2)} %; frame ${r.frame.beforeMs} -> ${r.frame.afterMs} ms, ${(r.frame.beforeTris / 1e6).toFixed(2)} -> ${(r.frame.afterTris / 1e6).toFixed(2)} M triangles`);
     for (const f of fails) console.log('     ' + f);
   }
 }
 fs.writeFileSync(path.join(OUT, 'proof.json'), JSON.stringify({ before: BEFORE, after: AFTER, viewport: [W, H, DPR], report }, null, 1));
 await browser.close();
-process.exit(failed ? 1 : 0);
+process.exit(failed ? 1 : untestable ? 2 : 0);
 
 // The view's frame cost on each page: BENCH_REPS reps of (BENCH_N renders + a 1-pixel read), the pages alternating (the first
 // page leading on even reps, the second on odd), the min in ms, and one frame's triangles.

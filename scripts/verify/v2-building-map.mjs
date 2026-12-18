@@ -21,7 +21,9 @@
  * Output per view: <view>.png (the frame), <view>-map.png (green = Blender, red = plain, black = no building),
  * <view>.json (every building with its pixel count and share of the frame), and a summary on stdout.
  * --names asks the public OpenStreetMap API for the names of the plain w<n> ways (read only; no key).
- * --require kind:key@view>=pct (repeatable): exit 1 unless that building owns at least pct % of that view.
+ * --require kind:key@view>=pct (repeatable): exit 1 unless that building owns at least pct % of that view. A Blender
+ *   requirement whose tile is beyond the app's load range from that view (v2/tiles.js LOAD_DISTANCE_M) prints NOT LOADED and
+ *   exits 2 (cannot judge) when nothing else failed: no model can pass there, and the visitor sees the plain block.
  * --min-tall M: the summary lists only plain blocks at least M metres tall (each plain row in the json has "tall", its
  *   height in m from its own vertices). Why: with the 3D outer blocks on (south bank, East Austin) the low blocks in the
  *   hero foreground outrank most downtown towers by pixels (2026-12-17: plain 8.0 % -> 18.4 % of the hero frame), and
@@ -35,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
-import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap } from './v2-map-lib.mjs';
+import { VIEWS, GPU_ARGS, openV2, placeAndShoot, idMap, tileReach, cameraOf, notLoadedText } from './v2-map-lib.mjs';
 
 // ── PARAMETERS ──────────────────────────────────────────────────────────
 // the views are VIEWS in v2-map-lib.mjs (shared with v2-proof.mjs)
@@ -66,6 +68,7 @@ for (const name of want) {
   const res = await page.evaluate(idMap, manifest);
   fs.writeFileSync(path.join(OUT, name + '-map.png'), Buffer.from(res.png.split(',')[1], 'base64'));
   delete res.png;
+  res.camera = await cameraOf(page);
   results[name] = res;
 }
 
@@ -89,14 +92,22 @@ for (const [name, r] of Object.entries(results)) {
   if (MIN_TALL) console.log(`  (plain blocks under ${MIN_TALL} m tall left out of this list)`);
   for (const x of r.rows.filter((x) => x.key !== '(none)' && !(x.tall < MIN_TALL)).slice(0, 25)) console.log(`  ${x.pct.toFixed(2).padStart(6)} %  ${x.key}${x.tall != null ? '  ' + x.tall + ' m' : ''}${x.name ? '  (' + x.name + ')' : ''}`);
 }
+let untestable = 0;
 for (const q of requires) {
   const row = results[q.view].rows.find((x) => x.key === q.key);
   const got = row ? row.pct : 0;
   const ok = got >= q.pct;
+  const td = q.key.startsWith('blender:') ? tileReach(manifest, q.key.slice(8), results[q.view].camera) : null;
+  if (!ok && td && !td.loads) {
+    untestable++;
+    console.log(notLoadedText(q.key, q.view, td));
+    continue;
+  }
   if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${q.key} owns ${got.toFixed(2)} % of ${q.view} (needs >= ${q.pct} %)`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${q.key} owns ${got.toFixed(2)} % of ${q.view} (needs >= ${q.pct} %)` +
+    (q.key.startsWith('blender:') && !td ? ' [no tile in v2/tiles/manifest.json holds this slug: is the build in the tiles?]' : ''));
 }
 if (errs.length) console.log('page errors: ' + errs.slice(0, 3).join(' | '));
 await browser.close();
-process.exit(failed ? 1 : 0);
+process.exit(failed ? 1 : untestable ? 2 : 0);
 

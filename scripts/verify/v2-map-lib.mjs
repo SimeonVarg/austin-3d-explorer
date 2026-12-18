@@ -25,6 +25,27 @@ export const VIEWS = {
 }
 const CALM_POLLS = 3, SETTLE_MAX_MS = 90000;
 
+// A model can only own pixels where the app loads its tile: v2/tiles.js loads a tile when it is nearer the camera than
+// TILES.LOAD_DISTANCE_M, and beyond that every visitor sees the building's plain block. tileReach says how far the tile that holds
+// <slug> is from a camera (the page's camera position, [x, y, z]), the same way tiles.js measures it, and whether it loads there.
+// (2026-12-18: a builder's Waterline failed the north view for that reason alone, and a four-view check read as a bad model.)
+const TILES_SRC = fs.readFileSync(new URL('../../v2/tiles.js', import.meta.url), 'utf8');
+const tileConst = (k) => { const m = new RegExp(k + ':\\s*([\\d.]+)').exec(TILES_SRC); return m ? +m[1] : NaN; };
+export const LOAD_M = tileConst('LOAD_DISTANCE_M');
+const TOP_M = tileConst('TILE_TOP_M');
+export function tileReach(manifest, slug, cam) {
+  const t = manifest.tiles.find((x) => x.buildings.includes(slug));
+  if (!t || !cam) return null;
+  const [x0, z0, x1, z1] = t.bounds, [cx, cy, cz] = cam;
+  const d = Math.hypot(Math.max(x0 - cx, 0, cx - x1), Math.max(z0 - cz, 0, cz - z1), Math.max(0, cy - TOP_M));
+  return { tile: t.id, d: Math.round(d), loads: d <= LOAD_M };
+}
+export const cameraOf = (page) => page.evaluate(() => { const p = window.__v2.camera.position; return [p.x, p.y, p.z]; });
+export const notLoadedText = (key, view, r) => `NOT LOADED ${key} at ${view}: its tile ${r.tile} is ${r.d} m from the camera, beyond the app's ` +
+  `load range (v2/tiles.js TILES.LOAD_DISTANCE_M = ${LOAD_M} m), so the app draws its plain block here for every visitor. This view ` +
+  `cannot judge the model: use a view where it loads. (The load range itself is a separate, app-wide job.)`;
+
+
 // headless Chrome on a Mac falls back to the CPU without --use-angle=metal
 export const GPU_ARGS = process.platform === 'darwin' ? [...HW_ARGS, '--use-angle=metal'] : HW_ARGS;
 

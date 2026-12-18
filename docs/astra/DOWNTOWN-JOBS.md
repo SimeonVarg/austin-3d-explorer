@@ -48,6 +48,25 @@ node scripts/verify/v2-building-map.mjs OUT --views hero --require 'blender:wate
 passes (it FAILS today: Waterline owns 0 % of the hero view as a model; a trial tile of the existing build, not
 shipped, owned 0.91 %), and the owner has seen it.
 
+**Not every view can judge every building.** The app loads a Blender tile only within 2,600 m of the camera
+(`TILES.LOAD_DISTANCE_M` in `v2/tiles.js`); beyond that every visitor sees the plain block, however good the model is.
+From the north view (the Capitol) Waterline is out of that range, so a model of it can never show there. Both tools now
+say so instead of failing: `NOT LOADED ... at north` (`v2-building-map.mjs`) or `CANNOT JUDGE` (`v2-proof.mjs`), exit
+code 2. Read a 2 as "pick another view", never as a bad model and never as a pass. Widening the load range is an
+app-wide speed trade, not part of a building job.
+
+## Known export defect: tinted glass comes out white (every Blender building, not one job)
+
+Found by the first Astra run (2026-12-17) and traced in the code: `scripts/v2/blender_export_v2.py` (the line after
+`if low.startswith('glass') or m.get('light_rig_glass'):`) writes a glass pane's base colour as its Blender colour / (1 -
+`GLASS_METALLIC`) = x 40, then clamps EACH channel to 1. Any pane brighter than 0.025 (linear) in a channel saturates there,
+so a blue-green pane and a grey one both leave as (1, 1, 1): the tint is gone and only the sky reflection is left.
+Measured in the shipped tiles (`v2/tiles/t_*.glb`, near files, materials with `extras.v2_kind = "glass"`, 2026-12-18):
+**33 of 47 glass materials are pure white, one in each of 33 tiles**; none is partly clipped. A fix that keeps the hue
+(divide by the largest channel instead of clamping each) changes every glass tower at once, so it needs a re-export of
+those tiles and a look by the owner, beside the photographs, before it ships. It is a rule, not a building: do it once,
+for all, not inside one tower's job.
+
 ## Job list: plain blocks, by weighted screen share
 
 Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
