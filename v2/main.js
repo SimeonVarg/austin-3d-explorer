@@ -368,7 +368,6 @@ function placeCamera({ target, distance, polarDeg, azimuthDeg }) {
 const map = new MapLite({ camera, controls, canvas, redraw: () => { dirty = true; },
   limits: { maxPitch: FLY.PITCH_MAX, minDistance: 1, maxDistance: VIEW.MAX_DISTANCE_M } });
 placeCamera(VIEW.START);
-if (RESUME) map.jumpTo(RESUME);
 const markers = new MarkerLayer(map, $('markers'));
 window.__map = map;
 window.maplibregl = Object.assign(window.maplibregl || {}, { Marker: markers.make(), MercatorCoordinate });
@@ -1453,6 +1452,7 @@ const setupDone = setupUI();
 
 // ── frame loop (renders only when something moved) ────────────────────
 let dirty = true, frames = 0, wasMoving = false;
+if (RESUME) map.jumpTo(RESUME);   // (here, not where the map is made: a jump redraws, and 'dirty' is born on the line above)
 const frameLog = { on: false, dts: [], cpu: [], scales: [], last: 0 };
 function resize() {
   const w = innerWidth, h = innerHeight;
