@@ -39,7 +39,8 @@ export const TILES = {
     // box, while it arrived in the opening flight); 'wall' = a light plain wall (WALL, display rgb) keeping KEEP of the building's
     // own shading, under the same haze as the building. ?fadeto=haze|wall
     TO: PQ.get('fadeto') || 'wall',
-    WALL: [0.96, 0.95, 0.91],  // the plain wall, as a share of the haze's brightness (so it is as dark as the haze at night)
+    WALL: [0.96, 0.95, 0.91],  // the plain wall's tint; its brightness is the haze's, but never over BOOST x the building's own
+    BOOST: 1.25,               // (at night the haze is bright: measured, a haze-bright wall lifted the arriving buildings 87 -> 133 of 255)
     KEEP: 0.35,
   },
 };
@@ -48,7 +49,8 @@ export function fadeGLSL(k) {
   const F = TILES.FADE;
   if (F.TO === 'haze') return `gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, ${k});`;
   const w = F.WALL.map((x) => x.toFixed(3)).join(', ');
-  return `gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(mix(vec3(${w}) * dot(hazeC, vec3(0.2126, 0.7152, 0.0722)), gl_FragColor.rgb, ${F.KEEP.toFixed(3)}), hazeC, hazeK), ${k});`;
+  const L = 'vec3(0.2126, 0.7152, 0.0722)';
+  return `gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(mix(vec3(${w}) * min(dot(hazeC, ${L}), ${F.BOOST.toFixed(3)} * dot(gl_FragColor.rgb, ${L})), gl_FragColor.rgb, ${F.KEEP.toFixed(3)}), hazeC, hazeK), ${k});`;
 }
 
 const smooth = (k) => k * k * (3 - 2 * k);
