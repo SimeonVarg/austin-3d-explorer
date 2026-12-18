@@ -43,12 +43,13 @@ for (const S of SIZES) {
     const W = innerWidth, H = innerHeight, res = { W, H };
     // 0. no shown name under a page button or panel (main of 2026-12-17: "The Republic" and "The Austonian" under the
     //    "Where should I live?" pill on the phone's opening view)
-    const ui = [...document.querySelectorAll('#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-base, #joy-boost, #fd-pill, #finder, #fd-tray, button:not(.v2-label)')]
+    const ui = [...document.querySelectorAll('#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-base, #joy-boost, #fd-pill, #finder, #fd-tray, #tod-panel, button:not(.v2-label)')]
       .filter((e) => vis(e) && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0.05);
     // 0b. every drive control on screen is in the names' own keep-off list (2026-12-18: the stick was not, because its holder
-    //     #joystick-zone is 0 px high; "100 Congress" sat under the stick on a landscape phone)
+    //     #joystick-zone is 0 px high; "100 Congress" sat under the stick on a landscape phone). The time slider too, when worker
+    //     b's slider is in (2026-12-18: "Rambler" ran under it on a 1440 x 900 laptop with every ready branch merged)
     const keep = window.__v2.labels().ui || [];
-    res.notKept = ['joystick-base', 'joy-boost', 'fd-pill'].filter((id) => { const e = document.getElementById(id); if (!vis(e)) return false;
+    res.notKept = ['joystick-base', 'joy-boost', 'fd-pill', 'tod-panel'].filter((id) => { const e = document.getElementById(id); if (!vis(e)) return false;
       const q = e.getBoundingClientRect(); return !keep.some((k) => k[0] <= q.left + 1 && k[1] <= q.top + 1 && k[2] >= q.right - 1 && k[3] >= q.bottom - 1); });
     res.nameHits = [];
     for (const l of document.querySelectorAll('.v2-label.on')) {
