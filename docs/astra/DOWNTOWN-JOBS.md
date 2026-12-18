@@ -57,17 +57,26 @@ app-wide speed trade, not part of a building job.
 If the far band is in (branch `studio-a/far-band`: past 2,600 m a tile draws its small far copy out to 5,000 m), a new
 tile needs its far copy (`scripts/v2/far_coat_all.py`) before it can show from far views; the tools then say which it is.
 
-## Known export defect: tinted glass comes out white (every Blender building, not one job)
+## Known export defect: bright tinted glass is clipped (small; a rule, not a building job)
 
 Found by the first Astra run (2026-12-17) and traced in the code: `scripts/v2/blender_export_v2.py` (the line after
 `if low.startswith('glass') or m.get('light_rig_glass'):`) writes a glass pane's base colour as its Blender colour / (1 -
-`GLASS_METALLIC`) = x 40, then clamps EACH channel to 1. Any pane brighter than 0.025 (linear) in a channel saturates there,
-so a blue-green pane and a grey one both leave as (1, 1, 1): the tint is gone and only the sky reflection is left.
-Measured in the shipped tiles (`v2/tiles/t_*.glb`, near files, materials with `extras.v2_kind = "glass"`, 2026-12-18):
-**33 of 47 glass materials are pure white, one in each of 33 tiles**; none is partly clipped. A fix that keeps the hue
-(divide by the largest channel instead of clamping each) changes every glass tower at once, so it needs a re-export of
-those tiles and a look by the owner, beside the photographs, before it ships. It is a rule, not a building: do it once,
-for all, not inside one tower's job.
+`GLASS_METALLIC`) = x 40, then clamps EACH channel to [0.18, 1]. A pane brighter than 0.025 (linear) in a channel saturates there,
+so its tint is lost in that channel, and a pane bright in all three leaves as white (only the sky reflection is left).
+
+How much it matters, measured in the shipped tiles (`v2/tiles/t_*.glb`, near files, every material with `extras.v2_kind` not
+plain; the colours are in the material's palette TEXTURE where the tile build merged them, not in its colour factor): of **252
+glass colours, 9 are white** (8 tiles: The Republic / 360 Condominiums, Block 185, 100 Congress / The Ashton / W Austin, and five
+West Campus tiles) and **6 more have one channel clipped**. The rest keep their tint (blue-grey, green, bronze). A fix that keeps the
+hue (divide by the largest channel instead of clamping each) touches those 15 colours only; it needs a re-export of those tiles
+and a look by the owner beside the photographs. Do it once, for all, not inside one tower's job.
+
+(Corrected 2026-12-18: this page first said "33 of 47 glass materials are pure white". That count read only each material's colour
+factor, which is 1 on every palette material because its colours sit in the texture. Checked by decoding the palettes.)
+Side note from the same check: the tile build's glass part also holds the dark panes and stained glass (`isGlass` in
+`scripts/v2/build_tiles.mjs` = any kind not plain), and the palette pass merges them into one material labelled `glass`;
+their own metal and roughness survive in its texture, so they draw right by day, but anything in the app keyed on `v2_kind ===
+'glass'` (the night windows in `v2/main.js`) also takes the dark panes.
 
 ## Towers finished after the 2021 scan are drawn as stubs (the biggest jobs; the screen-share list below ranks them LOW)
 
