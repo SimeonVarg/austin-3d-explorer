@@ -43,6 +43,8 @@
  *      over the larger of red and blue <= MAX_GREEN. With LOOK.MOMENT.SECOND_ORDER only below 8 deg of sun, the slider's golden hour
  *      (sun 11) drew the sky over the skyline and the whole haze olive green (1.22; 2026-12-18). Steps 1-6 and 5 now draw the table
  *      with the app's own arguments (momentTableArgs): before, they left SECOND_ORDER out and measured a sky the app never drew.
+ *      The fix (LOOK.MOMENT.SECOND_ORDER_DAY [1.75, 2] + MULTI_SCATTER 0.3 + MULTI_HORIZON 0 + OZONE_RGB green 2.1e-6, fitted jointly
+ *      against steps 1-10): 1.09, and every step passes (the table before also failed step 4, the cirrus zenith 1.49 vs 1.86).
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';

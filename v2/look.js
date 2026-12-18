@@ -44,7 +44,9 @@ export const LOOK = {
     // scattering). 0.2 with sky.js ATM.G 0.75 and MULTI_HORIZON 1.5^8 below, fitted 2026-12-17 to two CC0 clear skies (data/sky, sun
     // 41 and 19 deg): the sky 45-180 deg from the sun over the level sky's irradiance, log error 0.48 -> 0.26 (with 0, G 0.8 and 1^24
     // the dome away from the sun was 1.6-2.3 x too dark for its light: a dark slate sky looking north at any clock moment by day)
-    MULTI_SCATTER: 0.2,
+    // (Refitted 2026-12-18 with SECOND_ORDER_DAY below, jointly with MULTI_HORIZON and OZONE_RGB's green against every v2-sky-horizon
+    // step: 0.3.)
+    MULTI_SCATTER: 0.3,
     // ...and the horizon's own light: each direction x (1 + MULTI_HORIZON x its path's opacity ^ MULTI_HORIZON_POW), in its own colour
     // (sky.js skyTable mh; &mh= overrides). Fitted 2026-12-17 to three CC0 skies in data/sky (clear_afternoon, sun 41 deg; golden_hour,
     // 19 deg; cirrus, 5.7 deg, its colour at 60-80 deg only): radiance at 1-80 deg up, away from and beside the sun, over its value at
@@ -53,7 +55,9 @@ export const LOOK = {
     // log error 0.17 but at sun 6 deg the zenith turned grey, blue / green 1.19 against the photo's 1.72-1.86.) The light on the city
     // is re-calibrated to Light B as before (calibration() includes it).
     // (Refitted 2026-12-17 with MULTI_SCATTER 0.2, which flattens the sky: 1.5^8, shape error 0.185 as before, step 6 above.)
-    MULTI_HORIZON: 1.5, MULTI_HORIZON_POW: 8,
+    // (2026-12-18: 0. SECOND_ORDER_DAY below lights the long paths in the whole sky's colour instead, and with both the horizon came
+    // out twice too bright: profile error 0.60.)
+    MULTI_HORIZON: 0, MULTI_HORIZON_POW: 8,
     // ...and after sunset, the air in the earth's shadow (near the ground, so just above the horizon) lit by the sky above it:
     // scattering x the lit sky's mean x SHADOW_FILL (0.5 = an isotropic second bounce from the upper half of the sphere). 0 = single
     // scattering: at 17:40 in December (sun -2 deg) the last ~3 degrees over the skyline drew pure black. Day skies have no point in
@@ -70,9 +74,12 @@ export const LOOK = {
     // high sky keeps its own colour (2026-12-18, s57). Without it the low sky away from a low sun went GREEN: at the slider's golden hour
     // (sun 11) north at 3 deg r/g 0.88, b/g 0.75, and the haze from it olive over the whole city, because MULTI_SCATTER keeps each
     // direction's own single-scattered colour (yellow low, blue high: their mix is green). Fitted to the CC0 golden_hour and
-    // clear_afternoon skies' tint away from the sun at 1-40 deg (log-RMS 0.135 -> 0.047, 0.108 -> 0.057). The same strength on the
-    // whole path (no power) greyed the zenith of the low-sun cirrus sky (b/g 1.16 vs 1.86, v2-sky-horizon step 4). null = off.
-    SECOND_ORDER_DAY: [6, 2],
+    // clear_afternoon skies' tint away from the sun. The same strength on the whole path (no power) greyed the zenith of the low-sun
+    // cirrus sky (b/g 1.16 vs 1.86, v2-sky-horizon step 4); [6, 2] on top of MULTI_HORIZON made the horizon twice too bright. Fitted
+    // jointly with MULTI_SCATTER 0.3, MULTI_HORIZON 0 and OZONE_RGB's green 2.1e-6 over 70 variants against all ten v2-sky-horizon
+    // steps (b-scratch fit, one browser load): greenest slider sky 1.22 -> 1.09, shape 0.185 -> 0.187, away 0.259 -> 0.234, every
+    // step passes (the old table already failed step 4's cirrus zenith, 1.49 vs 1.86). null = off.
+    SECOND_ORDER_DAY: [1.75, 2],
     // Ozone absorption (per metre at the layer's peak), red / green / blue; sky.js ATM.BO is the reference's 680 / 550 / 440 nm. A
     // screen's red channel sees mostly 590-630 nm, the top of ozone's Chappuis band, where ozone absorbs ~3 x what it does at 680 nm
     // (Bruneton's cross-sections averaged over the sRGB red channel, CIE 1931, a 5800 K sun: 1.98e-6). With 680 nm, ozone took green
@@ -80,7 +87,10 @@ export const LOOK = {
     // the whole city magenta, r/g 1.57 b/g 1.59, under a purple zenith (2026-12-18). Red is FITTED between the two (green and blue
     // stay the reference's: their band averages turned the low-sun day sky grey): v2-sky-horizon step 9 (the CC0 blue hour, sun -4)
     // 0.46 -> 0.28, steps 3-4 (golden hour, cirrus) still within limits; 1.8 fails the golden-hour sky. null = the reference's.
-    OZONE_RGB: [1.6e-6, 1.881e-6, 0.085e-6],
+    // Green 1.881 -> 2.1e-6 (2026-12-18, with SECOND_ORDER_DAY): FITTED, not physical (the band average over the sRGB green channel
+    // is 1.66e-6, b-scratch s53 oz53). With 1.66 or 1.881 the low-sun cirrus zenith stays grey-green (b/g 1.45-1.49 vs 1.86) and
+    // the slider's sun-5-to-8 sky green (1.15); 2.1 passes every step, 2.4 alone (no second bounce) turns dusk purple (step 9 0.385).
+    OZONE_RGB: [1.6e-6, 2.1e-6, 0.085e-6],
     // The seen sky's scale (sky.js calibration SEEN): 1 = at REF the model's haze (the dome all round at REAL.FOG_SINE) IS Light B's
     // haze (SKY_STOPS[2]), as the light on the city already is Light B's; 0 = the dome keeps the light's scale (before 2026-12-17: haze
     // 2.35 x darker than Light B's, a slate sky over a bright far land by day). Only the dome and haze; light and mirrors keep theirs;
