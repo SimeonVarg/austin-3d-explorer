@@ -108,8 +108,12 @@
     const enabled=!!value;if(enabled===stabilityEnabled)return;stabilityEnabled=enabled;
     layoutDirty=true;if(gpu?.visibility)gpu.visibility.reset=true;map?.triggerRepaint();
   }});
+  Object.defineProperty(TUNE,'controlBoxes',{enumerable:false,get:()=>controlBoxes}); // for scripts/verify/names-off-controls.mjs
   const lastMatrix = new Float64Array(16);
-  const controlSelector = '#tod-panel, .maplibregl-ctrl, #hud, #controls-hint, #gfx-button, #fb-button, #explore, #live-here, #lh-toggle, #finder-tray, #compare-tray, #joy-boost, #joystick-zone, #gfx-panel, #fb-panel, .lh-map-label';
+  // The page's controls a name keeps off. The stick is #joystick-base: its holder #joystick-zone is a 0 px high strip (style.css), so
+  // it alone kept no name off the stick; #fd-pill ("Where should I live?") and #mode-launcher ("Switch modes") came later
+  // (2026-12-18: "Governor's Mansion" on the stick and "Museum · ART" under the pill on a sideways phone).
+  const controlSelector = '#tod-panel, .maplibregl-ctrl, #hud, #controls-hint, #gfx-button, #fb-button, #explore, #live-here, #lh-toggle, #finder-tray, #compare-tray, #joy-boost, #joystick-zone, #joystick-base, #fd-pill, #mode-launcher, #gfx-panel, #fb-panel, .lh-map-label';
   function cacheControlBounds() {
     const canvas = map.getCanvas(), c = canvas.getBoundingClientRect();
     if (!c.width || !c.height) return;
