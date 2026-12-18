@@ -157,7 +157,8 @@ the site only) and **70 Rainey** (one photograph plus the laser scan's outline a
 photographs and no package: the Texas State Capitol (with the Library of Congress measured drawings: the strongest brief on the list), Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie, Natiivo (the Pkg column). Every row of the list that has photographs now has a package, except Waterline (built already). Windsor on the Lake's "Refs: yes" is a notes file only: it has no photograph. Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
 photograph of it was found the same night (Wikimedia Commons). Earth 3D views of the far sides would still help every one of them.
 The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
-that were never built: they are ready to build as they are.
+that were never built: their gates said FIX (the map outline holds the garage and base, not the tower); on 2026-12-18 the
+laser scan's outline at tower height was added to both, which is the fix those gates asked for.
 
 The first pose has its own view, `opening` (the flight 0.8 s in, taken from the app itself, so it follows `INTRO`). Both tools take it:
 prove a rebuilt building there too (`v2-proof.mjs OUT --target waterline --views hero,opening`), since it is the first picture of
