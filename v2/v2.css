@@ -92,7 +92,10 @@ body.moving #hud { opacity: .35; }
 #explore { left: calc(16px + var(--safe-left)) !important; }
 
 /* names over the city */
-#labels { position: absolute; inset: 0; pointer-events: none; }
+#labels { position: absolute; inset: 0; pointer-events: none; transition: opacity var(--labels-in, 0.8s) ease; }
+/* while the loading screen is up (and during its fade) the names wait: before, they showed through the fading screen at full
+   strength, printed over its 'Still building' panel; they fade in once it is gone (--labels-in) */
+body:has(#veil) #labels { opacity: 0; transition: none; }
 /* a name fades in and out (labels.js LABELS.FADE_MS: keep the two durations equal); it is clickable only while shown */
 .v2-label { position: absolute; left: 0; top: 0; pointer-events: none; cursor: pointer; border: 0; background: none; padding: 2px 4px; opacity: 0;
   font: 650 var(--label-size)/1.15 var(--font); color: var(--label-ink); text-align: center; max-width: 170px; white-space: normal;
