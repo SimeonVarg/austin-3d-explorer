@@ -39,7 +39,10 @@ await page.evaluate(() => window.__v2.ready);
 await page.evaluate(() => window.cancelGraphicsAutoDetect && window.cancelGraphicsAutoDetect());
 await page.evaluate((h) => window.__v2.map.jumpTo(h), HERO);
 const settle = async () => {
-  for (let i = 0; i < 60; i++) { await page.waitForTimeout(500); const s = await page.evaluate(() => { const t = window.__v2.tiles && window.__v2.tiles(); return !t || (!t.loading && !t.wanting); }); if (s && i > 4) break; }
+  for (let i = 0; i < 60; i++) { await page.waitForTimeout(500); const s = await page.evaluate(() => { const t = window.__v2.tiles && window.__v2.tiles();
+    // ...and the ground photo (as v2-frame.mjs): a late ground tile sharpened the shore between 'day' and 'day-again' (s62, on the merge)
+    const g = window.__v2ground && window.__v2ground.stats(); const gc = !g || g.failed || (g.index && !g.missing && !g.loading && !g.waitingUpload);
+    return (!t || (!t.loading && !t.wanting)) && gc; }); if (s && i > 4) break; }
   await page.evaluate(() => window.__v2.redraw && window.__v2.redraw()); await page.waitForTimeout(1500);
 };
 // the canvas's own pixels (no page chrome): [r, g, b] per pixel, read after a fresh draw

@@ -1731,6 +1731,9 @@ function setTimeOfDay(t, rawTab) {   // rawTab: the moment's sky table, drawn by
     sun.color.copy(B.sunColor); sun.intensity = B.sunI; sun.castShadow = B.cast;
     renderer.toneMappingExposure = B.exposure;
     NIGHT_W.value.set(0, 0, 0); FLOOD_K.value.set(0, 0, 0);
+    // the names' day ink (branch v2-night-names sets body.night-names in applyMoment, which this path skips: without this line the
+    // names kept the night's light ink and dark halo in the day after a trip to night; seen by v2-time-slider step 3 on the merge)
+    document.body.classList.remove('night-names');
     aimSun(B.az, B.el);
   } else {
     const { az, el } = sunAtTime(t);
