@@ -133,6 +133,15 @@ export const LOOK = {
              // over this range of its height (|n.y|), so a glass roof or skylight is not drawn with lit office windows (2026-12-16, the
              // sloped glass roof at Congress Ave by the river)
              GLASS_WALL_NY: [0.35, 0.65],
+             // The UT Tower is floodlit every night, from four setbacks (the old app's js/tower.js THE FLOODLIGHTING: 292 lamps, each
+             // level on its own orange or white circuit; its falloffs were fitted there to three Wikimedia photographs). Here: a wash
+             // added to the Tower's own surfaces above the Main Building's roof (which is NOT lit), inside the box of its model above
+             // FIND_M (+ PAD_M). Per level: [from height m, falloff m, floor share, gain]; radiance = albedo x colour x wash x GAIN x lightsK.
+             // CONFIG 'orange' | 'white' | 'white-orange-top' (the old app's default is orange); ?towerlight= overrides; ?towerlight=off.
+             TOWER_FLOOD: { ID: 'ut-tower-main-building', FIND_M: 60, PAD_M: 1, ROOF_M: 20.2, GAIN: 2.8e-4, CONFIG: 'orange',
+               LEVELS: { shaft: [20.2, 20.3, 0.30, 1.0], cornice: [66.3, 1e9, 0.45, 0.45], deck: [70.1, 6.4, 0.34, 1.0], belfry: [78.2, 14.0, 0.62, 1.25], cap: [90.7, 5.0, 0.68, 1.0] },
+               ORANGE: { shaft: [252, 134, 22], deck: [250, 112, 42], belfry: [216, 54, 30], cap: [238, 64, 34] },
+               WHITE: { shaft: [216, 210, 198], deck: [238, 232, 216], belfry: [216, 210, 198], cap: [226, 218, 204] } },
              // the CITY's lights (street lamps, lit windows) have their own ramp: on from LIGHTS_EL[1] to full at LIGHTS_EL[0] (deg).
              // Austin's street lamps switch on by photocell around sunset; on FROM_EL (the sky's floor, full only at -8) they were dark
              // at 17:40 in December (sun -2 deg), the dimmest frame of the day (2026-12-17). [] = follow FROM_EL as before.

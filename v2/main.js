@@ -665,6 +665,7 @@ function applyMoment(spec, rawTab) {
   M.tabFrom = rawTab ? 'worker' : 'page';
   momentNow = M;
   NIGHT_W.value.set(...M.night.WINDOWS.map((v, c) => v * M.lightsK * M.wb[c]));
+  FLOOD_K.value.set(...M.wb.map((w) => w * M.lightsK * (TOWER_FLOOD ? TOWER_FLOOD.F.GAIN : 0)));
   if (M.lightsK > 0 && !nightLive) { nightLive = true; if (nightLiveHook) nightLiveHook(); }
   // the sky table -> a half-float texture (linear, so the dome interpolates it)
   const { NPHI, NEL } = SKY_TABLE, half = new Uint16Array(M.tab.length);
@@ -1122,8 +1123,66 @@ function nightGlass(obj) {
     }
   });
 }
+// The UT Tower's floodlights (LOOK.MOMENT.NIGHT.TOWER_FLOOD): every opaque surface of the tile that holds the Tower takes a wash by
+// height inside R_M of its centre and above the Main Building's roof, in light of the level it is on; FLOOD_K = lightsK x GAIN x the
+// white balance (applyMoment). Compiled in with the other night code (nightLive), on the full model and on the far copy.
+const FLOOD_K = { value: new THREE.Vector3() };
+const TOWER_FLOOD = (() => {
+  const F = LOOK.MOMENT.NIGHT.TOWER_FLOOD, cfg = params.get('towerlight') || (F && F.CONFIG);
+  if (!F || cfg === 'off') return null;
+  const col = (lv) => (cfg === 'white' || (cfg === 'white-orange-top' && lv === 'shaft') ? F.WHITE : F.ORANGE)[lv === 'cornice' ? 'shaft' : lv];
+  return { F, col };
+})();
+let towerAt = null;   // the Tower's centre in the scene (x, z), from the tiles' manifest
+function floodTower(obj, def) {
+  if (!nightLive || !TOWER_FLOOD || !towerAt || !def || def.id !== towerAt.tile) return;
+  const { F, col } = TOWER_FLOOD, f = (v) => v.toFixed(5), lin = (c) => lin255(c).map(f).join(', ');
+  // where the Tower stands: the box of the tile's geometry above FIND_M (only the Tower is that tall; the manifest's point is the
+  // centre of the whole Main Building outline, 27 m off), + PAD_M
+  if (!towerAt.box) {
+    const v = new THREE.Vector3(), lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    obj.updateMatrixWorld(true);
+    obj.traverse((o) => { if (!o.isMesh) return; const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); if (v.y > F.FIND_M) { lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.z); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.z); } } });
+    if (hi[0] < lo[0]) return;
+    towerAt.box = [lo[0] - F.PAD_M, lo[1] - F.PAD_M, hi[0] + F.PAD_M, hi[1] + F.PAD_M];
+  }
+  const B = towerAt.box;
+  const order = ['shaft', 'cornice', 'deck', 'belfry', 'cap'];
+  // the wash at height y on each level: floor + (1 - floor) x exp(-(y - from) / falloff), x gain, in that level's colour
+  const glsl = order.map((lv, i) => {
+    const [z0, L, fl, g] = F.LEVELS[lv], top = i + 1 < order.length ? F.LEVELS[order[i + 1]][0] : 1e4;
+    return `if (v2fy >= ${f(z0)} && v2fy < ${f(top)}) v2fl = vec3(${lin(col(lv))}) * ${f(g)} * (${f(fl)} + ${f(1 - fl)} * exp(-(v2fy - ${f(z0)}) / ${f(L)}));`;
+  }).join('\n    else ');
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || m.userData.v2Flood || m.transparent || m.userData.v2_kind === 'glass' || /^glass/.test(m.name || '')) continue;
+      m.userData.v2Flood = true;
+      const prev = m.onBeforeCompile;
+      m.onBeforeCompile = (sh, r) => {
+        prev && prev.call(m, sh, r);
+        sh.uniforms.v2FloodK = FLOOD_K;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 v2FloodK;')
+          .replace('#include <lights_fragment_begin>', `
+  {
+    vec3 v2fp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
+    float v2fy = v2fp.y;
+    vec3 v2fl = vec3(0.0);
+    if (all(greaterThan(v2fp.xz, vec2(${f(B[0])}, ${f(B[1])}))) && all(lessThan(v2fp.xz, vec2(${f(B[2])}, ${f(B[3])}))) && v2fy > ${f(F.ROOF_M)}) {
+    ${glsl}
+    }
+    totalEmissiveRadiance += diffuseColor.rgb * v2fl * v2FloodK;
+  }
+#include <lights_fragment_begin>`);
+      };
+      const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+      m.customProgramCacheKey = () => key() + '|v2-flood' + (params.get('towerlight') || F.CONFIG);
+      m.needsUpdate = true;
+    }
+  });
+}
 // a moment that lights the city after load: the plain buildings' program and every loaded tile's glass take the lights in (once)
-nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); dirty = true; };
+nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); if (tiles) for (const s of tiles.tiles.values()) for (const o of [s.full, s.far]) if (o) floodTower(o, s.def); dirty = true; };
 // The evening's programs are built as soon as a visitor reaches for the time-of-day slider (pointer over it, a touch, the keyboard),
 // not when the drag gets there. Two changes give every lit material in the city a new program: the lit windows (nightLive) and the
 // sun going below the horizon (sun.castShadow off: three.js's program differs with and without the sun's shadow). Built on the way,
@@ -1408,7 +1467,7 @@ const tilesReady = (async () => {
     const t = new TileStreamer({ scene, camera, manifestUrl,
       onShow: (ids) => setHidden(ids, true), onHide: (ids) => setHidden(ids, false), onFade: fadeBuildings,
       // the camera's collision tops from the model (#529), and the plain blocks the model stands over (covers.js)
-      prepare: (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); clayPrepare(obj, def, renderer); nightGlass(obj); if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); coverOf(obj, def, s); },
+      prepare: (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); clayPrepare(obj, def, renderer); nightGlass(obj); floodTower(obj, def); if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); coverOf(obj, def, s); },
       onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.dirty = true; }, onAnimate: () => { dirty = true; } });
     if (params.get('fade') === '0') t.instant = true;
     // which colours of which campus buildings are clay tile roof (v2/clay.js); before the first tile
@@ -1421,6 +1480,7 @@ const tilesReady = (async () => {
       console.warn('[v2 tiles] manifest origin differs from v2/geo.js; using the manifest origin is not supported after the city is built', man.origin);
     }
     tiles = t;
+    { const b = TOWER_FLOOD && man.buildings && man.buildings[TOWER_FLOOD.F.ID]; if (b) towerAt = { tile: b.tile, x: b.x, z: b.z }; }
     applyBlenderTops();
     return t.manifest;
   } catch (e) {
@@ -1629,7 +1689,7 @@ function setTimeOfDay(t, rawTab) {   // rawTab: the moment's sky table, drawn by
     diffuseProbe.sh.copy(B.sh); scene.fog.color.copy(B.fog);
     sun.color.copy(B.sunColor); sun.intensity = B.sunI; sun.castShadow = B.cast;
     renderer.toneMappingExposure = B.exposure;
-    NIGHT_W.value.set(0, 0, 0);
+    NIGHT_W.value.set(0, 0, 0); FLOOD_K.value.set(0, 0, 0);
     aimSun(B.az, B.el);
   } else {
     const { az, el } = sunAtTime(t);
