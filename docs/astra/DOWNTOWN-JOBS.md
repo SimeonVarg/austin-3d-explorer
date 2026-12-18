@@ -175,33 +175,33 @@ City aerial before shipping (the outer roof rule found 3 wrong of 13 that way).
 
 ## Job list: plain blocks, by weighted screen share
 
-Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
+Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). Flight = mean share over the opening flight (not in the score; see "The opening flight" above; 0 = not among the 200 largest buildings of any of its 8 poses). "Refs" = a private reference-photo folder exists
 for it on the owner's Mac; "pkg" = a private build package exists.
 
-| # | Building | Map id | Score | Hero | East | North | West | Refs | Pkg |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Waterline | w1195809570 | 3.89 | 1.12 | 0.75 | 0.30 | 0.59 | yes | yes (built, Job 0) |
-| 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 |  |  |
-| 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | yes |  |
-| 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | yes |  |
-| 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | yes |  |
-| 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | yes |  |
-| 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | yes |  |
-| 8 | Austin Convention Center (being torn down and rebuilt since 2025: ask the owner first) | c655736 | 0.70 | 0.14 | 0.30 | 0.09 | 0.03 |  |  |
-| 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 |  |  |
-| 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | yes |  |
-| 11 | Milago | w134786203 | 0.55 | 0.22 | 0.02 | 0.00 | 0.08 |  |  |
-| 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | yes |  |
-| 13 | (no name; east of I-35 near 12th St, 19 m, 2023) | c726431 | 0.52 | 0.01 | 0.37 | 0.10 | 0.02 |  |  |
-| 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | yes |  |
-| 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | yes |  |
-| 16 | The Bowie | w844643554 | 0.47 | 0.04 | 0.00 | 0.17 | 0.22 | yes |  |
-| 17 | Innovation Tower | w975143663 | 0.39 | 0.03 | 0.21 | 0.09 | 0.03 |  |  |
-| 18 | (no name; near 3rd St and San Antonio St, 122 m, 28 storeys) | w516273421 | 0.39 | 0.09 | 0.06 | 0.14 | 0.00 |  |  |
-| 19 | (no name; east of I-35 near 7th St, 28 m, 2017) | c612370 | 0.38 | 0.06 | 0.21 | 0.04 | 0.02 |  |  |
-| 20 | Gables Park Tower | w231125472 | 0.38 | 0.09 | 0.00 | 0.04 | 0.15 |  |  |
-| 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | yes |  |
-| 22 | LINE | w37417989 | 0.34 | 0.12 | 0.03 | 0.00 | 0.07 |  |  |
+| # | Building | Map id | Score | Hero | East | North | West | Flight | Refs | Pkg |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Waterline | w1195809570 | 3.89 | 1.12 | 0.75 | 0.30 | 0.59 | 1.78 | yes | yes (built, Job 0) |
+| 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 | 0 |  |  |
+| 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | 0 | yes |  |
+| 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | 0.09 | yes |  |
+| 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | 0.21 | yes |  |
+| 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | 0.44 | yes |  |
+| 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | 0 | yes |  |
+| 8 | Austin Convention Center (being torn down and rebuilt since 2025: ask the owner first) | c655736 | 0.70 | 0.14 | 0.30 | 0.09 | 0.03 | 0.54 |  |  |
+| 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 | 0.21 |  |  |
+| 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | 0.12 | yes |  |
+| 11 | Milago | w134786203 | 0.55 | 0.22 | 0.02 | 0.00 | 0.08 | 0 |  |  |
+| 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | 0.11 | yes |  |
+| 13 | (no name; east of I-35 near 12th St, 19 m, 2023) | c726431 | 0.52 | 0.01 | 0.37 | 0.10 | 0.02 | 0.06 |  |  |
+| 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | 0.09 | yes |  |
+| 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | 0.28 | yes |  |
+| 16 | The Bowie | w844643554 | 0.47 | 0.04 | 0.00 | 0.17 | 0.22 | 0.12 | yes |  |
+| 17 | Innovation Tower | w975143663 | 0.39 | 0.03 | 0.21 | 0.09 | 0.03 | 0.04 |  |  |
+| 18 | (no name; near 3rd St and San Antonio St, 122 m, 28 storeys) | w516273421 | 0.39 | 0.09 | 0.06 | 0.14 | 0.00 | 0.20 |  |  |
+| 19 | (no name; east of I-35 near 7th St, 28 m, 2017) | c612370 | 0.38 | 0.06 | 0.21 | 0.04 | 0.02 | 0.07 |  |  |
+| 20 | Gables Park Tower | w231125472 | 0.38 | 0.09 | 0.00 | 0.04 | 0.15 | 0.04 |  |  |
+| 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | 0 | yes |  |
+| 22 | LINE | w37417989 | 0.34 | 0.12 | 0.03 | 0.00 | 0.07 | 0.22 |  |  |
 
 **If you re-rank, leave the low blocks out: `--min-tall 30`.** This table is from `main` at a19d140e. Several ready
 branches (`studio-a/south-bank-3d`, `east-3d`, `north-3d`) raise the flat blocks outside downtown into 3D. With them
