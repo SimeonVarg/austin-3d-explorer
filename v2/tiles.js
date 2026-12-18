@@ -29,6 +29,15 @@ export const TILES = {
   RUSH_DECODES: PQ.has('rush') ? +PQ.get('rush') : 10,
   LOAD_DISTANCE_M: 2600,       // tiles nearer than this are wanted
   UNLOAD_DISTANCE_M: 3200,     // tiles beyond this are dropped (must be > LOAD_DISTANCE_M)
+  // The far band: past LOAD_DISTANCE_M a tile with a far copy (FAR, ~0.3 MB and ~7,700 triangles a tile) loads that copy alone, out to
+  // FAR_LOAD_DISTANCE_M (dropped past FAR_UNLOAD_DISTANCE_M), so a modelled tower 3 km away is drawn by its model, not by its plain block
+  // in one default wall. Why (2026-12-18): the still every visitor gets after the opening flight looks from West Campus at downtown,
+  // about 3 km off, and the Capitol view looks at the river towers from 3 km; both drew the city's modelled towers as plain blocks.
+  // Only once the main lane's tiles do not compete with it (main.js sets farBand after the opening flight) and only where the far copy is
+  // on (desktop fast mode). ?farband=0 = off (as before); ?farload=M sets FAR_LOAD_DISTANCE_M (the unload = it + 600).
+  FAR_BAND: !PQ.has('farband') || PQ.get('farband') !== '0',
+  FAR_LOAD_DISTANCE_M: PQ.has('farload') ? +PQ.get('farload') : 5000,
+  FAR_UNLOAD_DISTANCE_M: (PQ.has('farload') ? +PQ.get('farload') : 5000) + 600,
   TILE_TOP_M: 160,             // assumed top of a tile, for the in-view test
   UPDATE_EVERY_MS: 200,        // how often the load plan is made again (the fades run every frame)
   MAX_TRIES: 2,                // a tile that fails this many times is left out (the plain extrusions stay)
@@ -267,6 +276,7 @@ export class TileStreamer {
     this.instant = false;            // true: tiles appear at once (pictures, the verify scripts' settled views)
     this.far = FAR;                  // (the verify scripts turn FORCE inside the page: one load, both copies)
     this.rush = false;               // main.js: the loading screen is up (TILES.RUSH_DECODES)
+    this.farBand = false;            // main.js: the opening flight is over, so the far band may load (TILES.FAR_BAND)
   }
 
   async load() {
@@ -312,7 +322,9 @@ export class TileStreamer {
       const d = Math.hypot(dx, dz, Math.max(0, cam.y - TILES.TILE_TOP_M));
       const cur = s.full || s.far || s.want;
       let want = d <= (cur ? TILES.UNLOAD_DISTANCE_M : TILES.LOAD_DISTANCE_M) ? 'lod0' : null;
-      if (want && s.coat) {
+      s.inBand = false;
+      if (!want && this.farBand && TILES.FAR_BAND && s.coat && d <= (cur ? TILES.FAR_UNLOAD_DISTANCE_M : TILES.FAR_LOAD_DISTANCE_M)) { want = 'far'; s.inBand = true; }
+      else if (want && s.coat) {
         s.line = s.coat.texel_m * FAR.PX / mpp;                // standing still (full resolution), the far copy draws beyond this
         // the full model is in memory out to the line (and stays until a little past it, so it is not loaded and dropped at the line)
         if (FAR.FORCE ? FAR.FORCE === 'far' : d > s.line * (s.full || s.jobs.lod0 ? 1 / FAR.BACK : 1)) want = 'far';
@@ -468,15 +480,16 @@ export class TileStreamer {
   }
 
   summary() {
-    let lod0 = 0, lod1 = 0, loading = 0, fading = 0, wanting = 0;
+    let lod0 = 0, lod1 = 0, loading = 0, fading = 0, wanting = 0, band = 0;
     for (const s of this.tiles.values()) {
       if ((s.full || s.far) && !(s.fade && s.fade.phase === 'out')) { if (s.far && s.far.visible && s.far.parent) lod1++; else lod0++; }
+      if (s.inBand && s.far && s.far.visible && s.far.parent) band++;
       for (const level of LEVELS) { if (s.jobs[level]) loading++; if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) wanting++; }
       if (s.fade) fading++;
     }
-    // lod1 = tiles drawing their far copy now (0 with ?far=0); planned = the plan ran since the camera last moved
+    // lod1 = tiles drawing their far copy now (0 with ?far=0); band = those of them past the full models' range (the far band); planned = the plan ran since the camera last moved
     const cam = this.camera.matrixWorld.elements.join(',');
-    return { tiles: this.tiles.size, lod0, lod1, loading, fading, wanting, planned: this.plannedFor === cam, ...this.stats };
+    return { tiles: this.tiles.size, lod0, lod1, band, loading, fading, wanting, planned: this.plannedFor === cam, ...this.stats };
   }
 }
 

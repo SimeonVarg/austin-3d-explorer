@@ -1532,6 +1532,10 @@ function frame(now) {
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
+    // ...and the far band (tiles.js TILES.FAR_BAND) only once the loading screen is gone and the opening flight is over (or was never
+    // there): its tiles never delay the first picture or take decodes from the flight
+    const veil = $('veil'), F = introFlight.flight;
+    tiles.farBand = (!veil || veil.classList.contains('lift')) && (!F || F.state === 'done' || F.state === 'cancelled');
     if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
