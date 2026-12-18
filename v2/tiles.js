@@ -402,13 +402,28 @@ export class TileStreamer {
   // space and tone mapping are part of a program's key, so it would build other programs), so every program and pipeline the flight
   // will need is built under the loading screen, not in the flight (measured 2026-12-18: 4.8-5.1 s -> 1.5-2.8 s of blocked page)
   warmReady() { const w = [...this.tiles.values()].filter((s) => s.warm); return w.length > 0 && w.every((s) => s.full); }
-  warmDraw(renderer, scene, camera) {
-    const cull = [];
+  // `near`: groups that are hidden from the air and shown only near the ground (the street layers): their meshes are shown for this
+  // one draw too (one mesh per material; an empty instanced mesh draws one instance), after the layers' own hooks have run, so their programs are built here
+  // and not at the landing (measured 2026-12-18: the last ~0.3 s block of every flight was street.js + street_near.js programs)
+  warmDraw(renderer, scene, camera, near = []) {
+    const cull = [], shown = [];
     for (const s of this.tiles.values()) if (s.warm && s.full) s.full.traverse((o) => { if (o.isMesh && o.frustumCulled) { cull.push(o); o.frustumCulled = false; } });
+    // one mesh per material and kind is enough to build its program (all 1,931 street meshes cost 3-10 s of uploads under the card)
+    const show = () => { const seen = new Set(); for (const g of near) if (g) g.traverse((o) => { if (!o.isMesh) return;
+      const k = [].concat(o.material).map((m) => m.uuid).join() + (o.isInstancedMesh ? 'i' : '') + o.castShadow + o.receiveShadow;
+      if (o.visible || seen.has(k)) return; seen.add(k);
+      shown.push([o, o.visible, o.frustumCulled, o.isInstancedMesh ? o.count : null]); o.visible = true; o.frustumCulled = false;
+      if (o.isInstancedMesh && o.count === 0) o.count = 1; }); };
+    const hook = scene.onBeforeRender;
+    scene.onBeforeRender = function (...a) { hook.apply(this, a); if (!a[3]) show(); };
     const t = performance.now();
-    renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.render(scene, camera); renderer.setScissorTest(false);
-    for (const o of cull) o.frustumCulled = true;
-    return { meshes: cull.length, ms: +(performance.now() - t).toFixed(1) };
+    try { renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.render(scene, camera); }
+    finally {
+      renderer.setScissorTest(false); scene.onBeforeRender = hook;
+      for (const o of cull) o.frustumCulled = true;
+      for (const [o, v, f, n] of shown.reverse()) { o.visible = v; o.frustumCulled = f; if (n !== null) o.count = n; }
+    }
+    return { meshes: cull.length, near: shown.length, ms: +(performance.now() - t).toFixed(1) };
   }
 
   start(s, level) {

@@ -239,7 +239,9 @@ export const INTRO = {
   // The flight's warm (?flightwarm=1, off by default until the owner has seen the trade): the tiles the flight LANDS among are loaded
   // and drawn once under the loading screen, so their programs are not built in the flight (the flight's hitches: 4.8-5.1 s of
   // blocked page -> 1.5-2.8 s in its first 40 s, 2560 x 1300, 2026-12-18). The price: the loading screen waits for them, at most this long
-  warm: params.get('flightwarm') === '1',
+  // Desktop only: a phone (390 x 844, 2026-12-18) must load 27 full tiles first and waited the whole warmWaitMs (card 9 -> 19.6 s), a
+  // price no phone link should pay ('?flightwarm=all' warms there too, to measure it)
+  warm: params.get('flightwarm') === 'all' || (params.get('flightwarm') === '1' && !PHONE),
   warmWaitMs: 8000,
 };
 
@@ -1699,7 +1701,7 @@ if (INTRO.on) {
     const ms = performance.now() - t0;
     if (!$('veil')) { clearInterval(gate); return; }
     if (warm === 'want' && tiles && tiles.manifest) { tiles.warmAt(map.eyeOf(INTRO.end)); warm = 'loading'; }
-    if (warm === 'loading' && tiles.warmReady()) { timings.flightWarm = { at: Math.round(ms), ...tiles.warmDraw(renderer, scene, camera) }; warm = 'done'; }
+    if (warm === 'loading' && tiles.warmReady()) { timings.flightWarm = { at: Math.round(ms), ...tiles.warmDraw(renderer, scene, camera, ['street near', 'street furniture'].map((n) => scene.getObjectByName(n))) }; warm = 'done'; }
     if (filmAsked) {
       // (the film element's own state counts too: on a page that was busy for long, this timer can run before the element's
       // "ready" event has been handed over, and a film that is ready must not be dropped for being late)
