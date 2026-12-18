@@ -299,7 +299,10 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   night.ZENITH = night.ZENITH.map((v, c) => v * wb[c]); night.GLOW = night.GLOW.map((v, c) => v * wb[c]);
   // the night floor: what single scattering leaves out after dusk (moonless airglow + the city's own glow on the haze)
   const nightK = 1 - THREE.MathUtils.smoothstep(el, night.FROM_EL[0], night.FROM_EL[1]);
-  return { spec, az, el, haze, ms, sunDir, sunXZ, tab, sunRGB, sunCloud, skyMean, C, ref, nightK, night,
+  // ...and the city's own lights (lamps, windows), on their own ramp (NIGHT.LIGHTS_EL)
+  const LE = night.LIGHTS_EL && night.LIGHTS_EL.length ? night.LIGHTS_EL : night.FROM_EL;
+  const lightsK = 1 - THREE.MathUtils.smoothstep(el, LE[0], LE[1]);
+  return { spec, az, el, haze, ms, sunDir, sunXZ, tab, sunRGB, sunCloud, skyMean, C, ref, nightK, lightsK, night,
     exposure: spec.exposure ?? 1, wb, sunB };
 }
 

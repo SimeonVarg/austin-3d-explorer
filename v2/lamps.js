@@ -84,7 +84,7 @@ function geometry(model, ti, L, palette) {
   return g;
 }
 
-// night(): the app's current moment ({ nightK, wb }) or null; called before each draw
+// night(): the app's current moment ({ lightsK, wb }) or null; called before each draw
 export async function installLamps({ scene, renderer, camera, phone = false, redraw = () => {}, night = () => null, L = LAMP_LOOK }) {
   if (params.get('lamps') === '0') return null;
   let models, data;
@@ -136,7 +136,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
     if (cam !== camera || !group.visible) return;
     if (rt) uRes.value.set(rt.width, rt.height); else { r.getDrawingBufferSize(size); uRes.value.copy(size); }
     recull(cam);
-    const M = night(), k = M && M.nightK > 0 ? M.nightK : 0, wb = (M && M.wb) || [1, 1, 1];
+    const M = night(), k = M && M.lightsK > 0 ? M.lightsK : 0, wb = (M && M.wb) || [1, 1, 1];
     for (let c = 0; c < 3; c++) uGlow.value.setComponent(c, L.GLOW[c] * wb[c] * (k + L.GLOW_DAY));
   };
   const api = {

@@ -89,7 +89,11 @@ export const LOOK = {
     NIGHT_SKY_SEEN: [[-10.5, 1], [-14.5, 0.08], [-18, 0.016]],
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
              // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
-             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0] },
+             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // the CITY's lights (street lamps, lit windows) have their own ramp: on from LIGHTS_EL[1] to full at LIGHTS_EL[0] (deg).
+             // Austin's street lamps switch on by photocell around sunset; on FROM_EL (the sky's floor, full only at -8) they were dark
+             // at 17:40 in December (sun -2 deg), the dimmest frame of the day (2026-12-17). [] = follow FROM_EL as before.
+             LIGHTS_EL: [-3, 1] },
     GROUND_SHADE: true,          // the ground a face looks at, in the shadow of the sun, gives no sun bounce (PR #550 cause 4)
     GROUND_ALBEDO: 0.32,         // = LIGHT_B.ground
     GROUND_MAX_M: 600,           // ...the ground point looked at is at most this far from the face

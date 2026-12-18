@@ -960,9 +960,9 @@ buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-fac
 // After dusk under a moment (first pass): a share of the windows lit (LOOK.MOMENT.NIGHT), one random choice per window cell, faded to
 // the lit share as the cell nears the pixel's footprint (the facade's own FADE_PX), so far walls glow evenly instead of flickering.
 function nightWindowsGLSL(cell, footprint, cover, f) {
-  const N = momentNow && momentNow.nightK > 0 ? momentNow.night : null;
+  const N = momentNow && momentNow.lightsK > 0 ? momentNow.night : null;
   if (!N) return '';
-  const k = momentNow.nightK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
+  const k = momentNow.lightsK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
   return `
   {
     float v2h = fract(sin(dot(${cell}, vec2(12.9898, 78.233))) * 43758.5453);
@@ -973,7 +973,7 @@ function nightWindowsGLSL(cell, footprint, cover, f) {
 // ...and the Blender tiles' glass (material extras v2_kind "glass"): a cell of NIGHT.CELL_M (storey x bay) on the wall, from the
 // world position (no per-pane ids in the merged tiles yet)
 function nightGlass(obj) {
-  if (!(momentNow && momentNow.nightK > 0)) return;
+  if (!(momentNow && momentNow.lightsK > 0)) return;
   obj.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -1828,7 +1828,7 @@ window.__v2 = {
   timings: () => ({ ...timings }),
   // the moment (sky.js): its numbers, and a change of its haze / clouds / exposure inside the page (the sun's direction stays)
   moment: () => (momentNow ? { name: MOMENT.name || null, az: momentNow.az, el: momentNow.el, haze: momentNow.haze, cover: momentNow.C.COVER,
-    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, groundShade: GROUND_SHADE,
+    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, lightsK: momentNow.lightsK, groundShade: GROUND_SHADE,
     real: REAL_SKY ? { name: REAL_SKY.name, calib: REAL_SKY.calib, k: REAL_SKY.k, fit: REAL_SKY.fit, photo: !!REAL_SKY.photo } : null } : null),
   setMoment: (o = {}) => {
     if (!MOMENT) return null;

@@ -26,7 +26,9 @@
  *      deg up, over the level sky's irradiance (cosine-weighted, upper half), against the same ratio in the two clear photos (their
  *      radiance; a ratio, so the WebP's scale cancels). Log-RMS error <= MAX_AWAY_ERR. Before (2026-12-17): 0.48, the model's halo
  *      round the sun twice too bright (ATM.G 0.8) and the sky away from it 1.6-2.3 x too dark, so the calibration to Light B's light
- *      left a dark slate sky looking north at any clock moment by day. ATM.G 0.6 + MULTI_SCATTER 0.2: 0.21.
+ *      left a dark slate sky looking north at any clock moment by day. ATM.G 0.75 + MULTI_SCATTER 0.2 + MULTI_HORIZON 1.5^8: 0.26.
+ *   7. the city's lights (street lamps, lit windows) are on at that sunset: buildMoment's lightsK >= MIN_LIGHTS at 17:40 (sun -2.2 deg).
+ *      On the sky's own night ramp (NIGHT.FROM_EL, full at -8 deg) they were 0 there; Austin's lamps switch on by photocell at sunset.
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';
@@ -34,7 +36,7 @@ import { launch, BASE } from './chrome.mjs';
 
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
-const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15;
+const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5;
 const root = BASE.replace(/\/$/, '');
 const browser = await launch(chromium, { maxMs: 300000 });
 const page = await (await browser.newContext()).newPage();
@@ -100,12 +102,15 @@ const r = await page.evaluate(async (TINT_ELS) => {
     }
   }
   // 5. after sunset, toward the hero camera's heading
-  const { sunPosition, austinToUtc } = await import('./sky.js');
+  const { sunPosition, austinToUtc, buildMoment } = await import('./sky.js');
   const sp = sunPosition(austinToUtc('2026-12-17T17:40'), 30.26832, -97.74572), b = (360 - 9.2) * D;
   const MO = LOOK.MOMENT, dt = skyTable(sp.el, MO.HAZE, MO.MULTI_SCATTER, MO.MULTI_HORIZON, MO.MULTI_HORIZON_POW, MO.SHADOW_FILL ?? 0);
   const sunXZ = [Math.sin(sp.az * D), -Math.cos(sp.az * D)];
   const dusk = (el) => Y(tableAt(dt, [Math.sin(b) * Math.cos(el * D), Math.sin(el * D), -Math.cos(b) * Math.cos(el * D)], sunXZ));
-  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) } };
+  // 7. the city's lights at that sunset
+  const lin = (c) => c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lightsK = buildMoment({ utcMs: austinToUtc('2026-12-17T17:40') }, LOOK, { lat: 30.26832, lon: -97.74572 }, lin).lightsK ?? 0;
+  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) }, lightsK };
 }, TINT_ELS);
 await browser.close();
 
@@ -128,6 +133,8 @@ for (const o of r.out) {
 }
 console.log(`after sunset (sun ${r.dusk.el.toFixed(1)} deg), toward the hero heading: 1 deg / 10 deg = ${r.dusk.r.toFixed(3)}`);
 if (!(r.dusk.r >= MIN_DUSK)) fails.push(`after sunset the sky at 1 deg is ${r.dusk.r.toFixed(3)} x its value at 10 deg (< ${MIN_DUSK}): a black band over the skyline`);
+console.log(`the city's lights at 17:40 (sun ${r.dusk.el.toFixed(1)} deg): lightsK ${r.lightsK.toFixed(2)} (at least ${MIN_LIGHTS})`);
+if (!(r.lightsK >= MIN_LIGHTS)) fails.push(`at sunset the street lamps and windows are ${r.lightsK.toFixed(2)} on (< ${MIN_LIGHTS}): the city dark at dusk`);
 const err = Math.sqrt(e2 / n), awayErr = Math.sqrt(a2 / an);
 console.log(`the sky away from the sun, over its light: log-RMS error ${awayErr.toFixed(3)} over ${an} points (limit ${MAX_AWAY_ERR})`);
 if (!(awayErr <= MAX_AWAY_ERR)) fails.push(`the sky away from the sun is off for its light: log-RMS ${awayErr.toFixed(3)} > ${MAX_AWAY_ERR} (a slate sky looking away from the sun at a clock moment)`);
