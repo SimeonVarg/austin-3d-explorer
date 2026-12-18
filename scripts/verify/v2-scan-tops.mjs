@@ -7,7 +7,8 @@
 // and with LOOK.BUILDING_SLIVERS_OFF (= the page's ?slivers=0, = the worker before the rule), and reads the drawn top of each building
 // from the camera's collision polygons (same levels as the drawn walls).
 // Also SCAN_TOP: where the bake read a street tree's top as a small building's roof (first return under the canopy), the row stops
-// just above the highest point the scan classed as building.
+// just above the highest point the scan classed as building. And ROOF_ONLY: an outline tagged building=roof (a roof on posts:
+// petrol station canopies, car park shades, the Moody Amphitheater canopy) is drawn as its roof alone, raised off the ground.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -26,13 +27,15 @@ const TREE = { w312335019: { max: 5.6, was: 17.0 }, w312335022: { max: 6.6, was:
 let run;
 const saved = { fetch: globalThis.fetch, postMessage: globalThis.postMessage, onmessage: globalThis.onmessage };
 const tops = async (off) => {
-  let data, stats;
-  globalThis.postMessage = (m) => { if (m.type === 'collide') data = m.data; if (m.type === 'done') stats = m.stats; if (m.type === 'error') throw new Error(m.msg); };
+  let data, stats; const low = new Map();   // the lowest drawn point of each building
+  globalThis.postMessage = (m) => { if (m.type === 'collide') data = m.data; if (m.type === 'done') stats = m.stats; if (m.type === 'error') throw new Error(m.msg);
+    if (m.type === 'buildings') for (const t of m.tiles) for (let i = 0; i < t.ids.length; i++) { let y = Infinity;
+      for (let v = t.starts[i]; v < t.starts[i] + t.counts[i]; v++) y = Math.min(y, t.pos[v * 3 + 1]); low.set(String(t.ids[i]), y); } };
   await run({ data: { type: 'init', look: { ...LOOK, BUILDING_SLIVERS_OFF: off }, origin: ORIGIN } });
   assert(data?.ids.length, 'worker must produce collision polygons');
   const top = new Map();
   data.polyId.forEach((k, p) => { const id = String(data.ids[k]); top.set(id, Math.max(top.get(id) || 0, data.polyTop[p])); });
-  return { top, stats: stats.buildings };
+  return { top, low, stats: stats.buildings };
 };
 let on, off;
 try {
@@ -48,6 +51,8 @@ try {
   on = await tops(false);
 } finally { Object.assign(globalThis, saved); }
 
+const massing = JSON.parse(await readFile(url('data/outer/downtown_massing.json'), 'utf8'));
+const ROOFS = massing.rows.filter((r) => r.t && r.t.building === 'roof').map((r) => ({ id: r.id, measured: !!(r.p90 || r.osm_h || r.city_h), name: r.t.name || '' }));
 const fails = [];
 const ok = (c, m) => { console.log(`${c ? 'PASS' : '*FAIL'} ${m}`); if (!c) fails.push(m); };
 const f1 = (x) => (x == null ? 'absent' : x.toFixed(1));
@@ -62,9 +67,13 @@ ok(Object.entries(TREE).every(([id, c]) => Math.abs((off.top.get(id) || 0) - c.w
   `2. under a street tree each small building stops at its scanned roof: ${Object.entries(TREE).map(([id, c]) => `${id} ${f1(off.top.get(id))} -> ${f1(on.top.get(id))} m (max ${c.max})`).join(', ')}`);
 // 2b. and nothing else moves: a rebake that changes this list is looked at, building by building, before the list is changed
 const moved = [...new Set([...on.top.keys(), ...off.top.keys()])].filter((id) => Math.abs((on.top.get(id) ?? -1) - (off.top.get(id) ?? -1)) > 0.05);
-const expect = new Set([...Object.keys(CUT), ...Object.keys(TREE)]);
-ok(moved.length === expect.size && moved.every((id) => expect.has(id)),
+const expect = new Set([...Object.keys(CUT), ...Object.keys(TREE), ...ROOFS.filter((r) => !r.measured).map((r) => r.id)]);   // (unmeasured roofs: 9 m default -> 5.5)
+ok(moved.every((id) => expect.has(id)) && [...Object.keys(CUT), ...Object.keys(TREE)].every((id) => moved.includes(id)),
   `2b. no other building changes height (${moved.length} changed of ${on.top.size}${moved.filter((id) => !expect.has(id)).map((id) => `; NOT EXPECTED ${id} ${f1(off.top.get(id))} -> ${f1(on.top.get(id))}`).join('')}); levels cut ${on.stats.slivers}`);
+// 4. a roof on posts stands off the ground (it was a solid block), from the petrol stations to the Moody Amphitheater canopy
+const drawn = ROOFS.filter((r) => on.low.has(r.id));
+ok(drawn.length > 30 && drawn.every((r) => off.low.get(r.id) < 0.01 && on.low.get(r.id) > 1.5 && on.top.get(r.id) - on.low.get(r.id) <= 1.01),
+  `4. ${drawn.length} roofs on posts are drawn as a 1 m roof off the ground (were solid from 0 m): ${['w379166150', 'w379208319', 'w958516771'].map((id) => `${id} ${f1(off.low.get(id))}-${f1(off.top.get(id))} -> ${f1(on.low.get(id))}-${f1(on.top.get(id))} m`).join(', ')}`);
 // 3. The Independent's podium keeps its hand cap (MASSING_CAP_M; its own p90 reads 115.7 m, so the rule alone leaves 116 m)
 ok((on.top.get('w516271470') || 0) <= 25.5, `3. The Independent's podium stays at its 25.4 m cap (${f1(on.top.get('w516271470'))} m)`);
 console.log(fails.length ? `\n*FAIL ${fails.length}` : '\nall PASS');

@@ -116,6 +116,12 @@ function isSliver(polys, plan, top, roof, near) {
 // So a plain massing row stops OVER_MAX_M above the highest point the scan classed as building (its max), unless a public height
 // (OpenStreetMap or the City) is more than PUBLIC_OVER_M above that max (a tower built after the 2021 scan: left as it was).
 const SCAN_TOP = { OVER_MAX_M: 1.5, PUBLIC_OVER_M: 5 };
+// ROOF_ONLY: an OpenStreetMap outline tagged building=roof is a roof on posts with no walls (petrol station canopies, car park
+// shades, the Moody Amphitheater's lattice canopy in Waterloo Park, a pavilion on a tower's roof): 61 downtown rows. They were
+// drawn as solid blocks from the ground, five petrol stations at the 9 m default (the scan sees no roof under a canopy's edge
+// classes). Now only the roof: SLAB_M thick at the measured top, DEFAULT_M where nothing measured it. ?slivers=0 = solid again.
+const ROOF_ONLY = { SLAB_M: 1.0, DEFAULT_M: 5.5 };
+const roofOnly = (r) => !LOOK.BUILDING_SLIVERS_OFF && !!r.t && r.t.building === 'roof';
 function scanTop(r) {
   if (LOOK.BUILDING_SLIVERS_OFF || !(r.max > 0) || Math.max(r.osm_h || 0, r.city_h || 0) > r.max + SCAN_TOP.PUBLIC_OVER_M) return Infinity;
   return r.max + SCAN_TOP.OVER_MAX_M;
@@ -140,7 +146,7 @@ function polysOf(coords) {
 // n = round(L / bay) equal bays, bay runs 0..n along it; storey = height / the building's storey height. A wall too short for
 // one bay, and every roof, gets [-1, -1]: no windows.
 let FAC_CLASS = 0;
-function extrude(buf, rings, y0, y1, wallC, roofC, storeyM) {
+function extrude(buf, rings, y0, y1, wallC, roofC, storeyM, under = false) {
   if (y1 - y0 < 0.05) return;
   for (const r of rings) {
     for (let i = 0; i < r.length; i++) {
@@ -171,6 +177,15 @@ function extrude(buf, rings, y0, y1, wallC, roofC, storeyM) {
     // y of (B-A) x (C-A) = uz*vx - ux*vz; it must be positive (facing up)
     const ny = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]);
     if (ny >= 0) buf.idx.push(b + t[0], b + t[1], b + t[2]); else buf.idx.push(b + t[0], b + t[2], b + t[1]);
+  }
+  if (!under) return;
+  // a roof on posts (ROOF_ONLY): its underside, facing down, so it reads from the street below
+  const u = buf.n;
+  for (const p of flat) { buf.pos.push(p[0], y0, p[1]); buf.nrm.push(0, -127, 0); buf.col.push(...roofC); buf.fac.push(-1, -1); }
+  for (const t of tris) {
+    const A = flat[t[0]], B = flat[t[1]], C = flat[t[2]];
+    const ny = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]);
+    if (ny >= 0) buf.idx.push(u + t[0], u + t[2], u + t[1]); else buf.idx.push(u + t[0], u + t[1], u + t[2]);
   }
 }
 
@@ -216,8 +231,8 @@ async function buildBuildings() {
     const H = Math.max(...levels.map((lv) => lv.y1));
     let ci = LOOK.FACADE.STOREYS.findIndex((c) => H <= c[0]); if (ci < 0) ci = LOOK.FACADE.STOREYS.length - 1;
     const cls = LOOK.FACADE.STOREYS[ci]; FAC_CLASS = ci;
-    const storeyM = H >= LOOK.FACADE.MIN_HEIGHT_M ? H / Math.max(1, Math.round(H / cls[1])) : 0;
-    for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM);
+    const storeyM = H >= LOOK.FACADE.MIN_HEIGHT_M && !levels.some((lv) => lv.under) ? H / Math.max(1, Math.round(H / cls[1])) : 0;
+    for (const lv of levels) for (const rings of lv.polys) extrude(buf, rings, lv.y0, lv.y1, wallC, roofC, storeyM, lv.under);
     if (buf.n > start) { buf.ids.push(id); buf.starts.push(start); buf.counts.push(buf.n - start); }
   };
 
@@ -263,8 +278,12 @@ async function buildBuildings() {
         y0 = Math.max(y0, t);
       }
     } else {
-      const h = Math.min(r.p90 || r.osm_h || r.city_h || DEFAULT_HEIGHT_M, cap);
+      const h = Math.min(r.p90 || r.osm_h || r.city_h || (roofOnly(r) ? ROOF_ONLY.DEFAULT_M : DEFAULT_HEIGHT_M), cap);
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
+    }
+    if (roofOnly(r)) {   // a roof on posts: only its top ROOF_ONLY.SLAB_M, with an underside, no windows
+      const top = Math.max(...levels.map((lv) => lv.y1));
+      levels.splice(0, levels.length, { polys, y0: Math.max(0, top - ROOF_ONLY.SLAB_M), y1: top, under: true });
     }
     add(String(r.id), polys, levels, null, null);
     nDown++;
