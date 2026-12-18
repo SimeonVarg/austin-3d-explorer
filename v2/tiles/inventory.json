@@ -1,8 +1,8 @@
 {
   "about": "Every current best Blender build (BUILDS.json status \"best\") and whether it is in the v2 tiles. Written by scripts/v2/build_tiles.mjs.",
-  "built": "2026-10-20T18:24:42.099Z",
+  "built": "2026-12-17T23:11:34.836Z",
   "exporter": "c6e22f15bb68004b",
-  "tiler": "4203883771b8af48",
+  "tiler": "f675cd50557916ad",
   "totals": {
     "best": 313,
     "exported": 311
@@ -481,7 +481,7 @@
         "triangles": 28016,
         "detailed_triangles": 58462,
         "target": 28000,
-        "simplify_error": 1.4e-05,
+        "simplify_error": 0.000014,
         "ground_triangles": [
           7361,
           2333
@@ -689,7 +689,7 @@
         "triangles": 17026,
         "detailed_triangles": 31015,
         "target": 17000,
-        "simplify_error": 3.4e-05,
+        "simplify_error": 0.000034,
         "ground_triangles": [
           3151,
           440
@@ -2021,7 +2021,7 @@
         "triangles": 2826,
         "detailed_triangles": 12392,
         "target": 3300,
-        "simplify_error": 1e-05,
+        "simplify_error": 0.00001,
         "ground_triangles": [
           0,
           0
@@ -5080,7 +5080,7 @@
         "triangles": 2766,
         "detailed_triangles": 8474,
         "target": 7000,
-        "simplify_error": 1e-05,
+        "simplify_error": 0.00001,
         "ground_triangles": [
           0,
           0
@@ -5166,7 +5166,7 @@
         "triangles": 3608,
         "detailed_triangles": 4904,
         "target": 9000,
-        "simplify_error": 1e-05,
+        "simplify_error": 0.00001,
         "ground_triangles": [
           0,
           0
@@ -6260,6 +6260,21 @@
         "height_m": 19.3,
         "area_ratio": 1.001,
         "centre_off_m": 1.81,
+        "flags": []
+      }
+    },
+    "waterline": {
+      "exported": true,
+      "reason": null,
+      "model": "opus",
+      "kind": "street",
+      "tile": "t_-1_11",
+      "blend_sha256": "67c7cc6d4c1d11b4",
+      "lod1": "mass",
+      "placement": {
+        "height_m": 315,
+        "area_ratio": 1.019,
+        "centre_off_m": 0.95,
         "flags": []
       }
     }
@@ -7393,6 +7408,19 @@
       "far": {
         "bytes": 20388,
         "tris": 1589,
+        "draws": 1
+      }
+    },
+    "t_-1_11": {
+      "hash": "77578ee4447f1e7c",
+      "near": {
+        "bytes": 297636,
+        "tris": 30226,
+        "draws": 2
+      },
+      "far": {
+        "bytes": 27200,
+        "tris": 2200,
         "draws": 1
       }
     }

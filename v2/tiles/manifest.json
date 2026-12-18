@@ -178,6 +178,24 @@
       ]
     },
     {
+      "id": "t_-1_11",
+      "bounds": [
+        -250,
+        2750,
+        0,
+        3000
+      ],
+      "lod0": "tiles/t_-1_11.glb",
+      "lod1": "tiles/t_-1_11.far.glb",
+      "buildings": [
+        "waterline"
+      ],
+      "bytes": [
+        297636,
+        27200
+      ]
+    },
+    {
       "id": "t_-1_2",
       "bounds": [
         -250,
@@ -4566,7 +4584,7 @@
       "map_ids": [
         "eaca344c"
       ],
-      "name": "West Campus block with \u03a3\u03a7 letters (eaca344c)",
+      "name": "West Campus block with ΣΧ letters (eaca344c)",
       "model": "opus",
       "x": -269.769,
       "z": -705.699,
@@ -6179,6 +6197,17 @@
       "x": 228.14,
       "z": 331.092,
       "top": 19.3
+    },
+    "waterline": {
+      "tile": "t_-1_11",
+      "map_ids": [
+        "w1195809570"
+      ],
+      "name": "Waterline",
+      "model": "opus",
+      "x": -31.164,
+      "z": 2763.984,
+      "top": 315
     }
   }
 }

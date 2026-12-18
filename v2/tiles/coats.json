@@ -141,6 +141,27 @@
 },
 "off": "2026-11-12: this far copy does not look like its full model (scan at 2560 x 1300, 1x, two sides)"
 },
+"t_-1_11": {
+"file": "tiles/t_-1_11.coat.glb",
+"texel_m": 0.6,
+"triangles": 16391,
+"full": 30226,
+"atlas": [
+995,
+994
+],
+"bytes": 936940,
+"tile_bytes": 297636,
+"model": 3,
+"of": "5ed43ce4ad049c9f",
+"scan": {
+"err": 9.6,
+"bright": 4.9,
+"over30": 7,
+"patch": 19
+},
+"off": "2026-12-18: this far copy does not look like its full model (scan at 2560 x 1300, 1x, two sides: az 200 err 7.1 pass, az 20 err 9.6 > 9)"
+},
 "t_-1_2": {
 "file": "tiles/t_-1_2.coat.glb",
 "texel_m": 0.6,
