@@ -41,6 +41,14 @@ export const LOOK = {
     REF: { AZ: 215, EL: 48, HAZE: 1 },   // the calibration: at this sun and haze, with no clouds, the model's sky and sun ARE Light B's
     HAZE: 1,                     // aerosols, 1 = optical depth 0.1 at 550 nm
     MULTI_SCATTER: 0.0,          // share of the sky's mean added for light scattered more than once (0 = single scattering)
+    // ...and the horizon's own light: each direction x (1 + MULTI_HORIZON x its path's opacity ^ MULTI_HORIZON_POW), in its own colour
+    // (sky.js skyTable mh; &mh= overrides). Fitted 2026-12-17 to three CC0 skies in data/sky (clear_afternoon, sun 41 deg; golden_hour,
+    // 19 deg; cirrus, 5.7 deg, its colour at 60-80 deg only): radiance at 1-80 deg up, away from and beside the sun, over its value at
+    // 30 deg: log error 0.34 with 0 (the sky darkened by half over the last 5 degrees to the horizon; theirs stays level), 0.18 with
+    // 1 and 24 (1 deg / 6 deg: 0.98, the photos 0.87-1.10); colour error 0.10 as with 0. (A first form added the sky's MEAN colour:
+    // log error 0.17 but at sun 6 deg the zenith turned grey, blue / green 1.19 against the photo's 1.72-1.86.) The light on the city
+    // is re-calibrated to Light B as before (calibration() includes it).
+    MULTI_HORIZON: 1, MULTI_HORIZON_POW: 24,
     SKY_GLOW: 0.25,              // the sun's halo in the visible dome (as SKY_SUN_GLOW)
     // the cloud layer: a plane at ALT_M, features SIZE_M across, COVER = the share of the sky covered (0 = clear), SOFT = edge softness
     // in noise units, lit by the moment's sun (SUN, SILVER = forward-scattering halo toward the sun, G its sharpness) and sky (AMBIENT),

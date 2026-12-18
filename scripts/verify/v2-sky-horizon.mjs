@@ -1,0 +1,101 @@
+/**
+ * v2-sky-horizon.mjs - the sky of a ?moment= keeps its light down to the horizon, as real clear skies do.
+ *
+ *   VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v2-sky-horizon.mjs
+ *
+ * Before (2026-12-17): with ?moment=<a time> the model sky (v2/sky.js, single scattering) lost about half its light over the last
+ * five degrees above the horizon, so at the Lady Bird Lake camera by day the sky turned a dull slate just above the skyline, darker
+ * than the haze below it. Real clear skies stay level there. LOOK.MOMENT.MULTI_HORIZON adds the missing light (sky.js skyTable mh).
+ *
+ * The truth: two clear CC0 skies in the repo (v2/data/sky: clear_afternoon, sun 40.8 deg; golden_hour, sun 19.1 deg). In this page
+ * each is decoded, and its luminance read along two columns (180 and 90 degrees of azimuth from the sun) at 1-80 degrees up, over
+ * its value at 30 degrees. The app's sky.js draws the same profiles at the same sun elevations with the app's own LOOK. Asserts:
+ *   1. the log-RMS error of the app's profiles against the photos' is <= MAX_LOG_ERR (single scattering alone: 0.34);
+ *   2. at every sun and azimuth, the app's sky at 1 deg is at least MIN_LOW x its value at 6 deg (the photos: 0.87-1.10; single
+ *      scattering: 0.51-0.60);
+ *   3. the sky keeps its colour: blue / green and red / green at 10, 30 and 60 deg within MAX_TINT (log) of the photos' (a first
+ *      try that added the sky's MEAN colour everywhere turned the sky at 30 deg grey-blue: blue / green 1.43 against 1.88);
+ *   4. ...and at a low sun: the CC0 cirrus sky (sun 5.7 deg; its streaks are thin, so only its colour high up is used, at 60 and
+ *      80 deg) against the app at that sun. The second form, which added the mean in proportion to the path's opacity, passed 1-3
+ *      and turned this zenith grey (blue / green 1.19 against 1.72-1.86): an orange sky mean at a low sun.
+ * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
+ */
+import { chromium } from 'playwright-core';
+import { launch, BASE } from './chrome.mjs';
+
+// MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
+// their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
+const MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60];
+const root = BASE.replace(/\/$/, '');
+const browser = await launch(chromium, { maxMs: 300000 });
+const page = await (await browser.newContext()).newPage();
+const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+await page.route(`${root}/v2/__sky-horizon.html`, (r) => r.fulfill({ contentType: 'text/html', body:
+  '<!doctype html><script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script><body></body>' }));
+await page.goto(`${root}/v2/__sky-horizon.html`, { waitUntil: 'load', timeout: 120000 });
+const r = await page.evaluate(async (TINT_ELS) => {
+  const { skyTable, tableAt } = await import('./sky.js');
+  const { LOOK } = await import('./look.js');
+  const skies = (await (await fetch('./data/sky/skies.json')).json()).skies;
+  const D = Math.PI / 180, ELS = [1, 3, 6, 10, 20, 30, 45, 60, 80], AZS = [180, 90];
+  const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lumLin = (r, g, b) => 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  const Y = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const out = [];
+  for (const name of ['clear_afternoon', 'golden_hour', 'cirrus']) {
+    const tintOnly = name === 'cirrus', tintEls = tintOnly ? [60, 80] : TINT_ELS;
+    const s = skies[name];
+    const img = new Image(); img.src = './data/sky/' + s.file; await img.decode();
+    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+    const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0); const px = cx.getImageData(0, 0, cv.width, cv.height).data;
+    const W = cv.width, H = cv.height;
+    // the photo: median over 41 columns x 5 rows around each point (the image: upper half, horizon at the bottom row)
+    const photo = (az, el) => {
+      const u = (s.sun.u + az / 360) % 1, row = Math.round((1 - el / 90) * (H - 1)), v = [];
+      for (let dx = -20; dx <= 20; dx++) for (let dy = -2; dy <= 2; dy++) {
+        const x = ((Math.floor(u * W) + dx) % W + W) % W, y = Math.min(H - 1, Math.max(0, row + dy)), k = (y * W + x) * 4;
+        v.push(lumLin(px[k], px[k + 1], px[k + 2]));
+      }
+      v.sort((a, b) => a - b); return v[v.length >> 1];
+    };
+    const photoTint = (az, el) => {   // [red / green, blue / green] of the median-luminance pixel's neighbourhood, linear
+      const u = (s.sun.u + az / 360) % 1, row = Math.round((1 - el / 90) * (H - 1)), c = [[], [], []];
+      for (let dx = -20; dx <= 20; dx++) for (let dy = -2; dy <= 2; dy++) {
+        const x = ((Math.floor(u * W) + dx) % W + W) % W, y = Math.min(H - 1, Math.max(0, row + dy)), k = (y * W + x) * 4;
+        for (let i = 0; i < 3; i++) c[i].push(f(px[k + i]));
+      }
+      const m = c.map((a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; });
+      return [m[0] / m[1], m[2] / m[1]];
+    };
+    const tab = skyTable(s.sun.el_deg, LOOK.MOMENT.HAZE, LOOK.MOMENT.MULTI_SCATTER, LOOK.MOMENT.MULTI_HORIZON, LOOK.MOMENT.MULTI_HORIZON_POW);
+    const appC = (az, el) => tableAt(tab, [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], [1, 0]);
+    const app = (az, el) => Y(appC(az, el));
+    const appTint = (az, el) => { const c = appC(az, el); return [c[0] / c[1], c[2] / c[1]]; };
+    for (const az of AZS) {
+      const p30 = photo(az, 30), a30 = app(az, 30);
+      out.push({ name, az, sunEl: s.sun.el_deg, tintOnly, photo: ELS.map((e) => photo(az, e) / p30), app: ELS.map((e) => app(az, e) / a30),
+        tint: tintEls.map((e) => ({ el: e, photo: photoTint(az, e), app: appTint(az, e) })) });
+    }
+  }
+  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW };
+}, TINT_ELS);
+await browser.close();
+
+let e2 = 0, n = 0; const fails = [];
+for (const o of r.out) {
+  o.photo.forEach((p, i) => { if (r.ELS[i] === 30 || o.tintOnly) return; const d = Math.log(o.app[i] / p); e2 += d * d; n++; });
+  const low = o.app[r.ELS.indexOf(1)] / o.app[r.ELS.indexOf(6)];
+  console.log(`${o.name} (sun ${o.sunEl.toFixed(1)}), ${o.az} deg from the sun: photo ${o.photo.map((v) => v.toFixed(2)).join(' ')} | app ${o.app.map((v) => v.toFixed(2)).join(' ')} | app 1/6 deg ${low.toFixed(2)}`);
+  for (const t of o.tint) for (let i = 0; i < 2; i++) {
+    const d = Math.log(t.app[i] / t.photo[i]);
+    if (!(Math.abs(d) <= MAX_TINT)) fails.push(`${o.name} ${o.az} deg, ${t.el} deg up: ${i ? 'blue' : 'red'} / green ${t.app[i].toFixed(2)} vs the photo's ${t.photo[i].toFixed(2)} (log ${d.toFixed(2)}, limit ${MAX_TINT})`);
+  }
+  console.log('   tint (r/g, b/g) photo vs app: ' + o.tint.map((t) => `${t.el}: ${t.photo.map((v) => v.toFixed(2)).join(',')} vs ${t.app.map((v) => v.toFixed(2)).join(',')}`).join('  '));
+  if (!o.tintOnly && !(low >= MIN_LOW)) fails.push(`${o.name} ${o.az} deg: the app's sky at 1 deg is ${low.toFixed(2)} x its value at 6 deg (< ${MIN_LOW}): it darkens toward the horizon`);
+}
+const err = Math.sqrt(e2 / n);
+if (!(err <= MAX_LOG_ERR)) fails.push(`log-RMS error against the photos ${err.toFixed(3)} > ${MAX_LOG_ERR}`);
+if (errs.length) fails.push('page errors: ' + errs.slice(0, 3).join(' | '));
+console.log(`MULTI_HORIZON ${r.mh} ^ ${r.mhp}: log-RMS error ${err.toFixed(3)} over ${n} points`);
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : 'PASS');
+process.exit(fails.length ? 1 : 0);

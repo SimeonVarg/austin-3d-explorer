@@ -101,11 +101,16 @@ export function sunTransmittance(elDeg, haze) {
 // The clear sky's radiance, (azimuth from the sun) x (elevation), rgb, for a sun of irradiance 1. Table axes are square-root mapped
 // (u = sqrt(phi / pi), v = sqrt(el / 90 degrees)): fine near the sun's azimuth and near the horizon, where the sky changes fast.
 // `ms` adds a share of light scattered more than once (isotropic, lit by the single-scattered sky's mean; 0 = single scattering).
-export function skyTable(sunElDeg, haze, ms = 0) {
+// `mh` brightens each direction by 1 + mh x (the view path's opacity, 1 - its green transmittance) ^ mhp, keeping its own colour.
+// Single scattering alone darkens the last few degrees above the horizon, where the long path's own extinction eats the light; real
+// clear skies do not (see LOOK.MOMENT.MULTI_HORIZON). The light ADDED to a long path is the path's own in-scattered light, so it
+// keeps that colour: an earlier form added the sky's MEAN colour instead, which at a low sun is orange and greyed the blue zenith.
+export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1) {
   const { NPHI, NEL, VIEW_STEPS, SUN_STEPS } = SKY_TABLE;
   const out = new Float32Array(NPHI * NEL * 4);
   const se = sunElDeg * D2R, s = [Math.cos(se), Math.sin(se), 0];
   const r0 = ATM.RE + ATM.H0, g = ATM.G, g2 = g * g;
+  const op = mh > 0 ? new Float32Array(NPHI * NEL) : null;
   for (let j = 0; j < NEL; j++) {
     const el = (j / (NEL - 1)) ** 2 * (Math.PI / 2);
     for (let i = 0; i < NPHI; i++) {
@@ -133,10 +138,11 @@ export function skyTable(sunElDeg, haze, ms = 0) {
       }
       const o = (j * NPHI + i) * 4;
       for (let c = 0; c < 3; c++) out[o + c] = ATM.BR[c] * pR * accR[c] + ATM.BM * haze * pM * accM[c];
-      out[o + 3] = 1;
+      if (mh > 0) op[j * NPHI + i] = 1 - trans([dR, dM, dO], haze, 1);   // the path's opacity (green)
     }
   }
-  if (ms > 0) {     // a cheap stand-in for multiple scattering: the sky's own mean radiance, times ms, added everywhere
+  if (op) for (let k = 0; k < NPHI * NEL; k++) { const gain = 1 + mh * op[k] ** mhp; for (let c = 0; c < 3; c++) out[k * 4 + c] *= gain; }
+  if (ms > 0) {               // a cheap stand-in for multiple scattering: the sky's own mean radiance, times ms, added everywhere
     const mean = [0, 0, 0];   // over the solid angle of the upper half of the sky (the table's axes are square-root mapped)
     let wsum = 0;
     for (let j = 0; j < NEL; j++) for (let i = 0; i < NPHI; i++) {
@@ -246,13 +252,13 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   if (az == null || el == null) { const p = sunPosition(spec.utcMs, ORIGIN.lat, ORIGIN.lon); az ??= p.az; el ??= p.el; }
   const sunDir = [Math.sin(az * D2R) * Math.cos(el * D2R), Math.sin(el * D2R), -Math.cos(az * D2R) * Math.cos(el * D2R)];
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
-  const ms = spec.ms ?? MO.MULTI_SCATTER;
+  const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW;
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
-  const ref = calibration(LOOK, lin255, ms);
+  const ref = calibration(LOOK, lin255, ms, mh, mhp);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
-  const tab = skyTable(el, haze, ms);
+  const tab = skyTable(el, haze, ms, mh, mhp);
   for (let k = 0; k < tab.length; k += 4) for (let c = 0; c < 3; c++) tab[k + c] *= ref.K[c] * wb[c];
   const Tm = sunTransmittance(el, haze), sunB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
   const sunRGB = sunB.map((v, c) => (ref.T[c] > 0 ? (v * Tm[c]) / ref.T[c] : 0) * (spec.sun ?? 1) * wb[c]);
@@ -273,11 +279,11 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
 }
 
 let calibCache = null;
-function calibration(LOOK, lin255, ms) {
-  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms]);
+function calibration(LOOK, lin255, ms, mh, mhp) {
+  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
-  const tab = skyTable(R.EL, R.HAZE, ms);
+  const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp);
   const stops = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
   const stopAt = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
   const sunXZ = [Math.sin(R.AZ * D2R), -Math.cos(R.AZ * D2R)];

@@ -56,6 +56,7 @@ if (params.get('moment')) {
     spec.el = params.get('sunel') ? LOOK.SUN_ELEVATION_DEG : p.el;
     // the light's direction (shadows) never goes below LOOK.MOMENT.MIN_LIGHT_EL: after sunset the sun's strength is 0 anyway (sky.js)
     LOOK.SUN_AZIMUTH_DEG = spec.az; LOOK.SUN_ELEVATION_DEG = Math.max(spec.el, LOOK.MOMENT.MIN_LIGHT_EL);
+    if (params.get('mh')) spec.mh = +params.get('mh');   // the sky's horizon light (LOOK.MOMENT.MULTI_HORIZON)
     MOMENT = spec;
   } catch (e) { console.warn('[v2 moment]', e.message); }
 }
