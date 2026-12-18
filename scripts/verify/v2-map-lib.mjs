@@ -15,6 +15,9 @@ export const VIEWS = {
   // where the opening flight stops (v2/main.js INTRO.end): the first still picture every visitor gets, over West Campus.
   // Not downtown; listed so the job list can rank what a visitor sees first. Kept in step with INTRO.end by hand.
   landing: { center: [-97.7365, 30.2900], zoom: 16.45, pitch: 74, bearing: 202 },
+  // the first picture of the city every visitor gets: the opening flight 0.8 s in, over the lake looking into downtown. Not a fixed
+  // pose: placeAndShoot asks the page for the flight's own pose at that time (v2/main.js introPoseAt), so it follows INTRO.
+  opening: { flightMs: 800 },
 };
 {
   // say so if the opening flight now stops somewhere else (the app's INTRO.end moved and `landing` did not)
@@ -76,6 +79,7 @@ export async function openV2(page, base) {
 
 // Place a view, wait for its tiles (CALM_POLLS calm polls), screenshot twice and keep the second (README).
 export async function placeAndShoot(page, pose, file) {
+  if (pose.flightMs != null) pose = await page.evaluate((ms) => window.__v2.introPoseAt()(ms), pose.flightMs);
   await page.evaluate((p) => { window.__v2.skipIntro(); window.__v2.map.jumpTo(p); }, pose);
   let calm = 0; const t0 = Date.now();
   while (calm < CALM_POLLS && Date.now() - t0 < SETTLE_MAX_MS) {

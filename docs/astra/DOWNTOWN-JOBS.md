@@ -16,7 +16,7 @@ red = still a plain block (one window grid on every wall: the "default wall patt
 ![The owner's downtown angle, today](hero-now.jpg)
 ![The same frame: green = Blender model, red = plain block](hero-building-map.jpg)
 
-The four cameras (`VIEWS` in the script): **hero** = the owner's favourite downtown angle, from the south shore
+The four cameras (`VIEWS` in the script; a fifth, `opening`, is described under "The opening flight"): **hero** = the owner's favourite downtown angle, from the south shore
 (weighted x2 below); **east** from Rainey Street looking west; **north** from the Capitol looking south; **west**
 from Seaholm looking east. Measured at the owner's screen size, 2560 x 1300, device scale 1 (CLAUDE.md rule 10), Intel Iris Plus 655, live
 data of `main` at a19d140e. A first pass at 1440 x 900 ranked differently: the wider frame brings the Rainey Street
@@ -141,7 +141,11 @@ share of the flight's screen time; peak = the largest single pose (s = seconds i
 **Windsor on the Lake, Milago and 44 East own 0 % of the app's flight.** The first Astra run (2026-12-17) measured
 its OWN private film (another camera path, along East Avenue) and moved Windsor and Milago up its list. That holds for that film only:
 in the flight a visitor gets, the Rainey Street blocks beside Waterline are what shows (Paseo, 70 Rainey, The Quincy, The Shore).
-Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO` changes. A model's flight share can also be required
+Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO` changes.
+
+The first pose has its own view, `opening` (the flight 0.8 s in, taken from the app itself, so it follows `INTRO`). Both tools take it:
+prove a rebuilt building there too (`v2-proof.mjs OUT --target waterline --views hero,opening`), since it is the first picture of
+the city every visitor gets. A model's flight share can also be required
 (`--require 'blender:waterline@flight>=1.2'`; it fails today: Waterline owns 0 % of the flight as a model).
 
 ## Job list: plain blocks, by weighted screen share
