@@ -6,7 +6,8 @@
 // Asserts, on one load of each order: (1) at most a quarter of the old order's slopes-apartments setFilters after the last
 // building stands (the few left are repairs: another pass rewrote a layer late, or a layer such as campus-storeys booted late), (2) every layer
 // ends with the same SET of clauses as the old order (nothing more and nothing less is hidden), (3) fewer parses of the sources that
-// were re-filtered late (heroes, Drag, Moody, west campus, places: one full pass each, 42 -> 21 tiles at this size).
+// were re-filtered late (heroes, Drag, Moody, west campus, places: one full pass each, 42 -> 21 tiles at this size),
+// (5) a phone keeps the old order (there the early hide made the veil wait longer).
 // The whole-load total is NOT asserted: it ranged 1,180-1,834 over identical loads on 2026-12-17.
 // Run: VERIFY_GL=hardware VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v1-early-hide.mjs   (?earlyhide=0 = old)
 import assert from 'node:assert/strict';
@@ -55,9 +56,17 @@ async function load(query) {
   return r;
 }
 const old = await load('?earlyhide=0'), now = await load('');
+// (5) Not on a phone: there the early hide made the wait longer (30-31 s vs 24-25 s), so the phone profile keeps the old order.
+const phone = await browser.newContext({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const pp = await phone.newPage();
+await pp.goto(BASE + '/', { waitUntil: 'commit' });
+await pp.waitForFunction(() => window.slopesApartments && window.LITE_PROFILE, null, { timeout: 60000 });
+const ph = await pp.evaluate(() => ({ lite: !!window.LITE_PROFILE.on, early: window.slopesApartments.earlyHide }));
+await phone.close();
 console.log(`old order: ${old.s} s, ${old.parses} tile parses, ${old.late.length} apartment filter changes after the last building`);
 console.log(`new order: ${now.s} s, ${now.parses} tile parses, ${now.late.length} apartment filter changes after the last building (${now.late.join(', ')})`);
 await browser.close();
+assert.ok(ph.lite && ph.early === false, `a phone keeps the old order (phone profile ${ph.lite}, earlyHide ${ph.early})`);
 assert.ok(old.late.length >= 20, 'the old order must re-filter after the last building (else this check measures nothing)');
 assert.ok(now.late.length * 4 <= old.late.length, 'at most a quarter of the old late filter changes');
 assert.deepEqual(now.missing, [], 'every planned clause is applied');

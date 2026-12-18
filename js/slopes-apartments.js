@@ -84,7 +84,9 @@
     // the END of the build re-parsed almost the whole map after it had loaded once, and the veil waited ~10 s for it
     // (live root, 2560 desk, Intel Mac, 2026-12-17). Under the veil the brief hole is never seen; a building that fails
     // gets its prism back when the build lands (filterPlan leaves it out), and a veil that lifts early puts them all back.
-    earlyHide: q.get('earlyhide') !== '0',
+    // NOT on a phone: there it made the wait LONGER (390 x 664 phone, local, 2026-12-17, interleaved: veil ready 30.1-31.1 s
+    // with it, 23.9-24.8 s without, main 26.3-26.7; why is not known). ?earlyhide=1 forces it on.
+    earlyHide: q.has('earlyhide') ? q.get('earlyhide') !== '0' : !window.LITE_PROFILE?.on,
     facadeFilter:{
       // Bounded desktop rollout; physical phone memory acceptance is open.
       on:q.has('facadefilter')?q.get('facadefilter')==='1':!window.LITE_PROFILE?.on,
@@ -3295,6 +3297,7 @@
     get group() { return _group; },
     get data() { return _data; },
     get filtered() { return _filtered; },
+    get earlyHide() { return APTS.earlyHide; },
     get built() { return _built.map(b => ({ name: b.name, id: b.id, top: b.top, roofs: b.roofs, rakes: b.rakes, signs: b.signs, insets: b.insets })); },
     /** the filter plan as applied, the layers whose clause is missing, the rigs lifted out of js/slopes-roofs.js */
     get hidden() { return { plan: _data ? filterPlan().map(p => p[0]) : [], missing: filtersMissing(), rigs: Object.keys(_rigStash), rigsMissing: rigsMissing() }; },
