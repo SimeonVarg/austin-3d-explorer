@@ -29,7 +29,8 @@ const MASSING_CAP_M = { w516271470: 25.4 };
 // touches the outline reaches its height. The scan lays a tower's wall points on the next outline by a metre or two, and the massing bake
 // made them a level: a 1175 m2 garage at Rainey Street (w971496030, roof 24-27 m) drew thin walls to 94 m beside its tower, and four
 // more downtown rows did the same (w112836385, w516187627, and the podium above, whose 172.6 m level it also catches; the podium keeps
-// its cap: the overhang covers so much of it that its own p90 reads 115.7 m). Such a level is left out; ?slivers=0 draws it again.
+// its cap: the overhang covers so much of it that its own p90 reads 115.7 m). Such a level is left out; ?slivers=0 draws it again
+// (and turns SCAN_TOP below off too).
 const SLIVER = { ABOVE_ROOF_M: 8, MAX_SHARE: 0.1, EDGE_M: 4, NEAR_M: 3, REACH_M: 5 };
 
 let LOOK = null;
@@ -109,6 +110,15 @@ function isSliver(polys, plan, top, roof, near) {
   if (!(A > 0) || a > SLIVER.MAX_SHARE * A) return false;
   for (const p of plan) for (const q of p[0]) if (Math.min(...polys.map((o) => ringDist(q[0], q[1], o[0]))) > SLIVER.EDGE_M) return false;
   return polys.some((o) => near(o[0]).some((n) => n.top >= top - SLIVER.REACH_M && outlineGap(o[0], n.ring) <= SLIVER.NEAR_M));
+}
+// SCAN_TOP: where the scan classed no roof deep inside an outline, the massing bake took the FIRST return, and under a big street
+// tree that is the tree: Rainey Street's small bars drew 14-17 m tall over 5-6 m roofs (the City's own heights agree with the roofs).
+// So a plain massing row stops OVER_MAX_M above the highest point the scan classed as building (its max), unless a public height
+// (OpenStreetMap or the City) is more than PUBLIC_OVER_M above that max (a tower built after the 2021 scan: left as it was).
+const SCAN_TOP = { OVER_MAX_M: 1.5, PUBLIC_OVER_M: 5 };
+function scanTop(r) {
+  if (LOOK.BUILDING_SLIVERS_OFF || !(r.max > 0) || Math.max(r.osm_h || 0, r.city_h || 0) > r.max + SCAN_TOP.PUBLIC_OVER_M) return Infinity;
+  return r.max + SCAN_TOP.OVER_MAX_M;
 }
 // GeoJSON Polygon coordinates or MultiPolygon coordinates -> [[outer, ...holes], ...] in local metres, outer CCW (+area), holes CW.
 function polysOf(coords) {
@@ -241,18 +251,19 @@ async function buildBuildings() {
     const [cx, cz] = centroid(polys[0][0]);
     const near = grid.get(Math.floor(cx / GRID) + ',' + Math.floor(cz / GRID));
     if (near && near.some((ring) => pointInRing(cx, cz, ring))) { nDup++; continue; }
-    const levels = [];
+    const levels = [], cap = scanTop(r);
     if (Array.isArray(r.lv) && r.lv.length) {
       let y0 = 0;
       for (const [top, plans] of r.lv) {
         if (MASSING_CAP_M[r.id] != null && top > MASSING_CAP_M[r.id] + 0.01) continue;
         const lp = plans ? polysOf(plans) : polys;
         if (plans && !LOOK.BUILDING_SLIVERS_OFF && isSliver(polys, lp, top, r.p90, (ring) => nbNear(ring).filter((n) => n.polys !== polys))) { nSliver++; continue; }
-        if (top > y0) levels.push({ polys: lp, y0, y1: top });
-        y0 = Math.max(y0, top);
+        const t = Math.min(top, cap);
+        if (t > y0) levels.push({ polys: lp, y0, y1: t });
+        y0 = Math.max(y0, t);
       }
     } else {
-      const h = r.p90 || r.osm_h || r.city_h || DEFAULT_HEIGHT_M;
+      const h = Math.min(r.p90 || r.osm_h || r.city_h || DEFAULT_HEIGHT_M, cap);
       levels.push({ polys, y0: 0, y1: Math.max(MIN_HEIGHT_M, h) });
     }
     add(String(r.id), polys, levels, null, null);

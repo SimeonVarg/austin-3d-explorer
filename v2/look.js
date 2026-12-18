@@ -138,7 +138,7 @@ export const LOOK = {
   BUILDING_ROOF: '#615f5a',
   BUILDING_TINT: 0.25,          // how much of the surveyed wall / roof HUE each extrusion takes (its brightness stays the plain one)
   BUILDING_ROUGHNESS: 0.92,
-  BUILDING_SLIVERS_OFF: false,   // v2/city-worker.js SLIVER: true draws a neighbour's wall points as this building's level again (?slivers=0)
+  BUILDING_SLIVERS_OFF: false,   // v2/city-worker.js SLIVER + SCAN_TOP: true draws a neighbour's wall and a tree over a roof as the building again (?slivers=0)
 
   // ── facades on the plain buildings (the old app's look: windows, storeys) ──
   // Windows are drawn in the shader from each wall's [bay, storey] coordinates (city-worker.js). They are FILTERED, not faded:

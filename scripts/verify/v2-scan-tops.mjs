@@ -1,11 +1,13 @@
 // Node >=22.15; no browser, server, npm install or GPU needed.
-//   node scripts/verify/v2-slivers.mjs
+//   node scripts/verify/v2-scan-tops.mjs
 // v2/city-worker.js SLIVER: a downtown massing level that is a taller neighbour's wall (the 2021 scan laid the tower's wall points a
 // metre or two onto the next outline) is not drawn as the plain building's own. Seen from anywhere it hides in the neighbour's wall,
 // until the neighbour is rebuilt in another shape: then it stands as a phantom tower (The Independent's podium 2026-10-25; the Rainey
 // Street garage w971496030 drawn to 94 m beside its tower, found by a rebuild 2026-12-18). Runs the real worker twice, with the rule
 // and with LOOK.BUILDING_SLIVERS_OFF (= the page's ?slivers=0, = the worker before the rule), and reads the drawn top of each building
 // from the camera's collision polygons (same levels as the drawn walls).
+// Also SCAN_TOP: where the bake read a street tree's top as a small building's roof (first return under the canopy), the row stops
+// just above the highest point the scan classed as building.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -16,6 +18,10 @@ const { ORIGIN } = await import(url('v2/geo.js'));
 
 // Each row the rule must cut, with its real roof from the same scan (p90 of the outline) + 3 m; and the height it drew before.
 const CUT = { w971496030: { roof: 27.1, was: 94.1 }, w516187627: { roof: 15.1, was: 33.9 }, w112836385: { roof: 27.5, was: 41.9 } };
+// Rainey Street's small bars and their neighbours under trees: the scan's highest building point (max) and the height drawn before.
+const TREE = { w312335019: { max: 5.6, was: 17.0 }, w312335022: { max: 6.6, was: 16.4 }, w312335028: { max: 5.7, was: 15.7 },
+  w382597230: { max: 3.2, was: 14.4 }, w379166227: { max: 2.9, was: 12.5 }, w382597162: { max: 3.4, was: 11.9 },
+  w312335029: { max: 9.3, was: 13.5 }, w379166232: { max: 2.8, was: 6.6 }, w379166218: { max: 2.9, was: 4.7 }, w99868680: { max: 7.0, was: 8.7 } };
 
 let run;
 const saved = { fetch: globalThis.fetch, postMessage: globalThis.postMessage, onmessage: globalThis.onmessage };
@@ -51,10 +57,14 @@ ok(Object.entries(CUT).every(([id, c]) => Math.abs((off.top.get(id) || 0) - c.wa
 // 1. with it each is drawn to its own roof
 ok(Object.entries(CUT).every(([id, c]) => on.top.has(id) && on.top.get(id) <= c.roof + 3),
   `1. with the rule each stops at its own roof: ${Object.entries(CUT).map(([id, c]) => `${id} ${f1(on.top.get(id))} m (roof ${c.roof})`).join(', ')}`);
-// 2. and nothing else moves: a rebake that changes this list is looked at, building by building, before the list is changed
+// 2. a tree over a small roof is not the roof
+ok(Object.entries(TREE).every(([id, c]) => Math.abs((off.top.get(id) || 0) - c.was) < 0.2 && on.top.get(id) <= c.max + 1.6),
+  `2. under a street tree each small building stops at its scanned roof: ${Object.entries(TREE).map(([id, c]) => `${id} ${f1(off.top.get(id))} -> ${f1(on.top.get(id))} m (max ${c.max})`).join(', ')}`);
+// 2b. and nothing else moves: a rebake that changes this list is looked at, building by building, before the list is changed
 const moved = [...new Set([...on.top.keys(), ...off.top.keys()])].filter((id) => Math.abs((on.top.get(id) ?? -1) - (off.top.get(id) ?? -1)) > 0.05);
-ok(moved.length === Object.keys(CUT).length && moved.every((id) => CUT[id]),
-  `2. no other building changes height (${moved.length} changed: ${moved.join(', ')}); levels cut ${on.stats.slivers}`);
+const expect = new Set([...Object.keys(CUT), ...Object.keys(TREE)]);
+ok(moved.length === expect.size && moved.every((id) => expect.has(id)),
+  `2b. no other building changes height (${moved.length} changed of ${on.top.size}${moved.filter((id) => !expect.has(id)).map((id) => `; NOT EXPECTED ${id} ${f1(off.top.get(id))} -> ${f1(on.top.get(id))}`).join('')}); levels cut ${on.stats.slivers}`);
 // 3. The Independent's podium keeps its hand cap (MASSING_CAP_M; its own p90 reads 115.7 m, so the rule alone leaves 116 m)
 ok((on.top.get('w516271470') || 0) <= 25.5, `3. The Independent's podium stays at its 25.4 m cap (${f1(on.top.get('w516271470'))} m)`);
 console.log(fails.length ? `\n*FAIL ${fails.length}` : '\nall PASS');
