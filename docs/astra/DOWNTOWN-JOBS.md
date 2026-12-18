@@ -74,7 +74,8 @@ for all, not inside one tower's job.
 The plain blocks take their height from the 2021 laser scan. A tower that was a building site then is drawn at the site's
 height today, so a 200 m tower shows as a 6-15 m block, covers almost no screen, and sits near the bottom of the ranked list
 below even though the real one dominates the skyline. `data/outer/downtown_massing.json` already marks them `"st": "late"`
-(a public height far above the scan). None of them has a Blender model in `v2/tiles/manifest.json` (2026-12-18). Drawn = what
+(a public height far above the scan); six more are marked `partial` because the scan saw only a building site
+(found by comparing every `partial`/`none` row with its public heights). None of them has a Blender model in `v2/tiles/manifest.json` (2026-12-18). Drawn = what
 the app draws today (the row's `p90`); public = OpenStreetMap `osm_h`, else the City's `city_h` with its year. Check each
 height against your own reference before you build (OpenStreetMap heights are sometimes a plan): a model at the wrong height
 is a new defect from every camera.
@@ -89,6 +90,12 @@ is a new defect from every camera.
 | The Waller | w972240013 | 7.3 | 112.5 (City 2023) | |
 | Hyatt Centric Congress Avenue | w328526440 | 52.7 | 105.5 (OSM) | |
 | Innovation Tower | w975143663 | 38.4 | 82.8 (City 2023) | |
+| 700 River | w1124723254 | 9.3 | 152.4 (OSM; City 52.8 in 2023) | marked `partial`, not `late`: the scan saw a site |
+| Vesper ATX | w971496026 | 14.6 | 138.3 (City 2023) | `partial`; Rainey Street, beside 44 East |
+| The Linden | w381834145 | 12.3 | 101.0 (City 2023) | `partial` |
+| Horizon Bank | w955955068 | 22.8 | 70.5 (City 2023) | `partial` |
+| 1121 at Symphony Square | w1055885073 | 7.4 | 39.2 (City 2023) | `partial` |
+| Texas Bankers Association | w112834458 | 10.0 | 38.1 (City 2023) | `partial` |
 
 Already modelled, so no stub on screen: Block 185 (w961789209) and Hanover Brazos Street (w55932516). Left out: Valhalla and
 Seaholm Intake Building 2 (small), and the Heman Marion Sweatt Courthouse (w516187643, a 1931 building: its OSM 62.8 m is
