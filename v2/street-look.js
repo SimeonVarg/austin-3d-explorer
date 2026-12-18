@@ -20,6 +20,11 @@ export const GROUND_LOOK = {
   // fades toward this plain paving colour (mask channel G).
   LEAN_PAVING: '#55534d',       // the plain paving the ground fades to under and round a leaning building (linear ~0.09, the aerial's pavement after GAIN)
   LEAN_STRENGTH: 0.92,
+  // No ground is whiter than fresh concrete. The aerial's camera curve packs every bright surface near its white, so after GAIN a
+  // cleared lot or a concrete plaza came out at albedo 0.22, brighter than the builders' white paint (0.17), and drew as a blown white
+  // patch (Explore > UT Tower lands on one). Real concrete is about half as bright as white paint. Above KNEE[0] the photograph's
+  // brightness rolls off smoothly toward KNEE[1] (colour kept); below it nothing changes. ?groundknee=0 for an A/B.
+  KNEE: [0.09, 0.13],
 
   // ── streaming (not taste: what keeps it sharp and fast) ───────────────
   LOD_FACTOR: 1.6,              // a tile is split when its pixel is bigger than this many screen pixels at its nearest point

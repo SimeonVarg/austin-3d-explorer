@@ -67,6 +67,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     gDark: { value: new THREE.Vector2(...G.SHADOW_DARK_LIN) },
     gPaving: { value: lin(G.LEAN_PAVING) },
     gLean: { value: G.LEAN_STRENGTH },
+    gKnee: { value: new THREE.Vector2(...(params.get('groundknee') === '0' ? [1e3, 2e3] : G.KNEE)) },
   };
   // the drawn ground near the camera (ground-near.js): its uniforms join the aerial's, its GLSL goes into the same shader
   let near = null;
@@ -85,7 +86,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vGroundXZ;
-        uniform vec3 gGain, gWarm, gPaving; uniform float gSat, gSatNear, gLift, gLean; uniform vec2 gDark;
+        uniform vec3 gGain, gWarm, gPaving; uniform float gSat, gSatNear, gLift, gLean; uniform vec2 gDark, gKnee;
         uniform sampler2D gMask; uniform vec4 gMaskBox;${array ? '\n        uniform sampler2DArray gAerial; varying float vAerLayer;' : ''}${near ? GN_DECL : ''}`)
       .replace('#include <map_fragment>', `
         vec3 aer = ${array ? 'texture(gAerial, vec3(vMapUv, floor(vAerLayer + 0.5)), v2LodBias)' : 'texture2D(map, vMapUv, v2LodBias)'}.rgb;   // linear (the tiles are sRGB textures)
@@ -98,6 +99,9 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         // close up a photograph pixel covers many screen pixels and its JPEG colour fringes show: take most colour out there
         float tpp = length(fwidth(vMapUv * 256.0));                // photograph pixels per screen pixel
         aer = mix(vec3(lum), aer, mix(gSatNear, gSat, smoothstep(0.12, 0.6, tpp))) * gGain;
+        // no ground whiter than fresh concrete (GROUND_LOOK.KNEE): a soft roll-off of the brightness above gKnee.x toward gKnee.y
+        float kl = dot(aer, vec3(0.2126, 0.7152, 0.0722)), kr = gKnee.y - gKnee.x;
+        if (kl > gKnee.x) aer *= (gKnee.x + kr * (1.0 - exp(-(kl - gKnee.x) / kr))) / kl;
         aer = mix(aer, gPaving, mk.g * gLean);${near ? GN_MIX : ''}
         diffuseColor.rgb *= aer;`);
   }
