@@ -8,8 +8,9 @@
  *
  * Asserts, at each size, while the card is up (the first seconds of a cold load):
  *   1. the card's heading and its progress bar lie inside the screen;
- *   2. the "Pick a mode" button is inside the screen or reachable by scrolling the veil (not above its top).
- * Fails on main of 2026-12-18 (844 x 390 and 667 x 375: heading top < 0).
+ *   2. the "Pick a mode" button is inside the screen or reachable by scrolling the veil (not above its top);
+ *   3. sideways phones, after the load: the "Switch modes" pill lies on no other control.
+ * Fails on main of 2026-12-18 (844 x 390 and 667 x 375: heading top < 0; "Switch modes" on the time slider and the hint).
  */
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
@@ -40,9 +41,27 @@ for (const { name, ...opts } of SIZES) {
     if (r.heading.t < 0 || r.rail.b > r.H) fails.push(`${name}: title or progress bar off screen (heading top ${r.heading.t}, bar bottom ${r.rail.b}, screen ${r.H})`);
     if (r.modes && r.modes.t < 0) fails.push(`${name}: "Pick a mode" above the screen's top (${r.modes.t}), no scroll reaches it`);
   }
+  // 3. sideways phones, once the city is up: "Switch modes" lies on none of the other controls (it lay on the time slider's
+  //    foot and the hint line: 844x390 270 px2, 667x375 720 + 535 px2)
+  if (/landscape/.test(name)) {
+    await page.waitForFunction(() => { const v = document.getElementById('veil'); return !v || v.classList.contains('lift'); }, null, { timeout: 180000 });
+    await page.waitForFunction(() => { const e = document.getElementById('mode-launcher'); return e && !e.hidden; }, null, { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    r.launcherHits = await page.evaluate(() => {
+      const m = document.getElementById('mode-launcher'); if (!m || m.hidden) return ['no Switch modes button'];
+      const a = m.getBoundingClientRect(), hits = [];
+      for (const id of ['tod-panel', 'controls-hint', 'hud', 'fb-button', 'gfx-button', 'joy-boost', 'explore', 'fd-pill']) {
+        const e = document.getElementById(id); if (!e || e.hidden || getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden') continue;
+        const q = e.getBoundingClientRect(), ov = Math.max(0, Math.min(a.right, q.right) - Math.max(a.left, q.left)) * Math.max(0, Math.min(a.bottom, q.bottom) - Math.max(a.top, q.top));
+        if (ov > 4) hits.push(`${id} ${Math.round(ov)} px2`);
+      }
+      return hits;
+    });
+    if (r.launcherHits.length) fails.push(`${name}: "Switch modes" lies on ${r.launcherHits.join(', ')}`);
+  }
   await ctx.close();
 }
 await browser.close();
 console.log(JSON.stringify(out));
 if (fails.length) { console.log('FAIL\n  ' + fails.join('\n  ')); process.exit(1); }
-console.log('PASS loader-fits: the loading card\'s title and progress bar are on screen at every size (sideways phones too)');
+console.log('PASS loader-fits: the loading card\'s title and progress bar are on screen at every size; on sideways phones "Switch modes" lies on no other control');
