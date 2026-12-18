@@ -892,7 +892,14 @@ html.has-touch #joystick-zone{display:block}
      side padding are the two values, and at 9.5px/9px the same sentence
      measures ~362 px — inside the glass with ~15 px of margin either side.
      Both are named; change either one and the other still holds. */
-  #controls-hint{--hint-fs:9.5px;bottom:calc(38px + var(--safe-bottom));font-size:var(--hint-fs);padding:5px 9px}
+  #controls-hint{--hint-fs:9.5px;bottom:calc(38px + var(--safe-bottom));font-size:var(--hint-fs);padding:5px 9px;
+    max-width:calc(100vw - 2 * var(--hint-edge));overflow:hidden;text-overflow:ellipsis;--hint-edge:8px}
+  /* 2026-12-17: the ~362 px above was measured on another machine's font. With the Apple system font (every iPhone,
+     and v2 sets it) the same line is 396 px: cut at both ends on a 390-393 px iPhone, and in v2 (whose viewport allows
+     zoom) it widened the page, so the whole page loaded zoomed out (393 px of page on a 390 px screen, 385 on 375).
+     BOOST names itself on its button, so its part of the sentence goes on a phone (~300 px), and the box can never be
+     wider than the screen again (the edge is --hint-edge; a longer line ends in an ellipsis instead of widening). */
+  #controls-hint .hint-boost{display:none}
   #hud{max-width:calc(100vw - 32px);padding:6px 16px}
   #hud-title{font-size:11px}
   /* The date pill already shows the snapshot date — the HUD needn't repeat it
