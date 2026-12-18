@@ -152,10 +152,12 @@ its OWN private film (another camera path, along East Avenue) and moved Windsor 
 in the flight a visitor gets, the Rainey Street blocks beside Waterline are what shows (Paseo, 70 Rainey, The Quincy, The Shore).
 Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO` changes.
 
-Build packages for the flight's next towers were written on 2026-12-18 (private, on the owner's Mac): **Paseo** (two photographs, outline =
-the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step). **The Quincy** has its outline
+Build packages were written on 2026-12-18 (private, on the owner's Mac) for the flight's next towers, **Paseo** (two photographs, outline =
+the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step), and for the ranked list's rows that had
+photographs and no package: 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has its outline
 and scan levels but no usable photograph: its gate says FAIL until Earth 3D or street views are captured (that needs a visible browser).
-The Shore and LINE have no reference photographs at all.
+The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
+that were never built: they are ready to build as they are.
 
 The first pose has its own view, `opening` (the flight 0.8 s in, taken from the app itself, so it follows `INTRO`). Both tools take it:
 prove a rebuilt building there too (`v2-proof.mjs OUT --target waterline --views hero,opening`), since it is the first picture of
@@ -187,20 +189,20 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Waterline | w1195809570 | 3.89 | 1.12 | 0.75 | 0.30 | 0.59 | 1.78 | yes | yes (built, Job 0) |
 | 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 | 0 |  |  |
-| 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | 0 | yes |  |
+| 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | 0 | yes | yes (12-18; 1 small photo) |
 | 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | 0.09 | yes |  |
 | 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | 0.21 | yes | yes (12-18; 1 photo + scan levels) |
 | 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | 0.44 | yes | yes (12-18; 2 photos) |
 | 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | 0 | yes |  |
 | 8 | Austin Convention Center (being torn down and rebuilt since 2025: ask the owner first) | c655736 | 0.70 | 0.14 | 0.30 | 0.09 | 0.03 | 0.54 |  |  |
 | 9 | (no name; just east of I-35 at Cesar Chavez, 41 m, 2019) | w753820992 | 0.65 | 0.15 | 0.26 | 0.05 | 0.04 | 0.21 |  |  |
-| 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | 0.12 | yes |  |
+| 10 | Alexan Waterloo | w968963792 | 0.62 | 0.07 | 0.31 | 0.12 | 0.04 | 0.12 | yes | yes (12-18; 3 photos) |
 | 11 | Milago | w134786203 | 0.55 | 0.22 | 0.02 | 0.00 | 0.08 | 0 |  |  |
 | 12 | Texas State Capitol | w25758443 | 0.53 | 0.04 | 0.16 | 0.22 | 0.06 | 0.11 | yes |  |
 | 13 | (no name; east of I-35 near 12th St, 19 m, 2023) | c726431 | 0.52 | 0.01 | 0.37 | 0.10 | 0.02 | 0.06 |  |  |
-| 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | 0.09 | yes |  |
-| 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | 0.28 | yes |  |
-| 16 | The Bowie | w844643554 | 0.47 | 0.04 | 0.00 | 0.17 | 0.22 | 0.12 | yes |  |
+| 14 | Spring | w198245856 | 0.52 | 0.08 | 0.00 | 0.11 | 0.25 | 0.09 | yes | yes (12-18; 7 photos) |
+| 15 | Northshore | w516273083 | 0.50 | 0.16 | 0.00 | 0.00 | 0.18 | 0.28 | yes | yes (12-18; 1 photo + scan levels) |
+| 16 | The Bowie | w844643554 | 0.47 | 0.04 | 0.00 | 0.17 | 0.22 | 0.12 | yes | yes (12-18; 5 photos) |
 | 17 | Innovation Tower | w975143663 | 0.39 | 0.03 | 0.21 | 0.09 | 0.03 | 0.04 |  |  |
 | 18 | (no name; near 3rd St and San Antonio St, 122 m, 28 storeys) | w516273421 | 0.39 | 0.09 | 0.06 | 0.14 | 0.00 | 0.20 |  |  |
 | 19 | (no name; east of I-35 near 7th St, 28 m, 2017) | c612370 | 0.38 | 0.06 | 0.21 | 0.04 | 0.02 | 0.07 |  |  |
