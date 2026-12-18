@@ -93,8 +93,24 @@ export const LOOK = {
     // the zenith) and 03:05 (25-30x). Without it the app's night held the dusk sky all night (wall 0.4x the zenith, 2026-12-17). [] = off
     NIGHT_SKY_SEEN: [[-10.5, 1], [-14.5, 0.08], [-18, 0.016]],
     NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
-             // lit windows (first pass): radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m)
-             WINDOWS: [2.0e-4, 1.5e-4, 0.9e-4], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // lit windows: radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m).
+             // WINDOWS fitted 2026-12-16 to the owner's night photographs (docs/night-reference-package.md: a lit window is warm
+             // cream, median #a29671-#b09b78, about 4-6x the unlit wall beside it, and almost never clips): x the moment's white
+             // balance it has that cream's chroma, and at IMG_1855 a lit window on a plain tower draws ~(206,189,173), 4.4x its wall,
+             // no clipped pixel. The first pass (2e-4, 1.5e-4, 0.9e-4) drew every lit window white, 14 % of them clipped, and every
+             // glass tower as one white block (?nightwin=2,1.5,0.9 brings it back)
+             WINDOWS: [7.3e-5, 5.0e-5, 1.9e-5], LIT_SHARE: 0.45, CELL_M: [3.3, 3.0],
+             // lit windows come in units, and floors differ (the same document: whole 3-window groups lit 9x as often as chance,
+             // lit share per floor SD ~.26): UNIT_BAYS windows share one choice (2.5 = units of 2 and 3), and each floor's share is
+             // LIT_SHARE +- FLOOR_BIAS, changing every FLOOR_RUN_BAYS bays along the wall (1, 0, any = one window at a time, as before)
+             UNIT_BAYS: 2.5, FLOOR_BIAS: 0.25, FLOOR_RUN_BAYS: 12,
+             // ...and the part of a glass storey that can be lit: [sill, height] as shares of CELL_M's storey (the rest is the slab
+             // and the ceiling void behind the glass; [0, 1] = the whole storey, as before 2026-12-16)
+             GLASS_VISION: [0.25, 0.6],
+             // ...and only glass that faces sideways is a storey with rooms behind it: lit cells fade out as the face's normal turns up
+             // over this range of its height (|n.y|), so a glass roof or skylight is not drawn with lit office windows (2026-12-16, the
+             // sloped glass roof at Congress Ave by the river)
+             GLASS_WALL_NY: [0.35, 0.65],
              // the CITY's lights (street lamps, lit windows) have their own ramp: on from LIGHTS_EL[1] to full at LIGHTS_EL[0] (deg).
              // Austin's street lamps switch on by photocell around sunset; on FROM_EL (the sky's floor, full only at -8) they were dark
              // at 17:40 in December (sun -2 deg), the dimmest frame of the day (2026-12-17). [] = follow FROM_EL as before.
@@ -209,7 +225,12 @@ export const LOOK = {
     // filter below the windows stay to about twice the distance, in motion and at rest, and a slow turn of the camera changes the
     // picture no more than it changes the truth (frame-to-frame change x0.97 to x1.02 of the truth's at three flight moments).
     FADE_PX: [0.45, 0.85],
-    NIGHT_FADE_PX: [0.22, 0.45], // the lit windows of a night moment keep the old footprint: lit cells are random, and random cells near a pixel in size sparkle
+    NIGHT_FADE_PX: [0.22, 0.45], // the lit windows of a night moment, point-sampled (NIGHT_BOX off): random cells near a pixel in size sparkle
+    // ...box filtered instead (main.js nightWindowsGLSL; 2026-12-16): each pixel holds the exact share of lit cells it covers, so the
+    // pattern stays until a cell is about one pixel. With the old fade every tower past ~1.5 km at the Lady Bird Lake camera was one
+    // even cream block at dusk.
+    NIGHT_BOX: true,
+    NIGHT_BOX_FADE_PX: [0.6, 1.0],
     TENT: 1,                    // the pattern's filter is a tent of this half width in pixels where the pattern is fine (main.js pulseF); 0 = the old box
     TENT_NEAR: 0.7,             // ...and of this half width where a bay is many pixels (as soft as the old one-pixel box, no softer)
     TENT_FROM: [0.08, 0.25],    // the tent widens from TENT_NEAR to TENT over this footprint (bays per pixel)

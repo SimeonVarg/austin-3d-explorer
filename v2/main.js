@@ -32,6 +32,10 @@ const params = new URLSearchParams(location.search);
 // exact-photo pilot: put the sun where it stood in a photograph (?sunaz=242.4&sunel=20.2); absent = the app's own sun
 if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
 if (params.get('sunel')) LOOK.SUN_ELEVATION_DEG = +params.get('sunel');
+// a night moment's lit-window radiance, in units of 1e-4 (?nightwin=2,1.5,0.9 = the first pass of 2026-10, before 2026-12-16)
+{ const w = (params.get('nightwin') || '').split(',').map(Number); if (w.length === 3 && w.every((v) => isFinite(v) && v >= 0)) LOOK.MOMENT.NIGHT.WINDOWS = w.map((v) => v * 1e-4); }
+// ...and how they group: ?nightunit=<windows per unit>,<floor bias> (?nightunit=1,0 = one window at a time, before 2026-12-16)
+{ const u = (params.get('nightunit') || '').split(',').map(Number); if (u.length === 2 && u[0] >= 1 && u[1] >= 0 && u[1] <= 1) Object.assign(LOOK.MOMENT.NIGHT, { UNIT_BAYS: u[0], FLOOR_BIAS: u[1] }); }
 
 // The sky of a moment (sky.js): ?moment=2026-10-24T17:07 (Austin's clock) or ?moment=IMG_1778 (v2/data/moments.json), with optional
 // &haze= &cover= &exposure= &sun= overrides. Without ?moment nothing below runs and the light is Light B as before.
@@ -963,52 +967,95 @@ buildingMaterial.onBeforeCompile = (sh) => {
 buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '');
 // After dusk under a moment (first pass): a share of the windows lit (LOOK.MOMENT.NIGHT), one random choice per window cell, faded to
 // the lit share as the cell nears the pixel's footprint (the facade's own FADE_PX), so far walls glow evenly instead of flickering.
-function nightWindowsGLSL(cell, footprint, cover, f) {
+// The lit/dark choice is BOX FILTERED over the pixel's footprint (LOOK.FACADE.NIGHT_BOX): the share of the footprint that falls in
+// each of the (at most) 2 x 2 cells it touches, times that cell's choice. A pixel's value is then the true mean of what it covers, so
+// the pattern can stay until a cell is about one pixel (NIGHT_BOX_FADE_PX) without sparkling. Point-sampled, as before, it had to fade
+// to the mean share at 2-4 pixels a cell (NIGHT_FADE_PX), and at the Lady Bird Lake camera every tower past ~1.5 km then drew as one
+// even cream block at dusk. ?nightbox=0 = the point-sampled cells and the old fade; ?nightboxfade=a,b overrides the fade.
+const NIGHT_BOX = params.get('nightbox') !== '0' && LOOK.FACADE.NIGHT_BOX;
+// the Blender glass's lit band of each storey takes the plain windows' filter (pulseF, LOOK.FACADE.FADE_PX); ?nightband=box = the old
+// box with its early fade (NIGHT_FADE_PX), under which every far glass tower's lit floors ran together into blocks
+const NIGHT_BAND_TENT = params.get('nightband') !== 'box';
+const NIGHT_BOX_FADE = (() => {
+  const q = (params.get('nightboxfade') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v > 0) && q[0] < q[1] ? q : LOOK.FACADE.NIGHT_BOX_FADE_PX;
+})();
+function nightWindowsGLSL(pos, width, offset, cover, f) {
   const N = momentNow && momentNow.lightsK > 0 ? momentNow.night : null;
   if (!N) return '';
   const k = momentNow.lightsK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
+  // lit or dark is decided per unit of UNIT_BAYS windows (an apartment or an office bay, never one pane), at a share that each
+  // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1)
+  const lit = (c) => `step(1.0 - clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * fract(sin(dot(vec2(floor(${c}.x / ${f(N.FLOOR_RUN_BAYS)}), ${c}.y), vec2(39.3468, 11.1351))) * 24634.6345) - 1.0), 0.0, 1.0), fract(sin(dot(vec2(floor(${c}.x / ${f(N.UNIT_BAYS)}), ${c}.y), vec2(12.9898, 78.233))) * 43758.5453))`;
+  const fade = NIGHT_BOX ? NIGHT_BOX_FADE : LOOK.FACADE.NIGHT_FADE_PX;
   return `
   {
-    float v2h = fract(sin(dot(${cell}, vec2(12.9898, 78.233))) * 43758.5453);
-    float v2lit = mix(step(${f(1 - N.LIT_SHARE)}, v2h), ${f(N.LIT_SHARE)}, smoothstep(${f(LOOK.FACADE.NIGHT_FADE_PX[0])}, ${f(LOOK.FACADE.NIGHT_FADE_PX[1])}, ${footprint}));
+    vec2 v2p = ${pos}, v2fw = ${width}, v2o = ${offset};
+    float v2lit;
+    ${NIGHT_BOX ? `// the footprint [p - w/2, p + w/2] per axis (w <= 1: at most two cells), and the share of it in the lower cell
+    vec2 v2bw = clamp(v2fw, 1e-4, 1.0), v2lo = v2p - 0.5 * v2bw, v2i = floor(v2lo);
+    vec2 v2a = clamp((v2i + 1.0 - v2lo) / v2bw, 0.0, 1.0);
+    vec2 v2c00 = v2i + v2o, v2c10 = v2c00 + vec2(1.0, 0.0), v2c01 = v2c00 + vec2(0.0, 1.0), v2c11 = v2c00 + vec2(1.0, 1.0);
+    v2lit = mix(mix(${lit('v2c00')}, ${lit('v2c10')}, 1.0 - v2a.x), mix(${lit('v2c01')}, ${lit('v2c11')}, 1.0 - v2a.x), 1.0 - v2a.y);`
+    : `vec2 v2c00 = floor(v2p) + v2o;
+    v2lit = ${lit('v2c00')};`}
+    v2lit = mix(v2lit, ${f(N.LIT_SHARE)}, smoothstep(${f(fade[0])}, ${f(fade[1])}, max(v2fw.x, v2fw.y)));
     totalEmissiveRadiance += vec3(${W.map((v) => v.toExponential(4)).join(', ')}) * ${cover} * v2lit;
   }`;
 }
 // ...and the Blender tiles' glass (material extras v2_kind "glass"): a cell of NIGHT.CELL_M (storey x bay) on the wall, from the
-// world position (no per-pane ids in the merged tiles yet)
+// world position (no per-pane ids in the merged tiles yet). Only the cell's vision band (NIGHT.GLASS_VISION: sill, height, as shares
+// of the storey) can be lit: a curtain wall is glass over its floor slabs too, and with the whole cell lit every glass tower at dusk
+// drew as one even white block (2026-12-16, The Independent and The Republic at the Lady Bird Lake camera). The band is filtered
+// over the pixel as the plain windows are (pulseF) and fades to its share at about a pixel a storey, so it cannot flicker.
+// ?nightvision=sill,height overrides it (?nightvision=0,1 = the whole cell, as before).
+const GLASS_VISION = (() => {
+  const q = (params.get('nightvision') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v >= 0) && q[0] + q[1] <= 1 ? q : LOOK.MOMENT.NIGHT.GLASS_VISION;
+})();
+// The dark window glass (v2_kind "darkpane": panes near-black in the daytime photograph, CLAUDE.md "Light B") has rooms behind it
+// as well: without it every tower glazed in dark glass (The Austonian and its neighbours) stayed black at dusk. ?nightdark=0 = glass only.
+const NIGHT_DARKPANE = params.get('nightdark') !== '0';
 function nightGlass(obj) {
   if (!(momentNow && momentNow.lightsK > 0)) return;
   obj.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || ''))) continue;
+      if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || '') || (NIGHT_DARKPANE && m.userData.v2_kind === 'darkpane'))) continue;
       m.userData.v2Night = true;
       const prev = m.onBeforeCompile, C = momentNow.night.CELL_M, f = (v) => v.toFixed(5);
+      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX, WNY = params.get('glasswall') === '0' ? [2, 3] : momentNow.night.GLASS_WALL_NY || [2, 3];   // ?glasswall=0: glass roofs lit too, as before
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
+        if (NIGHT_BAND_TENT) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${pulseGLSL()}`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `
   {
     vec3 v2wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
     vec2 v2c = vec2( ( v2wp.x + v2wp.z ) / ${f(C[1])}, v2wp.y / ${f(C[0])} );
-    vec2 v2w = fwidth( v2c );${nightWindowsGLSL('floor(v2c)', 'max(v2w.x, v2w.y)', '1.0', f)}
+    vec2 v2w = fwidth( v2c );
+    ${NIGHT_BAND_TENT ? `// the vision band [${f(va)}, ${f(vb)}] of each storey, filtered as the plain buildings' windows are (pulseF): it stays until
+    // a storey is about 1.2 pixels, so lit floors far away still read as floors with dark slabs between them
+    float v2vis = pulseF(v2c.y, max(v2w.y, 1e-4), ${f(va)}, ${f(vb)});` : `// the vision band [${f(va)}, ${f(vb)}] of each storey, box filtered over the pixel's height: (I(y + w/2) - I(y - w/2)) / w with
+    // I(x) = floor(x) (b - a) + clamp(fract(x), a, b) - a, faded to its share at 2-4 pixels a storey (?nightband=box, as before)
+    float v2bw = max(v2w.y, 1e-4), v2y0 = v2c.y - 0.5 * v2bw, v2y1 = v2c.y + 0.5 * v2bw;
+    float v2vis = (floor(v2y1) * ${f(vb - va)} + clamp(fract(v2y1), ${f(va)}, ${f(vb)}) - floor(v2y0) * ${f(vb - va)} - clamp(fract(v2y0), ${f(va)}, ${f(vb)})) / v2bw;
+    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));`}
+    v2vis *= 1.0 - smoothstep(${f(WNY[0])}, ${f(WNY[1])}, abs(inverseTransformDirection(normal, viewMatrix).y));${nightWindowsGLSL('v2c', 'v2w', 'vec2(0.0)', 'v2vis', f)}
   }
 #include <lights_fragment_begin>`);
       };
       const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
-      m.customProgramCacheKey = () => key() + '|v2-night';
+      m.customProgramCacheKey = () => key() + '|v2-night' + GLASS_VISION.join(',') + (NIGHT_BAND_TENT ? 't' : 'b');
       m.needsUpdate = true;
     }
   });
 }
-function facadeShader(sh) {
-  const F = LOOK.FACADE, glass = new THREE.Color(F.GLASS);
-  const f = (v) => v.toFixed(5);
-  {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fac;\nvarying vec2 vFac;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vFac;
-// the share of [x - w/2, x + w/2] that lies inside the pulses [a, b] of a pattern with period 1 (an exact box filter)
+// The facade pattern's filter, shared by the plain buildings' windows and the Blender glass's lit storeys at night:
+// pulseF(x, w, a, b) = the pulses [a, b] of a pattern with period 1, filtered over a footprint w and faded to their share b - a
+// where the pattern nears a pixel (LOOK.FACADE.FADE_PX)
+function pulseGLSL() {
+  const F = LOOK.FACADE, f = (v) => v.toFixed(5);
+  return `// the share of [x - w/2, x + w/2] that lies inside the pulses [a, b] of a pattern with period 1 (an exact box filter)
 float pulseI(float x, float a, float b) { return floor(x) * (b - a) + clamp(fract(x), a, b) - a; }
 ${F.TENT ? `// ...and its integral, for a TENT filter (a box filtered once more): the pattern's fine harmonics, the ones that beat with the
 // pixel grid, are cut far harder than by a box, so the windows can stay until a bay is nearly one pixel (LOOK.FACADE.TENT).
@@ -1027,7 +1074,17 @@ float pulseF(float x, float w, float a, float b) {
   w = max(w, 1e-4);
   float k = (pulseI(x + 0.5 * w, a, b) - pulseI(x - 0.5 * w, a, b)) / w;
   return mix(k, b - a, smoothstep(${f(F.FADE_PX[0])}, ${f(F.FADE_PX[1])}, w));
-}`}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+}`}`;
+}
+function facadeShader(sh) {
+  const F = LOOK.FACADE, glass = new THREE.Color(F.GLASS);
+  const f = (v) => v.toFixed(5);
+  {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fac;\nvarying vec2 vFac;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vFac;
+${pulseGLSL()}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 if (vFac.x >= 0.0) {
   float cls = floor(vFac.x / 1000.0);
   vec2 fc = vec2(vFac.x - cls * 1000.0, vFac.y);
@@ -1039,7 +1096,7 @@ if (vFac.x >= 0.0) {
   float band = ${F.BAND > 0 ? `pulseF(fc.y, w.y, 0.0, ${f(F.BAND)})` : '0.0'};
   diffuseColor.rgb *= mix(1.0, ${f(F.BAND_SHADE)}, band * (1.0 - win));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${f(glass.r)}, ${f(glass.g)}, ${f(glass.b)}), win);
-  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('floor(fc) + vec2(cls * 7.13, 0.0)', 'max(w.x, w.y)', 'win', f)}
+  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('fc', 'w', 'vec2(cls * 7.13, 0.0)', 'win', f)}
 }`);
   }
 }
