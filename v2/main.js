@@ -438,12 +438,19 @@ const groundIrr = sunRGB.map((v, i) => v * Math.sin(THREE.MathUtils.degToRad(LOO
 const bounce = groundIrr.map((e) => (LOOK.LIGHT_B.ground * e) / Math.PI);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-function envFrom(mat) {
-  const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), mat));
+// keep = the material is kept for the next call (the slider's moment sky, refreshed in place: momentRefresh) and the ball with it
+let envBall = null;
+function envFrom(mat, keep = false) {
+  if (!envBall) envBall = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24));
+  envBall.material = mat;
+  const s = new THREE.Scene(); s.add(envBall);
   const rt = pmrem.fromScene(s, 0, 1, 1000);
-  mat.dispose();
+  s.remove(envBall);
+  if (!keep) mat.dispose();
   return rt.texture;
 }
+let envMoment = null;   // the moment sky the environment was last made from (kept: see envFrom)
+let momentSpare = null;   // a dome material compiled ahead (precompileNight), taken by the first moment
 // What lights a surface and what a surface MIRRORS are two different skies in the old app's light (city-sky.js: "two different
 // numbers"). three.js has one environment map for both, so: the environment map is the MIRROR sky (every specular reflection and
 // all glass see it), and a light probe adds the rest of the diffuse light: (the lighting sky + the ground's bounce) - the mirror sky.
@@ -577,21 +584,34 @@ function followFog() {
   return true;
 }
 // hz (the visible dome only): the sky's last hz (sine) above the horizon fades into the haze colour `below` (LOOK.MOMENT.HORIZON_MEET)
-function momentMaterial(M, scale, below, glow, hz = 0) {
+function momentUniforms(M, scale, below, glow) {
   const C = M.C, N = M.night, sMax = Math.max(...M.sunRGB, 1e-9);
+  return {
+    tab: { value: momentTex }, scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
+    sunDir: { value: new THREE.Vector3(...M.sunDir) }, sunXZ: { value: new THREE.Vector2(...M.sunXZ) }, glow: { value: glow },
+    sunColor: { value: new THREE.Vector3(...M.sunRGB.map((v) => (sMax > 1e-6 ? v / sMax : 0))) },
+    cA: { value: new THREE.Vector4(C.ALT_M / C.SIZE_M, C.T, C.SOFT, C.MIN_SIN) },
+    cB: { value: new THREE.Vector4(C.OFFSET[0] / C.SIZE_M, C.OFFSET[1] / C.SIZE_M, C.OCTAVES, 0) }, cH: { value: new THREE.Vector2(...C.HORIZON) },
+    cSun: { value: new THREE.Vector3(...M.sunCloud) }, cK: { value: new THREE.Vector4(C.SUN, C.SILVER, C.G, C.AMBIENT) },
+    cK2: { value: new THREE.Vector2(C.BASE_DARK, C.OPACITY) }, skyMean: { value: new THREE.Vector3(...M.skyMean) },
+    nightK: { value: M.nightK }, nZen: { value: new THREE.Vector3(...N.ZENITH) }, nGlow: { value: new THREE.Vector3(...N.GLOW) }, nGS: { value: N.GLOW_SINE },
+  };
+}
+const momentDefines = (below, hz) => ({ NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0, ...(below && hz > 0 ? { HZ_MEET: hz.toFixed(5) } : {}) });
+// A moment's sky material is REFRESHED in place when the slider moves (its uniforms take the new values): a new material each step,
+// with the old one disposed, made three.js delete the program and compile it again, on the page's thread, at every step of a drag
+// (2026-12-18: shader compiles were the largest part of a slider step). Returns false when the material cannot take the new moment.
+function momentRefresh(mat, M, scale, below, glow, hz = 0) {
+  if (!mat || mat.name !== 'v2-moment-sky' || JSON.stringify(mat.defines) !== JSON.stringify(momentDefines(below, hz))) return false;
+  const u = momentUniforms(M, scale, below, glow);
+  for (const k in u) { const d = mat.uniforms[k], v = u[k].value; if (v && typeof v === 'object' && !v.isTexture && d.value && d.value.copy) d.value.copy(v); else d.value = v; }
+  return true;
+}
+function momentMaterial(M, scale, below, glow, hz = 0) {
   return new THREE.ShaderMaterial({
     name: 'v2-moment-sky',
-    uniforms: {
-      tab: { value: momentTex }, scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
-      sunDir: { value: new THREE.Vector3(...M.sunDir) }, sunXZ: { value: new THREE.Vector2(...M.sunXZ) }, glow: { value: glow },
-      sunColor: { value: new THREE.Vector3(...M.sunRGB.map((v) => (sMax > 1e-6 ? v / sMax : 0))) },
-      cA: { value: new THREE.Vector4(C.ALT_M / C.SIZE_M, C.T, C.SOFT, C.MIN_SIN) },
-      cB: { value: new THREE.Vector4(C.OFFSET[0] / C.SIZE_M, C.OFFSET[1] / C.SIZE_M, C.OCTAVES, 0) }, cH: { value: new THREE.Vector2(...C.HORIZON) },
-      cSun: { value: new THREE.Vector3(...M.sunCloud) }, cK: { value: new THREE.Vector4(C.SUN, C.SILVER, C.G, C.AMBIENT) },
-      cK2: { value: new THREE.Vector2(C.BASE_DARK, C.OPACITY) }, skyMean: { value: new THREE.Vector3(...M.skyMean) },
-      nightK: { value: M.nightK }, nZen: { value: new THREE.Vector3(...N.ZENITH) }, nGlow: { value: new THREE.Vector3(...N.GLOW) }, nGS: { value: N.GLOW_SINE },
-    },
-    defines: { NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0, ...(below && hz > 0 ? { HZ_MEET: hz.toFixed(5) } : {}) },
+    uniforms: momentUniforms(M, scale, below, glow),
+    defines: momentDefines(below, hz),
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -649,8 +669,11 @@ function applyMoment(spec, rawTab) {
   // the sky table -> a half-float texture (linear, so the dome interpolates it)
   const { NPHI, NEL } = SKY_TABLE, half = new Uint16Array(M.tab.length);
   for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(M.tab[i], 65000));
-  if (momentTex) momentTex.dispose();
-  momentTex = new THREE.DataTexture(half, NPHI, NEL, THREE.RGBAFormat, THREE.HalfFloatType);
+  if (momentTex && params.get('skyrefresh') !== '0' && momentTex.image.data.length === half.length) momentTex.image.data.set(half);   // (same texture: see momentRefresh)
+  else {
+    if (momentTex) momentTex.dispose();
+    momentTex = new THREE.DataTexture(half, NPHI, NEL, THREE.RGBAFormat, THREE.HalfFloatType);
+  }
   momentTex.minFilter = momentTex.magFilter = THREE.LinearFilter; momentTex.wrapS = momentTex.wrapT = THREE.ClampToEdgeWrapping;
   momentTex.needsUpdate = true;
   // the sun
@@ -715,10 +738,20 @@ function applyMoment(spec, rawTab) {
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
   const old = dome.material, keep = (x) => LIGHT_B_SKY && (x === LIGHT_B_SKY.dome || x === LIGHT_B_SKY.env);
   const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow, hz) => momentMaterial(M, sc, below, glow, hz);
-  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET));
-  if (!keep(old)) old.dispose();
+  // the model sky's two materials are refreshed in place, not made anew (momentRefresh); ?skyrefresh=0 = new ones each time, as before
+  const refresh = !R && !SKY_KEY && params.get('skyrefresh') !== '0';
+  const domeArgs = [domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET)];
+  if (refresh && !keep(old) && momentRefresh(old, M, ...domeArgs)) dome.material = old;
+  else if (refresh && keep(old) && momentRefresh(momentSpare, M, ...domeArgs)) { dome.material = momentSpare; momentSpare = null; }
+  else {
+    dome.material = SKY_KEY ? skyKeyMaterial() : mat(...domeArgs);
+    if (!keep(old)) old.dispose();
+  }
   if (scene.environment && !keep(scene.environment)) scene.environment.dispose();
-  scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
+  if (refresh) {
+    if (!momentRefresh(envMoment, M, mirrorScale, groundMirror, 0)) { if (envMoment) envMoment.dispose(); envMoment = mat(mirrorScale, groundMirror, 0); }
+    scene.environment = envFrom(envMoment, true);
+  } else scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
   const sh = new THREE.SphericalHarmonics3(), basis = new Array(9).fill(0), v = new THREE.Vector3(), add = new THREE.Vector3();
   dirs.forEach((d, k) => {
     const S = skyVals[k];
@@ -1091,6 +1124,40 @@ function nightGlass(obj) {
 }
 // a moment that lights the city after load: the plain buildings' program and every loaded tile's glass take the lights in (once)
 nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); dirty = true; };
+// The evening's programs are built as soon as a visitor reaches for the time-of-day slider (pointer over it, a touch, the keyboard),
+// not when the drag gets there. Two changes give every lit material in the city a new program: the lit windows (nightLive) and the
+// sun going below the horizon (sun.castShadow off: three.js's program differs with and without the sun's shadow). Built on the way,
+// they held the page for 0.5-1.6 s as a drag crossed sundown (2026-12-18). Here both are compiled in parallel by the driver
+// (renderer.compileAsync, once with the sun's shadow and once without; three.js keeps both on each material) while the canvas keeps
+// its last picture (nightHold). Until lightsK > 0 the windows add zero (NIGHT_W = 0): the picture is the same pixels.
+// ?nightpre=0 = built on the way, as before.
+let nightHold = false;
+function precompileNight() {
+  if (nightLive || params.get('nightpre') === '0') return;
+  nightLive = true; nightLiveHook();
+  nightHold = true;
+  const done = () => { nightHold = false; dirty = true; };
+  // three steps, each its own task (one block of ~360 ms here before): the city with the sun's shadow, without it, and the moment
+  // sky's two materials (the dome, the mirror environment; kept for applyMoment: momentSpare) with sky.js's one-time calibration
+  const step = (f) => new Promise((ok) => setTimeout(() => { try { Promise.resolve(f()).then(ok, ok); } catch (e) { ok(); } }, 0));
+  const city = (c) => () => { const cast = sun.castShadow; sun.castShadow = c; const j = renderer.compileAsync(scene, camera); sun.castShadow = cast; return j; };
+  const skies = () => {
+    if (REAL_SKY || SKY_KEY || params.get('skyrefresh') === '0') return null;
+    const Mw = buildMoment({ az: LOOK.SUN_AZIMUTH_DEG, el: 0 }, LOOK, ORIGIN, lin255, new Float32Array(SKY_TABLE.NPHI * SKY_TABLE.NEL * 4));
+    const z = [0, 0, 0];
+    // each where it is drawn (a program differs with the scene's fog and the target's tone mapping): the environment through envFrom
+    // (its picture thrown away), the dome in the scene
+    if (!envMoment) envMoment = momentMaterial(Mw, z, z, 0);
+    envFrom(envMoment, true).dispose();
+    momentSpare = momentMaterial(Mw, z, z, 0, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET));
+    const was = dome.material; dome.material = momentSpare;
+    const j = renderer.compileAsync(scene, camera);
+    dome.material = was;
+    return j;
+  };
+  step(city(sun.castShadow)).then(() => step(city(!sun.castShadow))).then(() => step(skies)).then(done, done);
+  setTimeout(done, 4000);   // (never hold the picture longer than this)
+}
 // The facade pattern's filter, shared by the plain buildings' windows and the Blender glass's lit storeys at night:
 // pulseF(x, w, a, b) = the pulses [a, b] of a pattern with period 1, filtered over a footprint w and faded to their share b - a
 // where the pattern nears a pixel (LOOK.FACADE.FADE_PX)
@@ -1594,6 +1661,7 @@ function setTimeOfDay(t, rawTab) {   // rawTab: the moment's sky table, drawn by
         skyW.onmessage = (e) => { busy = false; setTimeOfDay(e.data.id, e.data.tab); send(); };
         skyW.onerror = () => { skyW = null; busy = false; };   // falls back to the page's thread below
       }
+      for (const ev of ['pointerenter', 'pointerdown', 'focusin']) panel.addEventListener(ev, precompileNight, { passive: true });
       const apply = () => { if (want != null) { setTimeOfDay(want); want = null; } };
       slider.addEventListener('input', () => {
         const first = want == null; want = +slider.value;
@@ -1789,6 +1857,7 @@ function frame(now) {
   // on the owner's Mac each live frame under the film held the film up (measured 2026-11-12: 234 of 757 film frames dropped,
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
+  if (nightHold) return;   // the night programs are compiling (precompileNight): the canvas keeps its last picture, what changed stays marked
   if (glide) {
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
       if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }

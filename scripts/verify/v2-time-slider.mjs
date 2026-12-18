@@ -15,6 +15,7 @@
  *      thread a one-second drag froze the page for 15 s, median frame 160-215 ms; with the worker 2.5 s, median 20 ms; 2026-12-18).
  *      ?skyworker=0 (V2_QUERY=skyworker=0) is the old path and fails this.
  *   3. back at the top the frame is Light B again: no pixel differs by more than TOL from the frame before any move.
+ *   1b. after the visitor reaches for the slider, a drag across sundown builds no shader program (see the step).
  * Fails on the old page (no slider, no setTimeOfDay): git stash, or run it against main.
  * Runs on any renderer (it reads colours, not speed).
  */
@@ -65,6 +66,24 @@ const api = await page.evaluate(() => typeof window.__v2.setTimeOfDay === 'funct
 check(api, '__v2.setTimeOfDay exists');
 if (!ui || !api) { console.log('FAIL the page has no time of day'); await browser.close(); process.exit(1); }
 const day = await frame('day');
+
+// 1b. a drag across sundown builds no shader program on the way (2026-12-18). Two changes give every lit material in the city a new
+//     program: the lit windows and the sun's shadow going off below the horizon; and each step made the sky's two materials anew (a
+//     disposed material's program is deleted). Built during the drag, they froze it 0.6-1.6 s here at sundown. Now they are built
+//     when the visitor reaches for the slider (pointerenter) and the sky's materials are refreshed in place: after the reach, a drag
+//     from the afternoon to night adds no program. ?nightpre=0 or ?skyrefresh=0 (V2_QUERY) is the old path and fails this.
+await page.evaluate(() => document.getElementById('tod-panel').dispatchEvent(new PointerEvent('pointerenter')));
+const progIds = () => page.evaluate(() => window.__v2.renderer.info.programs.map((x) => x.id));
+let ids0 = await progIds();
+for (let i = 0; i < 20; i++) { await page.waitForTimeout(500); const n = await progIds(); if (n.length === ids0.length && i > 3) break; ids0 = n; }
+await page.evaluate(async () => {
+  const s = document.getElementById('tod-slider');
+  for (let i = 0; i <= 30; i++) { s.value = String(0.4 + 0.6 * i / 30); s.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 30)); }
+});
+for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); const m = await page.evaluate(() => window.__v2.moment()); if (m && m.name === 'tod:1.00') break; }
+await page.evaluate(() => window.__v2.redraw && window.__v2.redraw()); await page.waitForTimeout(1500);
+const added = (await page.evaluate(() => window.__v2.renderer.info.programs.map((x) => x.id + ' ' + (x.name || '-')))).filter((x) => !ids0.includes(+x.split(' ')[0]));
+check(added.length === 0, `a drag across sundown after the reach builds no program (${added.length} new${added.length ? ': ' + added.slice(0, 4).join(', ') : ''})`);
 
 // 2. the visitor's path: the slider moved to the bottom
 await page.evaluate(() => { const s = document.getElementById('tod-slider'); s.value = '1'; s.dispatchEvent(new Event('input', { bubbles: true })); });
