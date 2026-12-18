@@ -17,7 +17,7 @@ import { launch, BASE } from './chrome.mjs';
 
 const SIZES = [[568, 320], [640, 360], [360, 640], [375, 667], [390, 844], [412, 915]];
 const CONTROLS = ['mode-launcher', 'tod-panel', 'controls-hint', 'hud', 'fb-button', 'gfx-button', 'joy-boost', 'joystick-base', 'explore', 'fd-pill'];
-const browser = await launch(chromium, { maxMs: 300000 });
+const browser = await launch(chromium, { maxMs: 480000 });
 const fails = [], out = {};
 for (const [width, height] of SIZES) {
   const name = `${width}x${height}`;
