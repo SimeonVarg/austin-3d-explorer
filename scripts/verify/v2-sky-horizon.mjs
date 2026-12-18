@@ -39,6 +39,10 @@
  *      purple (zenith red / green 1.53 against the photo's 0.85, log-RMS 0.46): the slider's dusk lit the whole city plum
  *      (2026-12-18). LOOK.MOMENT.OZONE_RGB (red's ozone as a screen's red channel sees it, fitted): 0.28. VERIFY_OZONE=ref runs the old numbers
  *      (or a JSON list of three to try others).
+ *  10. no green sky on the visitor's slider: from sun 30 deg down to 1 deg (azimuth 245), at five headings and 0.5-15 deg up, green
+ *      over the larger of red and blue <= MAX_GREEN. With LOOK.MOMENT.SECOND_ORDER only below 8 deg of sun, the slider's golden hour
+ *      (sun 11) drew the sky over the skyline and the whole haze olive green (1.22; 2026-12-18). Steps 1-6 and 5 now draw the table
+ *      with the app's own arguments (momentTableArgs): before, they left SECOND_ORDER out and measured a sky the app never drew.
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';
@@ -47,6 +51,10 @@ import { launch, BASE } from './chrome.mjs';
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
 const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5, MIN_SUNDOWN_BG = 0.3, MAX_DUSK_TINT = 0.38;
+// MAX_GREEN: real clear skies hold green <= max(red, blue) (the CC0 skies here: <= 1.0). SECOND_ORDER only at sundown: 1.22 (the slider's
+// golden hour an olive haze, 2026-12-18); at every sun height: 1.10. The rest (a faint band where the yellow low sky meets the blue one)
+// is open: the limit stops it getting worse, it does not call it right.
+const MAX_GREEN = 1.12;
 const root = BASE.replace(/\/$/, '');
 const browser = await launch(chromium, { maxMs: 300000 });
 const page = await (await browser.newContext()).newPage();
@@ -55,10 +63,10 @@ await page.route(`${root}/v2/__sky-horizon.html`, (r) => r.fulfill({ contentType
   '<!doctype html><script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script><body></body>' }));
 await page.goto(`${root}/v2/__sky-horizon.html`, { waitUntil: 'load', timeout: 120000 });
 const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
-  const { skyTable, tableAt, setOzone } = await import('./sky.js');
+  const { skyTable, tableAt, setOzone, momentTableArgs } = await import('./sky.js');
   const { LOOK } = await import('./look.js');
   if (ozoneRef) LOOK.MOMENT.OZONE_RGB = ozoneRef === 'ref' ? null : JSON.parse(ozoneRef);
-  setOzone(LOOK.MOMENT.OZONE_RGB);   // (buildMoment does this; steps 1-6 call skyTable directly)
+  setOzone(LOOK.MOMENT.OZONE_RGB);   // (buildMoment does this; steps 1-6 call skyTable directly, with the app's own arguments)
   const skies = (await (await fetch('./data/sky/skies.json')).json()).skies;
   const D = Math.PI / 180, ELS = [1, 3, 6, 10, 20, 30, 45, 60, 80], AZS = [180, 90];
   const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -90,7 +98,7 @@ const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
       const m = c.map((a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; });
       return [m[0] / m[1], m[2] / m[1]];
     };
-    const tab = skyTable(s.sun.el_deg, LOOK.MOMENT.HAZE, LOOK.MOMENT.MULTI_SCATTER, LOOK.MOMENT.MULTI_HORIZON, LOOK.MOMENT.MULTI_HORIZON_POW);
+    const tab = skyTable(...momentTableArgs({}, LOOK, s.sun.el_deg));
     const appC = (az, el) => tableAt(tab, [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], [1, 0]);
     const app = (az, el) => Y(appC(az, el));
     const appTint = (az, el) => { const c = appC(az, el); return [c[0] / c[1], c[2] / c[1]]; };
@@ -116,7 +124,7 @@ const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
   // 5. after sunset, toward the hero camera's heading
   const { sunPosition, austinToUtc, buildMoment } = await import('./sky.js');
   const sp = sunPosition(austinToUtc('2026-12-17T17:40'), 30.26832, -97.74572), b = (360 - 9.2) * D;
-  const MO = LOOK.MOMENT, dt = skyTable(sp.el, MO.HAZE, MO.MULTI_SCATTER, MO.MULTI_HORIZON, MO.MULTI_HORIZON_POW, MO.SHADOW_FILL ?? 0);
+  const dt = skyTable(...momentTableArgs({}, LOOK, sp.el));
   const sunXZ = [Math.sin(sp.az * D), -Math.cos(sp.az * D)];
   const dusk = (el) => Y(tableAt(dt, [Math.sin(b) * Math.cos(el * D), Math.sin(el * D), -Math.cos(b) * Math.cos(el * D)], sunXZ));
   // 7. the city's lights at that sunset
@@ -142,7 +150,16 @@ const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
     const a = tableAt(bm.tab, [Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), -Math.cos(az * D) * Math.cos(el * D)], bm.sunXZ);
     tint.push({ az, el, photo: [p[0] / p[1], p[2] / p[1]], app: [a[0] / a[1], a[2] / a[1]] });
   }
-  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) }, lightsK, sundown, tint, ozone: LOOK.MOMENT.OZONE_RGB };
+  // 10. no green sky on the slider's way down (sun 30 -> 1 deg at azimuth 245), any heading, 0.5-15 deg up
+  let green = { g: 0 };
+  for (const el0 of [30, 22, 16, 11, 8, 5, 3, 1]) {
+    const m = buildMoment({ az: 245, el: el0 }, LOOK, { lat: 30.26832, lon: -97.74572 }, lin);
+    for (const head of [-9.2, 30, 90, 150, 200]) for (const el of [0.5, 1, 3, 6, 10, 15]) {
+      const c = tableAt(m.tab, [Math.sin(head * D) * Math.cos(el * D), Math.sin(el * D), -Math.cos(head * D) * Math.cos(el * D)], m.sunXZ);
+      const g = c[1] / Math.max(c[0], c[2]); if (g > green.g) green = { g, sun: el0, head, el };
+    }
+  }
+  return { out, ELS, mh: LOOK.MOMENT.MULTI_HORIZON, mhp: LOOK.MOMENT.MULTI_HORIZON_POW, dusk: { el: sp.el, r: dusk(1) / dusk(10) }, lightsK, sundown, tint, green, ozone: LOOK.MOMENT.OZONE_RGB };
 }, [TINT_ELS, process.env.VERIFY_OZONE || null]);
 await browser.close();
 
@@ -175,6 +192,8 @@ if (!(r.sundown.bg >= MIN_SUNDOWN_BG)) fails.push(`at sundown the sky over the s
   console.log(`dusk (sun -4 deg) against the CC0 blue hour: tint log-RMS ${tErr.toFixed(3)} (limit ${MAX_DUSK_TINT}); zenith r/g, b/g app ${z.app.map((v) => v.toFixed(2)).join(',')} photo ${z.photo.map((v) => v.toFixed(2)).join(',')}; ozone ${JSON.stringify(r.ozone)}`);
   if (!(tErr <= MAX_DUSK_TINT)) fails.push(`the dusk sky's colour is off a real blue hour: log-RMS ${tErr.toFixed(3)} > ${MAX_DUSK_TINT} (zenith r/g ${z.app[0].toFixed(2)} vs ${z.photo[0].toFixed(2)}: a purple dusk)`);
 }
+console.log(`the greenest sky on the slider's way down: green / max(red, blue) ${r.green.g.toFixed(3)} at sun ${r.green.sun} deg, heading ${r.green.head}, ${r.green.el} deg up (limit ${MAX_GREEN}; the CC0 skies <= 1.0)`);
+if (!(r.green.g <= MAX_GREEN)) fails.push(`a green sky on the slider: green / max(red, blue) ${r.green.g.toFixed(3)} > ${MAX_GREEN} at sun ${r.green.sun} deg, heading ${r.green.head}, ${r.green.el} deg up (an olive golden hour)`);
 const err = Math.sqrt(e2 / n), awayErr = Math.sqrt(a2 / an);
 console.log(`the sky away from the sun, over its light: log-RMS error ${awayErr.toFixed(3)} over ${an} points (limit ${MAX_AWAY_ERR})`);
 if (!(awayErr <= MAX_AWAY_ERR)) fails.push(`the sky away from the sun is off for its light: log-RMS ${awayErr.toFixed(3)} > ${MAX_AWAY_ERR} (a slate sky looking away from the sun at a clock moment)`);

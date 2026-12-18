@@ -111,14 +111,16 @@ export function sunTransmittance(elDeg, haze) {
 // Single scattering alone darkens the last few degrees above the horizon, where the long path's own extinction eats the light; real
 // clear skies do not (see LOOK.MOMENT.MULTI_HORIZON). The light ADDED to a long path is the path's own in-scattered light, so it
 // keeps that colour: an earlier form added the sky's MEAN colour instead, which at a low sun is orange and greyed the blue zenith.
-export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0, sa = 0) {
+// `sd` = [strength, power]: the same second bounce at any sun height, x (the view path's opacity) ^ power (LOOK.MOMENT.SECOND_ORDER_DAY).
+export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0, sa = 0, sd = null) {
   const { NPHI, NEL, VIEW_STEPS, SUN_STEPS } = SKY_TABLE;
   const out = new Float32Array(NPHI * NEL * 4);
   const se = sunElDeg * D2R, s = [Math.cos(se), Math.sin(se), 0];
   const r0 = ATM.RE + ATM.H0, g = ATM.G, g2 = g * g;
-  const op = mh > 0 ? new Float32Array(NPHI * NEL) : null;
+  const sdK = sd && sd[0] > 0 ? sd[0] : 0, sdP = sd ? sd[1] : 1;
+  const op = mh > 0 || sdK > 0 ? new Float32Array(NPHI * NEL) : null;
   const sh = sf > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // per direction: the scattering seen along its path in the earth's shadow
-  const sl = sa > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // ...and along its sunlit part (LOOK.MOMENT.SECOND_ORDER)
+  const sl = sa > 0 || sdK > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // ...and along its sunlit part (LOOK.MOMENT.SECOND_ORDER)
   for (let j = 0; j < NEL; j++) {
     const el = (j / (NEL - 1)) ** 2 * (Math.PI / 2);
     for (let i = 0; i < NPHI; i++) {
@@ -150,18 +152,22 @@ export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0, sa = 0
       }
       const o = (j * NPHI + i) * 4;
       for (let c = 0; c < 3; c++) out[o + c] = ATM.BR[c] * pR * accR[c] + ATM.BM * haze * pM * accM[c];
-      if (mh > 0) op[j * NPHI + i] = 1 - trans([dR, dM, dO], haze, 1);   // the path's opacity (green)
+      if (op) op[j * NPHI + i] = 1 - trans([dR, dM, dO], haze, 1);   // the path's opacity (green)
       if (sh) for (let c = 0; c < 3; c++) sh[o + c] = ATM.BR[c] * shR[c] + ATM.BM * haze * shM[c];
       if (sl) for (let c = 0; c < 3; c++) sl[o + c] = ATM.BR[c] * slR[c] + ATM.BM * haze * slM[c];
     }
   }
-  if (op) for (let k = 0; k < NPHI * NEL; k++) { const gain = 1 + mh * op[k] ** mhp; for (let c = 0; c < 3; c++) out[k * 4 + c] *= gain; }
+  const opRaw = sdK > 0 ? op.slice() : null;   // (before the gain below: sl's weight is the path's opacity, not its brightening)
+  if (op && mh > 0) for (let k = 0; k < NPHI * NEL; k++) { const gain = 1 + mh * op[k] ** mhp; for (let c = 0; c < 3; c++) out[k * 4 + c] *= gain; }
   // After sunset the air near the ground is in the earth's shadow, and single scattering draws it BLACK: a black band above the
   // horizon at dusk (2026-12-17, 17:40). It is lit by the sky above it: scattering x the lit sky's mean radiance x sf (an isotropic
   // second bounce; 0.5 = the upper half of the sphere). In daylight no point of the table is in shadow, so day skies do not change.
   if (sh || sl) {
     const mean = skyMeanOf(out);
-    for (let k = 0; k < NPHI * NEL * 4; k++) if ((k & 3) < 3) out[k] += ((sh ? sf * sh[k] : 0) + (sl ? sa * sl[k] : 0)) * mean[k & 3];
+    for (let k = 0; k < NPHI * NEL * 4; k++) if ((k & 3) < 3) {
+      const a = sa + (sdK > 0 ? sdK * opRaw[k >> 2] ** sdP : 0);
+      out[k] += ((sh ? sf * sh[k] : 0) + (sl ? a * sl[k] : 0)) * mean[k & 3];
+    }
   }
   // A cheap stand-in for multiple scattering: the sky's own mean LUMINANCE x ms added to every direction, in that direction's own
   // colour. (Adding the mean's colour, as a first form did, turned the sky grey away from the sun: the mean holds the white halo round
@@ -279,7 +285,7 @@ export function momentTableArgs(spec, LOOK, el) {
   const MO = LOOK.MOMENT;
   const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW, sf = spec.sf ?? MO.SHADOW_FILL;
   const SO = MO.SECOND_ORDER || [0, 0, 0], sa = (spec.sa ?? SO[0]) * (1 - THREE.MathUtils.smoothstep(el, SO[1], SO[2]));
-  return [el, spec.haze ?? MO.HAZE, ms, mh, mhp, sf, sa];
+  return [el, spec.haze ?? MO.HAZE, ms, mh, mhp, sf, sa, MO.SECOND_ORDER_DAY || null];
 }
 export function buildMoment(spec, LOOK, ORIGIN, lin255, rawTab) {
   const MO = LOOK.MOMENT;
@@ -294,7 +300,7 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255, rawTab) {
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
   const [, , ms, mh, mhp, sf, sa] = momentTableArgs(spec, LOOK, el);
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
-  const ref = calibration(LOOK, lin255, ms, mh, mhp, spec.dm ?? MO.DOME_HAZE_MATCH ?? 0);
+  const ref = calibration(LOOK, lin255, ms, mh, mhp, spec.dm ?? MO.DOME_HAZE_MATCH ?? 0, MO.SECOND_ORDER_DAY || null);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
@@ -322,11 +328,11 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255, rawTab) {
 }
 
 let calibCache = null;
-function calibration(LOOK, lin255, ms, mh, mhp, dm) {
-  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, LOOK.MOMENT.REAL.FOG_SINE, BO]);
+function calibration(LOOK, lin255, ms, mh, mhp, dm, sd) {
+  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, sd, LOOK.MOMENT.REAL.FOG_SINE, BO]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
-  const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp);
+  const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp, 0, 0, sd);   // (with the day's second bounce: the default day stays Light B)
   const stops = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
   const stopAt = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
   const sunXZ = [Math.sin(R.AZ * D2R), -Math.cos(R.AZ * D2R)];

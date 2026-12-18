@@ -66,6 +66,13 @@ export const LOOK = {
     // 2026-12-18); the air there is also lit by the whole sky, whose zenith is still blue (b/g 0.01 -> 0.89, 2.7 x brighter). By day
     // MULTI_SCATTER is the fitted stand-in (v2-sky-horizon steps 1 and 6), so this is off above the second number. [0, 0, 0] = off.
     SECOND_ORDER: [0.5, 0, 8],
+    // ...and at EVERY sun height, along long paths only: [strength, power], x (1 - the view path's green transmittance) ^ power, so the
+    // high sky keeps its own colour (2026-12-18, s57). Without it the low sky away from a low sun went GREEN: at the slider's golden hour
+    // (sun 11) north at 3 deg r/g 0.88, b/g 0.75, and the haze from it olive over the whole city, because MULTI_SCATTER keeps each
+    // direction's own single-scattered colour (yellow low, blue high: their mix is green). Fitted to the CC0 golden_hour and
+    // clear_afternoon skies' tint away from the sun at 1-40 deg (log-RMS 0.135 -> 0.047, 0.108 -> 0.057). The same strength on the
+    // whole path (no power) greyed the zenith of the low-sun cirrus sky (b/g 1.16 vs 1.86, v2-sky-horizon step 4). null = off.
+    SECOND_ORDER_DAY: [6, 2],
     // Ozone absorption (per metre at the layer's peak), red / green / blue; sky.js ATM.BO is the reference's 680 / 550 / 440 nm. A
     // screen's red channel sees mostly 590-630 nm, the top of ozone's Chappuis band, where ozone absorbs ~3 x what it does at 680 nm
     // (Bruneton's cross-sections averaged over the sRGB red channel, CIE 1931, a 5800 K sun: 1.98e-6). With 680 nm, ozone took green
