@@ -1193,7 +1193,7 @@ nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); 
 // its last picture (nightHold). Until lightsK > 0 the windows add zero (NIGHT_W = 0): the picture is the same pixels.
 // ?nightpre=0 = built on the way, as before.
 // Only what is on screen is built ahead (2026-12-18, s60): renderer.compile walks EVERY mesh in the scene, shown or not, so the whole
-// scene was ~90 programs (the loaded tiles off screen, the far copies hidden behind their full models, ...) where the view draws ~15.
+// scene was ~90 programs (the loaded tiles off screen, the far copies hidden behind their full models, ...) where the view draws ~20.
 // On a phone, where the touch and the drag come together, that froze the picture for 4-6 s here at the start of the drag. A mesh
 // that comes on screen later builds its evening program when it is first drawn, as every program did before. ?nightpre=all = the
 // whole scene, as before.
@@ -1202,8 +1202,10 @@ function onScreen(root, cam) {
   prePM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   preFrustum.setFromProjectionMatrix(prePM, cam.coordinateSystem, cam.reversedDepth);
   const list = [];
+  // shown, or hidden by day and shown by the evening (userData.evening: the street lights). Not every hidden one: the far copies
+  // hidden in view alone were ~70 programs.
   const visit = (o) => {
-    if (!o.visible) return;
+    if (!o.visible && !o.userData.evening) return;
     if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material && (!o.frustumCulled || preFrustum.intersectsObject(o))) list.push(o);
     for (const c of o.children) visit(c);
   };

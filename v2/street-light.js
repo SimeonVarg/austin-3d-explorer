@@ -160,7 +160,7 @@ varying float vAmp;`)
     g.setAttribute('iEdge', new THREE.InstancedBufferAttribute(d.edge, 1));
     g.instanceCount = d.cls.length;
     mesh = new THREE.Mesh(g, mat);
-    mesh.name = 'street light'; mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.castShadow = false; mesh.receiveShadow = false;
+    mesh.name = 'street light'; mesh.userData.evening = true; mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.castShadow = false; mesh.receiveShadow = false;
     stats.lamps = d.cls.length; stats.tris = d.cls.length * 2;
     mesh.onBeforeRender = (r) => {
       const rt = r.getRenderTarget();
@@ -171,7 +171,7 @@ varying float vAmp;`)
       const hg = new THREE.BufferGeometry();
       hg.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); hg.setAttribute('iCls', new THREE.BufferAttribute(d.cls, 1));
       hMesh = new THREE.Points(hg, hMat);
-      hMesh.name = 'street lamp heads'; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
+      hMesh.name = 'street lamp heads'; hMesh.userData.evening = true; hMesh.frustumCulled = false; hMesh.renderOrder = 6; hMesh.castShadow = false; hMesh.receiveShadow = false;
       // the water's mirror shows the heads (v2/water.js): a night lake carries the shore's lights, at the light the screen clips
       hMesh.userData.reflect = true;
       hMesh.onBeforeRender = (r, s, cam) => { mesh.onBeforeRender(r); uGain.value = cam.userData.waterMirror ? (H.MIRROR_GAIN ?? 1) : 1; };
@@ -179,7 +179,8 @@ varying float vAmp;`)
     }
     update();
   }
-  // per frame: the night and white balance of the moment; by day the mesh is not drawn at all
+  // per frame: the night and white balance of the moment; by day the mesh is not drawn at all (userData.evening: main.js's
+  // precompileNight builds its program ahead though it is hidden)
   function update() {
     if (L.COLOR !== cHex) { cHex = L.COLOR; c.set(cHex).convertSRGBToLinear(); lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
     const M = night(), k = M && M.lightsK > 0 ? M.lightsK : 0, wb = (M && M.wb) || [1, 1, 1];
