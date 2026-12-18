@@ -124,3 +124,8 @@ body.moving .v2-label { pointer-events: none; }
 }
 /* a ?moment= page has no slider (main.js hides it: it would do nothing there); style.css's #tod-panel display:flex beat [hidden] */
 #tod-panel[hidden] { display: none; }
+/* On a phone held upright the slider stood at mid-height on the right, over the skyline of the opening view (it hid 111 Congress
+   and the towers right of it). The top of that view is plain sky: it sits there, level with Explore (2026-12-18). */
+@media (max-width: 600px) and (orientation: portrait) {
+  #tod-panel { top: calc(14px + var(--safe-top)); transform: none; }
+}
