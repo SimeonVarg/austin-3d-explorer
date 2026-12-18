@@ -148,6 +148,22 @@ prove a rebuilt building there too (`v2-proof.mjs OUT --target waterline --views
 the city every visitor gets. A model's flight share can also be required
 (`--require 'blender:waterline@flight>=1.2'`; it fails today: Waterline owns 0 % of the flight as a model).
 
+## A rule job, not a building: downtown car parks wear apartment windows
+
+On a phone (390 x 844) the opening flight starts deeper inside downtown, and the largest plain block in its first picture is
+a 9-storey car park (w134807226, 3.1 % of the frame), drawn with the same apartment window grid as everything else.
+It is one of **55 downtown plain blocks that an OpenStreetMap parking garage covers** (30 % of the outline or more, the
+same test the outer districts use; 23 of them 20 m or taller): the Convention Center garages on 2nd and 5th Streets, the
+State garages N, P, Q and R, Brazos, Trinity, Guadalupe, Chase Tower, 700 Lavaca, the Capitol Visitors garage...
+Counted 2026-12-18 from the OpenStreetMap buildings and `data/outer/downtown_massing.json` on main a19d140e.
+
+The outer districts already have the rule (branch `studio-a/outer-garages`: the bake marks such a row `k: 'parking'` and
+`v2/city-worker.js` draws open garage decks between thin columns over a parapet). Downtown needs only the same tag in its
+bake, so one change fixes all 55 at once: a much cheaper job than one tower, and it reaches every view. **Trap, checked:**
+the 30 % test also catches towers that stand ON a garage base (The Whitley, 59 m, and Lavaca Plaza, 42 m, are in the 55).
+Tag only rows not much taller than the garage itself (its `building:levels` x 3 m), and look at every tagged row on the
+City aerial before shipping (the outer roof rule found 3 wrong of 13 that way).
+
 ## Job list: plain blocks, by weighted screen share
 
 Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
