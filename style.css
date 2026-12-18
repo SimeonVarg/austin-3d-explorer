@@ -2272,9 +2272,26 @@ body.gfx-open #mode-launcher,body.fb-open #mode-launcher{visibility:hidden}
 /* ...but under BOOST it still lay on the time slider's foot and on the end of the hint line (the slider is centred and 231px
    tall at 390px high; 2026-12-18, 844x390: 270 px2 on the slider; 667x375: 720 on the slider, 535 on the hint). Where the top row
    has room, the pill joins it, left of the two round buttons (16px edge + 44 + 8 + 44 + 8). */
-@media(max-height:520px) and (min-width:660px){#mode-launcher{top:calc(var(--launcher-top-short) + var(--safe-top));bottom:auto;right:calc(var(--launcher-right-short) + var(--safe-right))}}
+@media(max-height:520px){html #mode-launcher{top:calc(var(--launcher-top-short) + var(--safe-top));bottom:auto;right:calc(var(--launcher-right-short) + var(--safe-right))}}
 :root{--launcher-top-short:19px;--launcher-right-short:120px}
-@media(max-height:520px) and (min-width:660px) and (max-width:760px){#mode-launcher{padding:9px 11px;font-size:11px}} /* 667 wide: clear of the title by ~14px */
+@media(max-height:520px) and (max-width:760px){html #mode-launcher{padding:9px 11px;font-size:11px}} /* 667 wide: clear of the title by ~14px */
+/* Smaller sideways phones (2026-12-18): at 640x360 the centred title (to x 428) leaves no room for the pill (from x 430), so the
+   title gives way there, as explore.css already does below 601 px. At 568x320 the slider, centred, rose 11 px onto the settings
+   button and the hint ran 29 px under it: below 359 px of height the slider hangs under the top buttons and is a
+   little shorter, and the hint drops its BOOST part (the button names itself), as on an upright phone. */
+@media(max-height:520px) and (max-width:659px){#hud{display:none}}
+:root{--tod-short-slider:96px}
+@media(max-height:358px){
+  #tod-panel{top:calc(16px + var(--touch-min) + 8px + var(--safe-top));transform:none}
+  #tod-slider-wrap{height:var(--tod-short-slider)}#tod-slider{width:var(--tod-short-slider)}
+}
+@media(max-height:520px) and (max-width:600px){#controls-hint .hint-boost{display:none}
+  html.has-touch #controls-hint{max-width:calc(100vw - 2 * var(--tod-clear));overflow:hidden;text-overflow:ellipsis}}
+/* Short upright phones (360x640, 375x667): the centred slider's foot reached 432/445 px and "Switch modes" sat on it from 410/437.
+   There it hangs under the two stacked top buttons instead (16px + 2 x (button + 8px)); 390x844 and taller keep it centred. */
+@media(max-width:520px) and (max-height:740px){
+  #tod-panel{top:calc(16px + 2 * (var(--touch-min) + 8px) + var(--safe-top));transform:none}
+}
 #mode-dialog{margin:auto;width:min(710px,94vw);max-height:90dvh;overflow:auto;border:1px solid var(--load-border);border-radius:var(--load-radius);background:var(--load-bg);color:var(--load-ink);padding:26px;box-shadow:0 20px 70px #0008}#mode-dialog::backdrop{background:#050d14c9}.mode-header{display:flex;align-items:center;justify-content:space-between;gap:15px}.mode-header h2{font-size:24px}.mode-header button{font-size:27px;color:var(--load-ink);border:0;background:none;width:44px;height:44px;cursor:pointer}.mode-intro{font-size:13px;color:var(--load-muted);line-height:1.5;margin:10px 0 20px}.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mode-option{display:flex;align-items:start;gap:10px;padding:14px;border:1px solid var(--load-border);border-radius:10px;cursor:pointer}.mode-option:has(input:checked){border-color:var(--load-accent);background:var(--load-panel)}.mode-option input{margin-top:3px;accent-color:var(--load-accent)}.mode-option strong{display:block;font-size:14px}.mode-option small{display:block;color:var(--load-muted);font-size:12px;line-height:1.5;margin-top:6px}.mode-settings{display:flex;gap:16px;margin:20px 0}.mode-settings label{flex:1;font-size:12px;color:var(--load-muted)}.mode-settings select{display:block;width:100%;background:var(--load-panel);color:var(--load-ink);border:1px solid var(--load-border);border-radius:6px;padding:10px 6px;margin-top:7px}#mode-dialog :focus-visible,#load-city :focus-visible,#mode-launcher:focus-visible{outline:2px solid var(--load-accent);outline-offset:4px}
 .load-route{animation:load-route-pulse 2.5s ease-in-out infinite}@keyframes load-route-pulse{50%{opacity:.35}}
 @media(max-width:650px){#load-city{display:flex;flex-direction:column;gap:20px;padding:28px 0;width:90%;margin:auto}.load-eyebrow{margin-bottom:14px}#load-city h1{font-size:32px;max-width:340px}.load-subtitle{font-size:13px;margin-top:12px}.load-story .mvh-stack{max-width:320px;margin-top:0;margin-left:auto;margin-right:auto;--mvh-w:min(100%,320px)}.load-caption{text-align:center}.load-card{width:100%;padding:20px}#load-stages{gap:10px;font-size:11px}#load-estimate{margin-bottom:18px}.load-choice{margin-top:18px;padding-top:16px}.load-choice p{margin:7px 0 12px}#load-city footer{font-size:var(--load-small-min)}.mode-grid{grid-template-columns:1fr}#mode-dialog{padding:18px}.mode-settings{gap:8px}#mode-launcher{right:10px;padding:10px 14px;font-size:12px}}
