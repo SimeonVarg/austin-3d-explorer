@@ -6,7 +6,8 @@
 // What it draws (docs/night-reference-package.md 4.5, from the owner's night frames): under each lamp a soft pool, a Gaussian of
 // SIGMA spacings along the road (ACROSS_M metres across it, narrower, as a street head throws its light), so that along a kerb it is about 5x brighter under a lamp than midway and half as bright about a quarter of the
 // spacing out; where pools overlap the light adds. One splat per lamp: the light has no strip edges and no square ends, and it spills
-// softly past the kerb as a real pool does. The light is ADDED, scaled by the moment's night (nightK, 0 by day) and white balance, and
+// softly past the kerb as a real pool does. The light is ADDED, scaled by the city lights' ramp (lightsK: on from about sunset,
+// LOOK.MOMENT.NIGHT.LIGHTS_EL, as the 3D lamps and lit windows; 0 by day) and white balance, and
 // dimmed by the app's haze like everything else at that distance.
 //
 // Rule 15 (no shimmer, and not a blur): a pool smaller than a pixel would be hit or missed pixel by pixel and crawl in motion. So
@@ -181,7 +182,7 @@ varying float vAmp;`)
   // per frame: the night and white balance of the moment; by day the mesh is not drawn at all
   function update() {
     if (L.COLOR !== cHex) { cHex = L.COLOR; c.set(cHex).convertSRGBToLinear(); lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
-    const M = night(), k = M && M.nightK > 0 ? M.nightK : 0, wb = (M && M.wb) || [1, 1, 1];
+    const M = night(), k = M && M.lightsK > 0 ? M.lightsK : 0, wb = (M && M.wb) || [1, 1, 1];
     uni.uLight.value.set(c.r, c.g, c.b).multiplyScalar(L.LEVEL * k / Math.max(lum, 1e-6));
     const w = L.WB ?? 1;   // how much of the camera's white balance the light takes (0 = the lamps' own colour on screen)
     uni.uLight.value.x *= wb[0] ** w; uni.uLight.value.y *= wb[1] ** w; uni.uLight.value.z *= wb[2] ** w;
