@@ -5,7 +5,9 @@
 // 1,437-1,439 -> 1,295-1,314; time from the last building to the veil's "ready" 9.2-14.0 s -> 4.9-9.6 s.
 // Asserts, on one load of each order: (1) at most a quarter of the old order's slopes-apartments setFilters after the last
 // building stands (the few left are repairs: another pass rewrote a layer late, or a layer such as campus-storeys booted late), (2) every layer
-// ends with the same SET of clauses as the old order (nothing more and nothing less is hidden), (3) fewer tile parses.
+// ends with the same SET of clauses as the old order (nothing more and nothing less is hidden), (3) fewer parses of the sources that
+// were re-filtered late (heroes, Drag, Moody, west campus, places: one full pass each, 42 -> 21 tiles at this size).
+// The whole-load total is NOT asserted: it ranged 1,180-1,834 over identical loads on 2026-12-17.
 // Run: VERIFY_GL=hardware VERIFY_URL=http://127.0.0.1:8099 node scripts/verify/v1-early-hide.mjs   (?earlyhide=0 = old)
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
@@ -15,10 +17,10 @@ async function load(query) {
   const ctx = await browser.newContext({ viewport: { width: 2560, height: 1300 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
-    window.__ehLate = []; window.__ehParses = 0;
+    window.__ehLate = []; window.__ehParses = 0; window.__ehBy = {};
     const iv = setInterval(() => {
       const m = window.__map; if (!m || m.__eh) return; m.__eh = 1; clearInterval(iv);
-      m.on('data', (e) => { if (e.dataType === 'source' && e.tile) window.__ehParses++; });
+      m.on('data', (e) => { if (e.dataType === 'source' && e.tile) { window.__ehParses++; window.__ehBy[e.sourceId] = (window.__ehBy[e.sourceId] || 0) + 1; } });
       const set = m.setFilter.bind(m);
       m.setFilter = (...a) => {
         const A = window.slopesApartments, all = A?.data && A.count.names.length >= A.data.buildings.length;
@@ -30,15 +32,25 @@ async function load(query) {
   const t0 = Date.now();
   await page.goto(BASE + '/' + query, { waitUntil: 'commit' });
   while (!(await page.evaluate(() => !!window.__loading?.complete).catch(() => false))) {
-    assert.ok(Date.now() - t0 < 180000, `${query || 'default'}: the veil never became ready in 180 s`);
+    if (Date.now() - t0 >= 180000) {
+      const at = await page.evaluate(() => JSON.stringify({ last: (window.__loading?.history || []).slice(-3), light: !!window.CityLighting?.stats?.draws, built: window.slopesApartments?.count?.names?.length,
+        of: window.slopesApartments?.data?.buildings?.length, tiles: window.__map?.areTilesLoaded?.(), parses: window.__ehParses })).catch((e) => String(e));
+      assert.fail(`${query || 'default'}: the veil never became ready in 180 s; stuck at ${at}`);
+    }
     await page.waitForTimeout(500);
+  }
+  const by = await page.evaluate(() => ({ ...window.__ehBy }));
+  // Some layers (doorways, storey lines) boot a few seconds AFTER the veil lifts, in either order; their clauses come
+  // with them. Compare the end state once they are up, not a snapshot that caught one load half-way.
+  for (const t1 = Date.now(); Date.now() - t1 < 30000; await page.waitForTimeout(500)) {
+    if (await page.evaluate(() => !window.slopesApartments.hidden.missing.length && !!window.__map.getLayer('entrances-detail'))) break;
   }
   const r = await page.evaluate(() => {
     const flat = (f) => Array.isArray(f) && f[0] === 'all' ? f.slice(1).flatMap(flat) : [JSON.stringify(f)];
     const filters = {}; for (const l of window.__map.getStyle().layers) if (l.filter) filters[l.id] = flat(l.filter).sort();
     return { late: window.__ehLate, parses: window.__ehParses, filters, missing: window.slopesApartments.hidden.missing };
   });
-  r.s = ((Date.now() - t0) / 1000).toFixed(1);
+  r.s = ((Date.now() - t0) / 1000).toFixed(1); r.by = by;
   await ctx.close();
   return r;
 }
@@ -51,6 +63,16 @@ assert.ok(now.late.length * 4 <= old.late.length, 'at most a quarter of the old 
 assert.deepEqual(now.missing, [], 'every planned clause is applied');
 const ids = new Set([...Object.keys(old.filters), ...Object.keys(now.filters)]);
 const differ = [...ids].filter((id) => JSON.stringify(old.filters[id]) !== JSON.stringify(now.filters[id]));
-assert.deepEqual(differ, [], 'every layer ends with the same set of clauses in both orders');
-assert.ok(now.parses < old.parses, `fewer tile parses (${now.parses} vs ${old.parses})`);
-console.log(`PASS: hidden at the start, the same ${ids.size} layer filters at the end, ${old.parses - now.parses} fewer tile parses`);
+for (const id of differ) {
+  const o = new Set(old.filters[id] || []), n = new Set(now.filters[id] || []);
+  console.log(`${id}: only old ${JSON.stringify([...o].filter((c) => !n.has(c))).slice(0, 1500)}\n  only new ${JSON.stringify([...n].filter((c) => !o.has(c))).slice(0, 1500)}`);
+}
+assert.deepEqual(differ, [],'every layer ends with the same set of clauses in both orders');
+// The whole-load parse count swings by hundreds between identical loads (late layers, tiles re-requested by the opening
+// camera). The sources whose filters the models used to rewrite late drop by one full pass each (42 -> 21 at this size),
+// so count those, where the change acts.
+const HIT = ['austin-heroes', 'austin-drag', 'austin-moody', 'austin-westcampus', 'austin-places'];
+const sum = (r) => HIT.reduce((a, k) => a + (r.by[k] || 0), 0);
+console.log(`parses of ${HIT.join(', ')} until ready: old ${sum(old)}, new ${sum(now)}`);
+assert.ok(sum(now) < sum(old), `fewer parses of the re-filtered sources (${sum(now)} vs ${sum(old)})`);
+console.log(`PASS: hidden at the start, the same ${ids.size} layer filters at the end, ${sum(old) - sum(now)} fewer parses of the re-filtered sources`);
