@@ -15,9 +15,11 @@
  *      encoding gives 223.
  *   2. with the app's own fog colour the card must be the sky just above the horizon (the dome's horizon stop), per channel, within
  *      SEAM: that is the colour the far city and ground fade into.
- *   3. step 2 again at a clock moment just after sunset (?moment=2026-12-17T17:40, sun -2 deg). There the camera's auto-exposure is
- *      about x17, and the double encoding drew a glowing pink line on the horizon under a dark sky (215 against 56, 2026-12-17);
- *      by day (exposure ~1) the same fault is only a pale band, so a day-only check passes far too easily.
+ *   3. step 2 again with the model sky of a clock moment, by day (?moment=2026-12-17T13:00) and just after sunset (17:40, sun -2 deg).
+ *      At 17:40 the camera's auto-exposure is about x17, and the double encoding drew a glowing pink line on the horizon under a dark
+ *      sky (215 against 56, 2026-12-17); by day (exposure ~1) the same fault is only a pale band. And the model sky dims over its last
+ *      2-3 degrees, a darker line on top of the haze (13:00: 14 of 255; 17:40: 9) until LOOK.MOMENT.HORIZON_MEET faded it into the
+ *      haze: V2_QUERY=hzmeet=0 fails here.
  * Fails on the old shader: V2_QUERY=hazeenc=0 node scripts/verify/v2-haze-colour.mjs
  * Runs on any renderer (it reads colours, not speed).
  */
@@ -25,19 +27,16 @@ import fs from 'node:fs';
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
 
-// DUSK_SEAM: the haze is the sky at LOOK.MOMENT.REAL.FOG_SINE (1.15 deg up) and just after sunset the sky darkens steeply toward the
-// horizon (in the earth's shadow: 0.0028 at 1 deg, 0.0024 at 0.2 deg), a smooth step of ~9 of 255 in red, not a line; the double
-// encoding there is 161
-const LIM = { TOL: +(process.env.HAZE_TOL || 3), SEAM: +(process.env.HAZE_SEAM || 3), DUSK_SEAM: +(process.env.HAZE_DUSK_SEAM || 12) };
+const LIM = { TOL: +(process.env.HAZE_TOL || 3), SEAM: +(process.env.HAZE_SEAM || 3) };
 const HERO = { center: [-97.74572, 30.26832], zoom: 15.57, pitch: 81.6, bearing: -9.2 };   // the Lady Bird Lake shot
 const OUT = process.argv[2] || '';
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
-const DUSK = '2026-12-17T17:40';
+const MOMENTS = ['', '2026-12-17T13:00', '2026-12-17T17:40'];
 const browser = await launch(chromium, { maxMs: 1500000 });
 const errs = [];
 let fail = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fail++; };
-for (const moment of ['', DUSK]) {
+for (const moment of MOMENTS) {
 const page = await (await browser.newContext({ viewport: { width: 900, height: 560 }, deviceScaleFactor: 1 })).newPage();
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE.replace(/\/$/, '')}/v2/?intro=0&fade=0&adapt=0&steady=0${moment ? '&moment=' + moment : ''}${process.env.V2_QUERY ? '&' + process.env.V2_QUERY : ''}`, { waitUntil: 'load', timeout: 180000 });
@@ -70,14 +69,14 @@ const r = await page.evaluate(async (keep) => {
   return { hz, sky, own, grey, expect: +enc(0.5 * R.toneMappingExposure).toFixed(1), shot, camY: +cam.position.y.toFixed(0) };
 }, !!OUT);
 if (r.error) { console.log('FAIL', r.error); process.exit(1); }
-if (OUT && r.shot) fs.writeFileSync(`${OUT}/haze-hero${moment ? '-dusk' : ''}.png`, Buffer.from(r.shot.split(',')[1], 'base64'));
+if (OUT && r.shot) fs.writeFileSync(`${OUT}/haze-hero${moment ? '-' + moment.slice(11).replace(':', '') : ''}.png`, Buffer.from(r.shot.split(',')[1], 'base64'));
 const greyErr = Math.max(...r.grey.map((c) => Math.abs(c - r.expect)));
 const ref = r.sky;
 const seam = Math.max(...r.own.map((c, i) => Math.abs(c - ref[i])));
 console.log(JSON.stringify({ moment: moment || 'default', horizonRow: r.hz, camY: r.camY, sky: r.sky, haze: r.own, grey: r.grey, expect: r.expect }));
 // (at dusk the 0.5 grey x the exposure is past the tone map's shoulder, so only the seam is checked there)
 if (!moment) check(greyErr <= LIM.TOL, `a 0.5 grey haze draws as ${r.grey.join(',')} at 15.5 km, once-encoded is ${r.expect} (worst channel off by ${greyErr.toFixed(1)}, limit ${LIM.TOL})`);
-const lim = moment ? LIM.DUSK_SEAM : LIM.SEAM;
+const lim = LIM.SEAM;
 check(seam <= lim, `${moment ? 'at ' + moment + ' ' : ''}the haze at 15.5 km ${r.own.join(',')} against the sky just above the horizon ${ref.join(',')}: step ${seam.toFixed(1)} (limit ${lim})`);
 await page.context().close();
 }

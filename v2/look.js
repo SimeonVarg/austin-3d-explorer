@@ -66,6 +66,11 @@ export const LOOK = {
     // DOME_HAZE_MATCH_EL [none, full] (deg). Full down to sunset drew the city at 17:40 in a thick pink fog with a glowing line on the
     // horizon (2026-12-17).
     DOME_HAZE_MATCH: 1, DOME_HAZE_MATCH_EL: [0, 10],
+    // the visible sky's last HORIZON_MEET (sine; 0.02 = 1.15 deg, = REAL.FOG_SINE, where the haze colour is read) above the horizon
+    // fades into the haze, so the far land and the sky meet at one colour. The model sky dims over its last 2-3 degrees (13:00: 0.13 at
+    // 0.2 deg, 0.19 at 3 deg; real clear skies do not), which drew a darker line on top of the haze (14 of 255 at 13:00, 2026-12-17).
+    // The dome only: glass keeps the model's sky. 0 = off; &hzmeet= overrides.
+    HORIZON_MEET: 0.02,
     FOG_FOLLOW: 4,               // the haze's colour = the horizon around the camera's heading, weight cos^this (main.js followFog; 0 = all round)
     SKY_GLOW: 0.25,              // the sun's halo in the visible dome (as SKY_SUN_GLOW)
     // the cloud layer: a plane at ALT_M, features SIZE_M across, COVER = the share of the sky covered (0 = clear), SOFT = edge softness

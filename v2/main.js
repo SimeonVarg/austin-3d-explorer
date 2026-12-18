@@ -564,7 +564,8 @@ function followFog() {
   if (u) u.value.set(...col);
   return true;
 }
-function momentMaterial(M, scale, below, glow) {
+// hz (the visible dome only): the sky's last hz (sine) above the horizon fades into the haze colour `below` (LOOK.MOMENT.HORIZON_MEET)
+function momentMaterial(M, scale, below, glow, hz = 0) {
   const C = M.C, N = M.night, sMax = Math.max(...M.sunRGB, 1e-9);
   return new THREE.ShaderMaterial({
     name: 'v2-moment-sky',
@@ -578,7 +579,7 @@ function momentMaterial(M, scale, below, glow) {
       cK2: { value: new THREE.Vector2(C.BASE_DARK, C.OPACITY) }, skyMean: { value: new THREE.Vector3(...M.skyMean) },
       nightK: { value: M.nightK }, nZen: { value: new THREE.Vector3(...N.ZENITH) }, nGlow: { value: new THREE.Vector3(...N.GLOW) }, nGS: { value: N.GLOW_SINE },
     },
-    defines: { NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0 },
+    defines: { NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0, ...(below && hz > 0 ? { HZ_MEET: hz.toFixed(5) } : {}) },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -606,6 +607,9 @@ function momentMaterial(M, scale, below, glow) {
         c *= scale;
         #if HAS_BELOW
         if (d.y < -0.01) c = below;
+        #endif
+        #ifdef HZ_MEET
+        c = mix(below, c, smoothstep(0.0, HZ_MEET, d.y));
         #endif
         float s = max(dot(d, normalize(sunDir)), 0.0);
         c += sunColor * glow * (pow(s, 24.0) * 0.5 + pow(s, 600.0) * 4.0);
@@ -685,8 +689,8 @@ function applyMoment(spec) {
   fogRing = LOOK.MOMENT.FOG_FOLLOW > 0 ? { ring, k: LOOK.SKY_DOME_GAIN * seen, x: NaN, z: NaN } : null;
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
   const old = dome.material;
-  const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow) => momentMaterial(M, sc, below, glow);
-  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN);
+  const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow, hz) => momentMaterial(M, sc, below, glow, hz);
+  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET));
   old.dispose();
   if (scene.environment) scene.environment.dispose();
   scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
