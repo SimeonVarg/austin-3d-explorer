@@ -154,8 +154,8 @@ Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO`
 
 Build packages were written on 2026-12-18 (private, on the owner's Mac) for the flight's next towers, **Paseo** (two photographs, outline =
 the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step), and for the ranked list's rows that had
-photographs and no package: 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has its outline
-and scan levels but no usable photograph: its gate says FAIL until Earth 3D or street views are captured (that needs a visible browser).
+photographs and no package: 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
+photograph of it was found the same night (Wikimedia Commons). Earth 3D views of the far sides would still help every one of them.
 The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
 that were never built: they are ready to build as they are.
 
