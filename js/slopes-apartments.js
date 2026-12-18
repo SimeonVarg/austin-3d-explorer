@@ -3241,7 +3241,7 @@
   let _building = null;
   // APTS.earlyHide: the core's first build is in flight under the veil and the filters already hide what it will replace
   let _early = false;
-  const veiled = () => !!document.getElementById('veil') && !document.getElementById('veil').classList.contains('lift');
+  const veiled = () => { const v = typeof document !== 'undefined' && document.getElementById('veil'); return !!v && !v.classList.contains('lift'); };   // (no page: a Node check, never veiled)
   function endEarly() { if (!_early) return; _early = false; if (!_group) setFilters(false); }
   function startBuild(map) {
     const S = window.slopes;
