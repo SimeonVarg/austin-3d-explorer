@@ -426,8 +426,13 @@ export class Labels {
       this.pool.push(el);
     }
   }
-  // a click on the canvas: the named building nearest the point the ray hits
+  // a click on the canvas: a shown name under the pointer first, else the named building nearest the point the ray hits.
+  // (For 4 s after the camera moves the names let clicks through to the canvas (v2.css body.moving), so a drag can start on
+  // one. A click on a name then came here and the ray, passing over the named tower's top, opened the card of a building
+  // BEHIND it: seen 2026-12-17, "Frost Bank Tower" clicked, "One American Center" opened.)
   pick(clientX, clientY) {
+    const named = this.nameAt(clientX, clientY);
+    if (named) return this.open(named);
     const r = this.canvas.getBoundingClientRect();
     this.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
@@ -438,6 +443,16 @@ export class Labels {
     let best = null, bd = LABELS.PICK_RADIUS_M;
     for (const it of this.items) { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d < bd) { bd = d; best = it; } }
     if (best) this.open(best); else this.close();
+  }
+  // the shown name whose box holds the point (the nearest building's, if two boxes touch), or null
+  nameAt(x, y) {
+    let best = null, bd = Infinity;
+    for (const [it, el] of this.live || []) {
+      if (!el._on || el.hidden || el.style.visibility === 'hidden') continue;
+      const b = el.getBoundingClientRect();
+      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom && (el._d || 0) < bd) { bd = el._d || 0; best = it; }
+    }
+    return best;
   }
   open(it) { this.selected = it; this.dirty = true; this.onCard(it); }
   // a name is not a Tab stop (tabIndex -1), so only a click focuses it, and the focus stayed: the Esc that closes the card then counts

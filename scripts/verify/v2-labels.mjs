@@ -14,6 +14,9 @@
  *   3. a name fades: the label's opacity has a transition of at least MIN_FADE_S, and a shown name ends at opacity > 0.8.
  *   4. a click on a name opens its card, and after Esc closes it no name keeps the browser's blue focus box (before 2026-12-17 the
  *      clicked name kept focus, so the Esc counted as keyboard use and the box appeared).
+ *   5. right after the camera moved (names let clicks through for 4 s then, v2.css body.moving), a click on a name opens THAT
+ *      name's card (before 2026-12-17 the click fell to the canvas and opened a building behind the name: "Frost Bank Tower"
+ *      clicked, "One American Center" opened).
  * Runs on any renderer (SwiftShader in CI is slow, but the check counts frames, not milliseconds).
  */
 import { chromium } from 'playwright-core';
@@ -83,6 +86,26 @@ if (at) {
     onName: !!document.activeElement?.classList?.contains('v2-label') }));
   focus.opened = opened;
 }
+// 5. a short move, then at once a click on each of up to 6 shown names
+await page.evaluate(() => window.__v2.labels().selected && document.querySelector('#card .x')?.click());
+// (a key held until the app says the camera moves: a slow software renderer draws about one frame a second)
+await page.keyboard.down('d');
+await page.waitForFunction(() => document.body.classList.contains('moving'), null, { timeout: 60000 }).catch(() => {});
+await page.waitForTimeout(150); await page.keyboard.up('d'); await page.waitForTimeout(300);
+const after = { n: 0, own: 0, moving: 0, wrong: [] };
+for (let k = 0; k < 6; k++) {
+  const t = await page.evaluate((k) => {
+    const W = innerWidth, H = innerHeight, els = [...document.querySelectorAll('.v2-label.on')].filter((el) => el._it && el.style.visibility !== 'hidden');
+    const el = els.filter((el) => { const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2; return x > 40 && x < W - 40 && y > 60 && y < H - 60; })[k];
+    if (!el) return null; const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, name: el._it.name, moving: document.body.classList.contains('moving') };
+  }, k);
+  if (!t) break;
+  await page.mouse.click(t.x, t.y); await page.waitForTimeout(250);
+  const sel = await page.evaluate(() => window.__v2.labels().selected);
+  after.n++; if (t.moving) after.moving++; if (sel === t.name) after.own++; else after.wrong.push(`${t.name} -> ${sel}`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+}
 await browser.close();
 console.log(`frames sampled ${r.frames}, names on screen (min) ${r.minShown}, largest move between frames ${r.moved.toFixed(1)} px`);
 console.log(`largest gap between a name and its building's point ${r.maxErr.toFixed(2)} px (limit ${MAX_ERR_PX})`);
@@ -97,5 +120,7 @@ check(r.dur >= MIN_FADE_S, 'names fade in and out');
 check(op > 0.8, 'a shown name is fully visible');
 check(!!at && focus.opened, `a click on a name opens its card (${at?.name ?? 'no clickable name'})`);
 check(!!focus && focus.ring === 0 && !focus.onName, `after Esc no name keeps a focus box (${focus?.ring} ringed, focus on a name: ${focus?.onName})`);
+check(after.n >= 2 && after.moving >= 1, `clicks were made in the seconds after a move (${after.n} clicks, ${after.moving} with the camera just moved)`);
+check(after.n > 0 && after.own === after.n, `right after a move, a click on a name opens that name (${after.own}/${after.n}${after.wrong.length ? '; ' + after.wrong.join(', ') : ''})`);
 if (errs.length) { console.log('page errors:', errs.slice(0, 3)); ok = false; }
 process.exit(ok ? 0 : 1);
