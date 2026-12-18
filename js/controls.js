@@ -1308,24 +1308,29 @@ function initControls(map, scene) {
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     try { canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); } catch (err) {}
-    canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = performance.now();
+    canvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t0: now, x0: e.clientX, y0: e.clientY, multi: false });
     inputLatch = true;           // a press on the canvas is a takeover, even if
     syncInputActive();           // the release lands before the next frame
     e.preventDefault();
 
-    if (pointerCount() >= 2) { lookPointerId = null; tapDragId = null; rebasePinch(); return; }
+    if (pointerCount() >= 2) {
+      for (const q of canvasPointers.values()) q.multi = true;
+      lastTapAt = 0; lookPointerId = null; tapDragId = null; rebasePinch(); return;
+    }
 
     // Double-tap-and-drag = altitude. Gated behind a completed double tap so a
     // plain look swipe can never trigger it. This is the one-thumb altitude
     // control: with a thumb on the stick there is no hand free for a pinch.
-    const now = performance.now();
+    // lastTapAt is set only when a finger is released as a TAP (short, hardly
+    // moved; releasePointer), so two quick look flicks stay two looks.
     if (isTouchPointer(e) && now - lastTapAt < TAP_MS &&
         Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < TAP_PX) {
       tapDragId = e.pointerId; tapDragY = e.clientY; lookPointerId = null;
     } else {
       lookPointerId = e.pointerId;
     }
-    lastTapAt = now; lastTapX = e.clientX; lastTapY = e.clientY;
+    lastTapAt = 0;
     canvas.style.cursor = 'grabbing';
     markFlying();
   }
@@ -1367,6 +1372,11 @@ function initControls(map, scene) {
   }
 
   function releasePointer(e) {
+    const p = canvasPointers.get(e.pointerId), now = performance.now();
+    if (p && !p.multi && e.type === 'pointerup' && e.pointerId !== tapDragId &&
+        now - p.t0 < TAP_MS && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < TAP_PX) {
+      lastTapAt = now; lastTapX = p.x0; lastTapY = p.y0;
+    }
     canvasPointers.delete(e.pointerId);
     syncInputActive();
     try { canvas.releasePointerCapture && canvas.releasePointerCapture(e.pointerId); } catch (err) {}
