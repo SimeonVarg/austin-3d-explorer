@@ -108,13 +108,14 @@ export function sunTransmittance(elDeg, haze) {
 // Single scattering alone darkens the last few degrees above the horizon, where the long path's own extinction eats the light; real
 // clear skies do not (see LOOK.MOMENT.MULTI_HORIZON). The light ADDED to a long path is the path's own in-scattered light, so it
 // keeps that colour: an earlier form added the sky's MEAN colour instead, which at a low sun is orange and greyed the blue zenith.
-export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0) {
+export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0, sa = 0) {
   const { NPHI, NEL, VIEW_STEPS, SUN_STEPS } = SKY_TABLE;
   const out = new Float32Array(NPHI * NEL * 4);
   const se = sunElDeg * D2R, s = [Math.cos(se), Math.sin(se), 0];
   const r0 = ATM.RE + ATM.H0, g = ATM.G, g2 = g * g;
   const op = mh > 0 ? new Float32Array(NPHI * NEL) : null;
   const sh = sf > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // per direction: the scattering seen along its path in the earth's shadow
+  const sl = sa > 0 ? new Float32Array(NPHI * NEL * 4) : null;   // ...and along its sunlit part (LOOK.MOMENT.SECOND_ORDER)
   for (let j = 0; j < NEL; j++) {
     const el = (j / (NEL - 1)) ** 2 * (Math.PI / 2);
     for (let i = 0; i < NPHI; i++) {
@@ -124,7 +125,7 @@ export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0) {
       const pR = (3 / (16 * Math.PI)) * (1 + mu * mu);
       const pM = (3 / (8 * Math.PI)) * ((1 - g2) * (1 + mu * mu)) / ((2 + g2) * Math.pow(1 + g2 - 2 * g * mu, 1.5));
       const L = raySphere(r0, v[1], ATM.RA);
-      let accR = [0, 0, 0], accM = [0, 0, 0], shR = [0, 0, 0], shM = [0, 0, 0], dR = 0, dM = 0, dO = 0, prevT = 0;
+      let accR = [0, 0, 0], accM = [0, 0, 0], shR = [0, 0, 0], shM = [0, 0, 0], slR = [0, 0, 0], slM = [0, 0, 0], dR = 0, dM = 0, dO = 0, prevT = 0;
       for (let k = 0; k < VIEW_STEPS; k++) {
         const t = ((k + 0.5) / VIEW_STEPS) ** 2 * L, ds = ((k + 1) / VIEW_STEPS) ** 2 * L - (k / VIEW_STEPS) ** 2 * L;
         void prevT;
@@ -141,21 +142,23 @@ export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0) {
         for (let c = 0; c < 3; c++) {
           const T = trans(tot, haze, c);
           accR[c] += rhoR * T * ds; accM[c] += rhoM * T * ds;
+          if (sl) { const Tv = trans([dR, dM, dO], haze, c); slR[c] += rhoR * Tv * ds; slM[c] += rhoM * Tv * ds; }
         }
       }
       const o = (j * NPHI + i) * 4;
       for (let c = 0; c < 3; c++) out[o + c] = ATM.BR[c] * pR * accR[c] + ATM.BM * haze * pM * accM[c];
       if (mh > 0) op[j * NPHI + i] = 1 - trans([dR, dM, dO], haze, 1);   // the path's opacity (green)
       if (sh) for (let c = 0; c < 3; c++) sh[o + c] = ATM.BR[c] * shR[c] + ATM.BM * haze * shM[c];
+      if (sl) for (let c = 0; c < 3; c++) sl[o + c] = ATM.BR[c] * slR[c] + ATM.BM * haze * slM[c];
     }
   }
   if (op) for (let k = 0; k < NPHI * NEL; k++) { const gain = 1 + mh * op[k] ** mhp; for (let c = 0; c < 3; c++) out[k * 4 + c] *= gain; }
   // After sunset the air near the ground is in the earth's shadow, and single scattering draws it BLACK: a black band above the
   // horizon at dusk (2026-12-17, 17:40). It is lit by the sky above it: scattering x the lit sky's mean radiance x sf (an isotropic
   // second bounce; 0.5 = the upper half of the sphere). In daylight no point of the table is in shadow, so day skies do not change.
-  if (sh) {
+  if (sh || sl) {
     const mean = skyMeanOf(out);
-    for (let k = 0; k < NPHI * NEL * 4; k++) if ((k & 3) < 3) out[k] += sf * sh[k] * mean[k & 3];
+    for (let k = 0; k < NPHI * NEL * 4; k++) if ((k & 3) < 3) out[k] += ((sh ? sf * sh[k] : 0) + (sl ? sa * sl[k] : 0)) * mean[k & 3];
   }
   // A cheap stand-in for multiple scattering: the sky's own mean LUMINANCE x ms added to every direction, in that direction's own
   // colour. (Adding the mean's colour, as a first form did, turned the sky grey away from the sun: the mean holds the white halo round
@@ -278,12 +281,13 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   const sunDir = [Math.sin(az * D2R) * Math.cos(el * D2R), Math.sin(el * D2R), -Math.cos(az * D2R) * Math.cos(el * D2R)];
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
   const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW, sf = spec.sf ?? MO.SHADOW_FILL;
+  const SO = MO.SECOND_ORDER || [0, 0, 0], sa = (spec.sa ?? SO[0]) * (1 - THREE.MathUtils.smoothstep(el, SO[1], SO[2]));
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
   const ref = calibration(LOOK, lin255, ms, mh, mhp, spec.dm ?? MO.DOME_HAZE_MATCH ?? 0);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
-  const tab = skyTable(el, haze, ms, mh, mhp, sf);
+  const tab = skyTable(el, haze, ms, mh, mhp, sf, sa);
   for (let k = 0; k < tab.length; k += 4) for (let c = 0; c < 3; c++) tab[k + c] *= ref.K[c] * wb[c];
   const Tm = sunTransmittance(el, haze), sunB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
   const sunRGB = sunB.map((v, c) => (ref.T[c] > 0 ? (v * Tm[c]) / ref.T[c] : 0) * (spec.sun ?? 1) * wb[c]);

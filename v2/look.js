@@ -59,6 +59,13 @@ export const LOOK = {
     // scattering: at 17:40 in December (sun -2 deg) the last ~3 degrees over the skyline drew pure black. Day skies have no point in
     // shadow, so they and the calibration do not change; past about -8 deg the night floor (NIGHT) is far brighter than either.
     SHADOW_FILL: 0.5,
+    // ...and the same second bounce on the SUNLIT part of each path, at a low sun: [strength (0.5 = lit by the upper half of the
+    // sphere, as SHADOW_FILL), full below this sun elevation (deg), none above this one]. The sunlight that reaches the low air at
+    // sundown has crossed ~38 air masses and holds no blue, so single scattering (and MULTI_SCATTER, which keeps each direction's own
+    // colour) drew the sky's last degrees over the skyline as a dark rust band with blue 0 (b/g 0.01 at 0.5 deg, slider at sundown,
+    // 2026-12-18); the air there is also lit by the whole sky, whose zenith is still blue (b/g 0.01 -> 0.89, 2.7 x brighter). By day
+    // MULTI_SCATTER is the fitted stand-in (v2-sky-horizon steps 1 and 6), so this is off above the second number. [0, 0, 0] = off.
+    SECOND_ORDER: [0.5, 0, 8],
     // The seen sky's scale (sky.js calibration SEEN): 1 = at REF the model's haze (the dome all round at REAL.FOG_SINE) IS Light B's
     // haze (SKY_STOPS[2]), as the light on the city already is Light B's; 0 = the dome keeps the light's scale (before 2026-12-17: haze
     // 2.35 x darker than Light B's, a slate sky over a bright far land by day). Only the dome and haze; light and mirrors keep theirs;
