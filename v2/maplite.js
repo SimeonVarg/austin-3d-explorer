@@ -59,6 +59,21 @@ export class MapLite {
     const lat = this.getCenter().lat, d = this.offset().length();
     return Math.log2((C_EARTH * Math.cos(lat * D2R) * this.transform.cameraToCenterDistance) / (512 * d));
   }
+  zoomForDistance(d, lat) { return Math.log2((C_EARTH * Math.cos(lat * D2R) * this.transform.cameraToCenterDistance) / (512 * d)); }
+  // the zoom (at most maxZoom) at which a building `top` metres tall, standing at the look-at point, shows whole: its top no
+  // further from the centre of the screen than `share` of the half field of view, seen at this pitch. A tall tower on a
+  // portrait phone otherwise filled the frame with its top cut off ("Fly closer" on Frost Bank, 2026-12-18).
+  zoomToFrame(lat, top, pitch, maxZoom, share = 0.8) {
+    const half = share * (this.camera.fov * D2R) / 2, p = pitch * D2R;
+    let d = this.distanceFor(maxZoom, lat);
+    for (let i = 0; i < 40 && top > 0; i++) {
+      const vx = -d * Math.sin(p), vy = top - d * Math.cos(p);   // eye -> the top, in the vertical plane of the view
+      const ang = Math.acos(THREE.MathUtils.clamp((vx * -Math.sin(p) + vy * -Math.cos(p)) / Math.hypot(vx, vy), -1, 1));
+      if (ang <= half) break;
+      d *= 1.08;
+    }
+    return Math.min(maxZoom, this.zoomForDistance(d, lat));
+  }
   getPitch() { const o = this.offset(); return Math.acos(THREE.MathUtils.clamp(o.y / o.length(), -1, 1)) / D2R; }
   getBearing() { const o = this.offset(); return wrap180(-Math.atan2(o.x, o.z) / D2R); }
   getFreeCameraOptions() { return {}; }

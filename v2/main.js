@@ -1725,6 +1725,8 @@ Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
   labels.add(campusItems(cat.buildings, cat.doors));
 });
 const cardEl = $('card');
+// "Fly closer": this pitch, and this zoom for a low building; a tall one is framed from further off so its top stays in view
+const CARD_FLY = { PITCH: 62, ZOOM: 17.4 };
 function showCard(it) {
   if (!it) { cardEl.hidden = true; return; }
   const kind = it.home ? 'Apartment' : it.kind === 'campus' || it.code ? 'UT building' : 'Building';
@@ -1740,7 +1742,7 @@ function showCard(it) {
   cardEl.querySelector('.x').onclick = () => labels.close();
   cardEl.querySelector('[data-a="fly"]').onclick = () => {
     const [lng, lat] = toLonLat(it.x, it.z);
-    map.easeTo({ center: [lng, lat], zoom: 17.4, pitch: 62, duration: 1400, essential: true });
+    map.easeTo({ center: [lng, lat], zoom: map.zoomToFrame(lat, it.top || 0, CARD_FLY.PITCH, CARD_FLY.ZOOM), pitch: CARD_FLY.PITCH, duration: 1400, essential: true });
   };
   const w = cardEl.querySelector('[data-a="walks"]');
   if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => window.finderSelect?.(it.home.id), 50); };
