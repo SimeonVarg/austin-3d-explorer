@@ -154,7 +154,7 @@ Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO`
 
 Build packages were written on 2026-12-18 (private, on the owner's Mac) for the flight's next towers, **Paseo** (two photographs, outline =
 the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step), and for the ranked list's rows that had
-photographs and no package: 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
+photographs and no package: Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
 photograph of it was found the same night (Wikimedia Commons). Earth 3D views of the far sides would still help every one of them.
 The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
 that were never built: they are ready to build as they are.
@@ -190,7 +190,7 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 1 | Waterline | w1195809570 | 3.89 | 1.12 | 0.75 | 0.30 | 0.59 | 1.78 | yes | yes (built, Job 0) |
 | 2 | (no name; south shore on E Riverside Dr, 44 m, 2015; in the hero foreground) | c506205 | 1.52 | 0.70 | 0.10 | 0.00 | 0.03 | 0 |  |  |
 | 3 | 44 East | w971496027 | 0.91 | 0.39 | 0.08 | 0.00 | 0.04 | 0 | yes | yes (12-18; 1 small photo) |
-| 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | 0.09 | yes |  |
+| 4 | Dell Seton Medical Center at the University of Texas | w516285446 | 0.81 | 0.02 | 0.55 | 0.18 | 0.04 | 0.09 | yes | yes (12-18; 5 photos) |
 | 5 | 70 Rainey | w884211637 | 0.79 | 0.28 | 0.12 | 0.00 | 0.11 | 0.21 | yes | yes (12-18; 1 photo + scan levels) |
 | 6 | Paseo | w1125246153 | 0.77 | 0.19 | 0.28 | 0.00 | 0.10 | 0.44 | yes | yes (12-18; 2 photos) |
 | 7 | Windsor on the Lake | w312335050 | 0.77 | 0.36 | 0.00 | 0.00 | 0.05 | 0 | yes |  |
