@@ -120,5 +120,7 @@ body.moving .v2-label { pointer-events: none; }
   font: 600 13px var(--font); cursor: pointer; padding: 8px 10px; }
 #card .acts button.go { background: var(--accent); color: #20160a; border-color: transparent; }
 @media (max-width: 600px) {
-  #card { top: auto; bottom: calc(44px + var(--safe-bottom)); left: 12px; right: 12px; width: auto; }
+  /* z-index over the joystick and BOOST (#joystick-zone, 20, ../style.css): on a phone the card sits where they are, and they drew
+     over its text (2026-12-18: "12 m tall" under the joystick ring). While the card is open they are under it; closing it brings them back. */
+  #card { top: auto; bottom: calc(44px + var(--safe-bottom)); left: 12px; right: 12px; width: auto; z-index: 21; }
 }
