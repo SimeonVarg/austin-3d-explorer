@@ -78,6 +78,16 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | yes |  |
 | 22 | LINE | w37417989 | 0.34 | 0.12 | 0.03 | 0.00 | 0.07 |  |  |
 
+**If you re-rank, leave the low blocks out: `--min-tall 30`.** This table is from `main` at a19d140e. Several ready
+branches (`studio-a/south-bank-3d`, `east-3d`, `north-3d`) raise the flat blocks outside downtown into 3D. With them
+merged the hero foreground fills with low plain blocks: plain blocks go from 8.0 % to 18.4 % of the hero frame, and
+two thirds of the list's score (50 of 76) is blocks under 40 m, mostly 10-25 m south-bank and East Austin buildings
+that push in at #2, #4, #5 (measured 2026-12-17, all ready branches together). Those are jobs for the outer-block
+rules (`studio-a/outer-walls`, `outer-roofs`), not for a Blender build. So run
+`v2-building-map.mjs OUT --min-tall 30` (each plain row in the json carries `tall`, its height in m): with the low blocks
+out, the rows above keep their order (Waterline first), and a few 40-60 m blocks the branches raised join in between
+(e484505, o1012577968: 47 m each). Look at `hero-map.png` before you take one of those on.
+
 Several unnamed city footprints in the north view (`f333e459...`, `9b70e300...`, `30ca19da...`) are the Capitol
 complex's state buildings; run the script with `--names` and look at `north-map.png` to identify them.
 

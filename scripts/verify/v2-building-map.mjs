@@ -2,7 +2,7 @@
  * v2-building-map.mjs - which building owns each pixel of a fixed v2 view, and is it a Blender model or a plain block.
  *
  *   VERIFY_URL=http://127.0.0.1:8442 node scripts/verify/v2-building-map.mjs OUT_DIR [--views hero,east] [--names]
- *        [--require blender:waterline@hero>=1.0] [--require blender:the-republic@hero>=0.3 ...]
+ *        [--require blender:waterline@hero>=1.0] [--require blender:the-republic@hero>=0.3 ...] [--min-tall 40]
  *
  * What it is for: ranking the downtown jobs by what a visitor actually sees from the cameras the owner likes, and a
  * gate a builder cannot talk its way past: "this building is now drawn by its Blender model and fills at least
@@ -22,6 +22,10 @@
  * <view>.json (every building with its pixel count and share of the frame), and a summary on stdout.
  * --names asks the public OpenStreetMap API for the names of the plain w<n> ways (read only; no key).
  * --require kind:key@view>=pct (repeatable): exit 1 unless that building owns at least pct % of that view.
+ * --min-tall M: the summary lists only plain blocks at least M metres tall (each plain row in the json has "tall", its
+ *   height in m from its own vertices). Why: with the 3D outer blocks on (south bank, East Austin) the low blocks in the
+ *   hero foreground outrank most downtown towers by pixels (2026-12-17: plain 8.0 % -> 18.4 % of the hero frame), and
+ *   a low block is a job for the outer-block rules, not for a Blender build.
  *
  * Instrument (printed): GL renderer string, viewport 2560 x 1300 at device scale 1 (the owner's screen, CLAUDE.md rule 10) unless VIEW_W/VIEW_H/VIEW_DPR say
  * otherwise. Pixel shares depend on the viewport's aspect, not its size. Needs a real GPU (fails on SwiftShader:
@@ -40,6 +44,7 @@ const W = +(process.env.VIEW_W || 2560), H = +(process.env.VIEW_H || 1300), DPR 
 const argv = process.argv.slice(2);
 const OUT = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'v2-building-map';
 const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1]; };
+const MIN_TALL = +(opt('--min-tall') || 0);
 const want = (opt('--views') || Object.keys(VIEWS).join(',')).split(',');
 const requires = argv.flatMap((a, i) => (a === '--require' ? [argv[i + 1]] : [])).map((s) => {
   const m = /^(blender|plain):([^@]+)@(\w+)>=([\d.]+)$/.exec(s || '');
@@ -81,7 +86,8 @@ for (const [name, r] of Object.entries(results)) {
   fs.writeFileSync(path.join(OUT, name + '.json'), JSON.stringify({ view: name, pose: VIEWS[name], instrument: { gl, W, H, DPR, base: BASE }, ...r }, null, 1));
   const share = (k) => r.rows.filter((x) => x.key.startsWith(k)).reduce((s, x) => s + x.pct, 0);
   console.log(`\n${name}: buildings ${(100 - (r.rows.find((x) => x.key === '(none)') || { pct: 0 }).pct).toFixed(1)} % of the frame: Blender ${share('blender').toFixed(1)} %, plain ${share('plain').toFixed(1)} %`);
-  for (const x of r.rows.filter((x) => x.key !== '(none)').slice(0, 25)) console.log(`  ${x.pct.toFixed(2).padStart(6)} %  ${x.key}${x.name ? '  (' + x.name + ')' : ''}`);
+  if (MIN_TALL) console.log(`  (plain blocks under ${MIN_TALL} m tall left out of this list)`);
+  for (const x of r.rows.filter((x) => x.key !== '(none)' && !(x.tall < MIN_TALL)).slice(0, 25)) console.log(`  ${x.pct.toFixed(2).padStart(6)} %  ${x.key}${x.tall != null ? '  ' + x.tall + ' m' : ''}${x.name ? '  (' + x.name + ')' : ''}`);
 }
 for (const q of requires) {
   const row = results[q.view].rows.find((x) => x.key === q.key);

@@ -70,11 +70,17 @@ export function idMap(man, wantMask) {
   const flat = (vs, u) => new T.ShaderMaterial({ vertexShader: vs, fragmentShader: FS, uniforms: u || {}, side: T.DoubleSide });
   const swapped = [], tagged = new Set(), added = [];
   // plain extrusions: one label per map id, over its vertex range
-  const perMesh = new Map();
+  const perMesh = new Map(), tops = new Map();   // tops: plain key -> [lowest y, highest y] of its own vertices (its height in m)
   for (const rec of V.city.buildings) {
     let a = perMesh.get(rec.mesh);
     if (!a) { a = new Float32Array(rec.mesh.geometry.attributes.position.count); perMesh.set(rec.mesh, a); }
-    rec.ids.forEach((id, k) => { a.fill(mk('plain:' + id), rec.starts[k], rec.starts[k] + rec.counts[k]); });
+    const P = rec.mesh.geometry.attributes.position.array;
+    rec.ids.forEach((id, k) => {
+      a.fill(mk('plain:' + id), rec.starts[k], rec.starts[k] + rec.counts[k]);
+      const t = tops.get('plain:' + id) || [Infinity, -Infinity];
+      for (let v = rec.starts[k]; v < rec.starts[k] + rec.counts[k]; v++) { const y = P[v * 3 + 1]; if (y < t[0]) t[0] = y; if (y > t[1]) t[1] = y; }
+      tops.set('plain:' + id, t);
+    });
   }
   for (const [m, a] of perMesh) { m.geometry.setAttribute('lab', new T.BufferAttribute(a, 1)); added.push([m.geometry, 'lab']); swapped.push([m, m.material]); m.material = flat(VS); tagged.add(m); }
   // Blender tiles, near ('t_x_z') and far ('t_x_z far') copies
@@ -107,7 +113,8 @@ export function idMap(man, wantMask) {
   for (const [g, k] of added) g.deleteAttribute(k);
   rt.dispose();
   const cnt = new Map(); for (let i = 0; i < w * h; i++) { const l = px[i * 4] + 256 * px[i * 4 + 1]; cnt.set(l, (cnt.get(l) || 0) + 1); }
-  const rows = [...cnt].map(([l, n]) => ({ key: labels[l] || '?' + l, px: n, pct: +(100 * n / (w * h)).toFixed(3) })).sort((a, b) => b.px - a.px);
+  const rows = [...cnt].map(([l, n]) => { const key = labels[l] || '?' + l, t = tops.get(key);
+    return { key, px: n, pct: +(100 * n / (w * h)).toFixed(3), ...(t ? { tall: Math.round(t[1] - t[0]) } : {}) }; }).sort((a, b) => b.px - a.px);
   // the map picture: Blender green, plain red, a different shade per building
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'); const im = cx.createImageData(w, h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
