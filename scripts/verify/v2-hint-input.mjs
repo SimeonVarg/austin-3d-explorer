@@ -27,9 +27,9 @@ for (const app of APPS) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(60000);   // a software renderer drawing a tablet-sized city can starve the page: fail, don't hang
     await page.goto(`${BASE.replace(/\/$/, '')}${app}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
-    // the controls' script marks the device (html.has-touch) and adds BOOST: wait for it, then one more beat
-    await page.waitForFunction(() => document.getElementById('joy-boost') || performance.now() > 30000, null, { timeout: 45000 }).catch(() => {});
-    await page.waitForTimeout(1500);
+    // the page's head marks the device: what a visitor reads from the first paint is what is checked (the old app's own
+    // controls mark it again only after its ~45 s load), so one beat after the document is enough
+    await page.waitForTimeout(2000);
     const r = await page.evaluate(() => {
       const shown = (sel) => { const e = document.querySelector(sel); if (!e) return false; const b = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && b.width > 0; };
       return { desk: shown('#controls-hint .desktop-hint'), mob: shown('#controls-hint .mobile-hint') };
