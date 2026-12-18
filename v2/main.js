@@ -225,8 +225,13 @@ export const VIEW = {
 
 // ── the opening: the old app's loading screen, then the old app's opening flight (js/app.js INTRO, same poses, same timings) ──
 // Poses are MapLibre's (centre, zoom, pitch, bearing); maplite.js turns them into v2's camera with the same framing at the centre.
+// A page reloaded after a lost graphics context ("a lost graphics context" below) comes back at the view it had, with no opening flight.
+const RESUME = (() => {
+  try { const r = JSON.parse(sessionStorage.getItem('v2-resume') || 'null'); sessionStorage.removeItem('v2-resume'); return r && Date.now() - r.t < 120000 ? r.pose : null; }
+  catch (e) { return null; }
+})();
 export const INTRO = {
-  on: params.get('intro') !== '0',
+  on: params.get('intro') !== '0' && !RESUME,
   start: { center: [-97.7420, 30.2680], zoom: 16.2,  pitch: 78, bearing: 5 },
   crest: { center: [-97.7404, 30.2748], zoom: 15.45, pitch: 71, bearing: 3 },
   end:   { center: [-97.7365, 30.2900], zoom: 16.45, pitch: 74, bearing: 202 },
@@ -272,6 +277,26 @@ try {
   status('This map needs WebGL 2, which this browser does not offer.');
   throw e;
 }
+// A LOST GRAPHICS CONTEXT (2026-12-18). A phone short of memory, or a GPU reset, takes the WebGL context away: three.js stops
+// drawing, and the page stayed a dead navy screen with the names still floating over it, for good (seen in the Explore tour on a
+// phone-sized page). The app's own targets (glide, steady, the clean still, the ground) are not rebuilt in place, so it says so
+// and offers one button that reloads the page at the same view (RESUME above: no opening flight).
+export const GL_LOST = {
+  TEXT: 'The 3D view stopped: this device ran short of graphics memory.',
+  BUTTON: 'Reload here',
+};
+canvas.addEventListener('webglcontextlost', () => {
+  if ($('gl-lost')) return;
+  document.body.classList.add('gl-lost');
+  const box = document.createElement('div'); box.id = 'gl-lost'; box.setAttribute('role', 'alert');
+  const msg = document.createElement('p'); msg.textContent = GL_LOST.TEXT;
+  const go = document.createElement('button'); go.type = 'button'; go.textContent = GL_LOST.BUTTON;
+  go.addEventListener('click', () => {
+    try { const p = map.pose(); sessionStorage.setItem('v2-resume', JSON.stringify({ t: Date.now(), pose: { center: [p.center.lng, p.center.lat], zoom: p.zoom, pitch: p.pitch, bearing: p.bearing } })); } catch (e) { /* (no storage: a plain reload) */ }
+    location.reload();
+  });
+  box.append(msg, go); document.body.append(box);
+}, false);
 // THE ORDER OF THE OPAQUE DRAWS: nearest first (2026-11-11). three.js orders opaque draws by material, so that it changes state
 // seldom; here nearly every draw has its own material anyway (a tile, a far copy), so that order is by the order of loading: a far
 // wall can be shaded and then covered by a near one. The order matters on the owner's Mac: at four moments of the opening flight,
@@ -343,6 +368,7 @@ function placeCamera({ target, distance, polarDeg, azimuthDeg }) {
 const map = new MapLite({ camera, controls, canvas, redraw: () => { dirty = true; },
   limits: { maxPitch: FLY.PITCH_MAX, minDistance: 1, maxDistance: VIEW.MAX_DISTANCE_M } });
 placeCamera(VIEW.START);
+if (RESUME) map.jumpTo(RESUME);
 const markers = new MarkerLayer(map, $('markers'));
 window.__map = map;
 window.maplibregl = Object.assign(window.maplibregl || {}, { Marker: markers.make(), MercatorCoordinate });

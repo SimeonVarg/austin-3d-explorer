@@ -71,6 +71,14 @@ body.moving #hud { opacity: .35; }
 }
 #status.done, body:has(#veil) #status { opacity: 0; }
 
+/* a lost graphics context (main.js GL_LOST): the names go with the picture, one message in the middle */
+body.gl-lost #labels, body.gl-lost #markers { display: none; }
+#gl-lost { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; max-width: min(360px, calc(100vw - 40px));
+  background: rgba(18, 11, 4, 0.82); color: #f7e6bd; border: 1px solid rgba(255, 190, 90, 0.25); border-radius: 14px;
+  padding: 16px 18px; text-align: center; font-size: 15px; line-height: 1.4; }
+#gl-lost p { margin: 0 0 12px; }
+#gl-lost button { font: inherit; font-weight: 600; color: #20160a; background: #f0c060; border: 0; border-radius: 999px; padding: 9px 20px; cursor: pointer; }
+
 /* the map credits (style.css .maplibregl-ctrl-attrib) */
 #credits { position: fixed; right: 10px; bottom: calc(10px + var(--safe-bottom)); z-index: 10; font-size: var(--attrib-size);
   background: var(--attrib-bg); color: var(--attrib-ink); padding: 3px 10px; border-radius: 12px; }
