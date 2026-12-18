@@ -13,7 +13,9 @@
  *   0. phone and desktop: no shown name lies under a page button or panel (the "Where should I live?" pill, Explore, the joystick...);
  *   1. phone (touch): the card of a shown name lies inside the screen and overlaps none of the joystick, BOOST, the hint line;
  *   2. phone and desktop: the open Explore menu lies inside the screen (left >= 0, right <= width);
+ *   0b. phone (portrait and landscape): the joystick, BOOST and the finder pill are in the names' keep-off list;
  *   3. phone: a card left open closes when the "Where should I live?" sheet opens (it stuck out half-cut above the sheet).
+ * 0b fails on this branch before 2026-12-18 ("phone: names are not kept off joystick-base"; the stick's holder is 0 px high).
  * Fails on main of 2026-12-17 (a name under BOOST 1729 px2; card over joystick 10000 px2, BOOST 4096 px2, hint 8234 px2; menu left -40 px).
  */
 import { chromium } from 'playwright-core';
@@ -24,6 +26,7 @@ const fails = [], out = {};
 const errs = [];
 const SIZES = [
   { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  { name: 'landscape', viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   { name: 'desktop', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
 ];
 for (const S of SIZES) {
@@ -40,8 +43,13 @@ for (const S of SIZES) {
     const W = innerWidth, H = innerHeight, res = { W, H };
     // 0. no shown name under a page button or panel (main of 2026-12-17: "The Republic" and "The Austonian" under the
     //    "Where should I live?" pill on the phone's opening view)
-    const ui = [...document.querySelectorAll('#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-zone, #joy-boost, #fd-pill, #finder, #fd-tray, button:not(.v2-label)')]
+    const ui = [...document.querySelectorAll('#explore, #explore-panel, #panel, #card, #hud, #controls-hint, #credits, #status, #joystick-base, #joy-boost, #fd-pill, #finder, #fd-tray, button:not(.v2-label)')]
       .filter((e) => vis(e) && !e.closest('[hidden]') && getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0.05);
+    // 0b. every drive control on screen is in the names' own keep-off list (2026-12-18: the stick was not, because its holder
+    //     #joystick-zone is 0 px high; "100 Congress" sat under the stick on a landscape phone)
+    const keep = window.__v2.labels().ui || [];
+    res.notKept = ['joystick-base', 'joy-boost', 'fd-pill'].filter((id) => { const e = document.getElementById(id); if (!vis(e)) return false;
+      const q = e.getBoundingClientRect(); return !keep.some((k) => k[0] <= q.left + 1 && k[1] <= q.top + 1 && k[2] >= q.right - 1 && k[3] >= q.bottom - 1); });
     res.nameHits = [];
     for (const l of document.querySelectorAll('.v2-label.on')) {
       const a = l.getBoundingClientRect();
@@ -77,13 +85,14 @@ for (const S of SIZES) {
   });
   out[name] = r;
   const inside = (b) => b && b.l >= 0 && b.t >= 0 && b.r <= r.W && b.b <= r.H;
+  if (r.notKept.length) fails.push(`${name}: names are not kept off ${r.notKept.join(', ')}`);
   if (r.nameHits.length) fails.push(`${name}: names under page buttons: ${r.nameHits.join(', ')}`);
-  if (name === 'phone') {
-    if (!r.card) fails.push('phone: no card opened for a shown name');
+  if (name !== 'desktop') {
+    if (!r.card) fails.push(`${name}: no card opened for a shown name`);
     else {
-      if (!inside(r.card)) fails.push(`phone: card not inside the screen ${JSON.stringify(r.card)}`);
-      if (r.cardHits.length) fails.push(`phone: card under the drive controls: ${r.cardHits.join(', ')}`);
-      if (!r.finderOpened) fails.push('phone: the finder did not open from its pill');
+      if (!inside(r.card)) fails.push(`${name}: card not inside the screen ${JSON.stringify(r.card)}`);
+      if (r.cardHits.length) fails.push(`${name}: card under the drive controls: ${r.cardHits.join(', ')}`);
+      if (name === 'phone' && !r.finderOpened) fails.push('phone: the finder did not open from its pill');
       else if (r.cardUnderFinder) fails.push(`phone: the card stayed open behind the finder's sheet ${JSON.stringify(r.cardUnderFinder)}`);
     }
   }
