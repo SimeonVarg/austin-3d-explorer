@@ -561,6 +561,14 @@ let nightLive = false, nightLiveHook = null;
 // Light B's own sky and light, kept when the page opens without a moment, so the time of day can come back to it exactly (setTimeOfDay)
 let LIGHT_B_SKY = null;
 const NIGHT_W = { value: new THREE.Vector3() };
+// the UT Tower's floodlights (floodTower, below): their radiance, and the config (null = off)
+const FLOOD_K = { value: new THREE.Vector3() };
+const TOWER_FLOOD = (() => {
+  const F = LOOK.MOMENT.NIGHT.TOWER_FLOOD, cfg = params.get('towerlight') || (F && F.CONFIG);
+  if (!F || cfg === 'off') return null;
+  const col = (lv) => (cfg === 'white' || (cfg === 'white-orange-top' && lv === 'shaft') ? F.WHITE : F.ORANGE)[lv === 'cornice' ? 'shaft' : lv];
+  return { F, col };
+})();
 let waterLight = [1, 1, 1];   // the light on level ground relative to Light B's, per channel (water.js: the lake's body follows it)
 // The haze is the sky at the horizon seen through it, and that sky is not the same all round: after sunset the west glows and the
 // north is grey-blue. One all-round mean as the haze's colour drew a bright pink line under a dark sky looking north at 17:40
@@ -1126,13 +1134,7 @@ function nightGlass(obj) {
 // The UT Tower's floodlights (LOOK.MOMENT.NIGHT.TOWER_FLOOD): every opaque surface of the tile that holds the Tower takes a wash by
 // height inside R_M of its centre and above the Main Building's roof, in light of the level it is on; FLOOD_K = lightsK x GAIN x the
 // white balance (applyMoment). Compiled in with the other night code (nightLive), on the full model and on the far copy.
-const FLOOD_K = { value: new THREE.Vector3() };
-const TOWER_FLOOD = (() => {
-  const F = LOOK.MOMENT.NIGHT.TOWER_FLOOD, cfg = params.get('towerlight') || (F && F.CONFIG);
-  if (!F || cfg === 'off') return null;
-  const col = (lv) => (cfg === 'white' || (cfg === 'white-orange-top' && lv === 'shaft') ? F.WHITE : F.ORANGE)[lv === 'cornice' ? 'shaft' : lv];
-  return { F, col };
-})();
+// (FLOOD_K and TOWER_FLOOD are defined beside NIGHT_W: a page opened with ?moment= runs applyMoment before this point.)
 let towerAt = null;   // the Tower's centre in the scene (x, z), from the tiles' manifest
 function floodTower(obj, def) {
   if (!nightLive || !TOWER_FLOOD || !towerAt || !def || def.id !== towerAt.tile) return;
