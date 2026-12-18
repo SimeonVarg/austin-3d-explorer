@@ -154,7 +154,7 @@ Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO`
 
 Build packages were written on 2026-12-18 (private, on the owner's Mac) for the flight's next towers, **Paseo** (two photographs, outline =
 the site only) and **70 Rainey** (one photograph plus the laser scan's outline at each height step), and for the ranked list's rows that had
-photographs and no package: the Texas State Capitol (with the Library of Congress measured drawings: the strongest brief on the list), Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie (the Pkg column). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
+photographs and no package: the Texas State Capitol (with the Library of Congress measured drawings: the strongest brief on the list), Dell Seton Medical Center, 44 East, Alexan Waterloo, Spring, Northshore, The Bowie, Natiivo (the Pkg column). Every row of the list that has photographs now has a package, except Waterline (built already). Each has a GATE.md that says how strong it is. **The Quincy** has one too: a public
 photograph of it was found the same night (Wikimedia Commons). Earth 3D views of the far sides would still help every one of them.
 The Shore and LINE have no reference photographs at all. Four Seasons Hotel Austin and AMLI on 2nd (both in the flight's top rows) have had build packages since 2026-10-15
 that were never built: they are ready to build as they are.
@@ -207,7 +207,7 @@ for it on the owner's Mac; "pkg" = a private build package exists.
 | 18 | (no name; near 3rd St and San Antonio St, 122 m, 28 storeys) | w516273421 | 0.39 | 0.09 | 0.06 | 0.14 | 0.00 | 0.20 |  |  |
 | 19 | (no name; east of I-35 near 7th St, 28 m, 2017) | c612370 | 0.38 | 0.06 | 0.21 | 0.04 | 0.02 | 0.07 |  |  |
 | 20 | Gables Park Tower | w231125472 | 0.38 | 0.09 | 0.00 | 0.04 | 0.15 | 0.04 |  |  |
-| 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | 0 | yes |  |
+| 21 | Natiivo | w971496029 | 0.37 | 0.10 | 0.13 | 0.00 | 0.04 | 0 | yes | yes (12-18; 1 photo) |
 | 22 | LINE | w37417989 | 0.34 | 0.12 | 0.03 | 0.00 | 0.07 | 0.22 |  |  |
 
 **If you re-rank, leave the low blocks out: `--min-tall 30`.** This table is from `main` at a19d140e. Several ready
