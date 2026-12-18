@@ -18,7 +18,7 @@ import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
-import { austinToUtc, sunPosition, buildMoment, momentTableArgs, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
+import { austinToUtc, sunPosition, buildMoment, momentTableArgs, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance, preTable, calibrationTableArgs } from './sky.js';
 import { loadRealSky, placeRealSky, realAt, realSkyGLSL, realSkyUniforms, setAnisotropy } from './sky-real.js';
 import { glassPrepare, glassState, setGlassReal, setGlassFootprintScale } from './glass.js';
 import { clayPrepare, clayState, setRoofGlassData } from './clay.js';
@@ -1192,16 +1192,37 @@ nightLiveHook = () => { buildingMaterial.needsUpdate = true; nightGlass(scene); 
 // (renderer.compileAsync, once with the sun's shadow and once without; three.js keeps both on each material) while the canvas keeps
 // its last picture (nightHold). Until lightsK > 0 the windows add zero (NIGHT_W = 0): the picture is the same pixels.
 // ?nightpre=0 = built on the way, as before.
+// Only what is on screen is built ahead (2026-12-18, s60): renderer.compile walks EVERY mesh in the scene, shown or not, so the whole
+// scene was ~90 programs (the loaded tiles off screen, the far copies hidden behind their full models, ...) where the view draws ~15.
+// On a phone, where the touch and the drag come together, that froze the picture for 4-6 s here at the start of the drag. A mesh
+// that comes on screen later builds its evening program when it is first drawn, as every program did before. ?nightpre=all = the
+// whole scene, as before.
+const preFrustum = new THREE.Frustum(), prePM = new THREE.Matrix4();
+function onScreen(root, cam) {
+  prePM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  preFrustum.setFromProjectionMatrix(prePM, cam.coordinateSystem, cam.reversedDepth);
+  const list = [];
+  const visit = (o) => {
+    if (!o.visible) return;
+    if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material && (!o.frustumCulled || preFrustum.intersectsObject(o))) list.push(o);
+    for (const c of o.children) visit(c);
+  };
+  visit(root);
+  // renderer.compile(root, cam, scene) reads only these two from `root`; the lights come from `scene`
+  return { traverse: (f) => list.forEach(f), traverseVisible: () => {} };
+}
 let nightHold = false;
 function precompileNight() {
-  if (nightLive || params.get('nightpre') === '0') return;
+  const pre = params.get('nightpre');
+  if (nightLive || pre === '0') return;
   nightLive = true; nightLiveHook();
   nightHold = true;
   const done = () => { nightHold = false; dirty = true; };
   // three steps, each its own task (one block of ~360 ms here before): the city with the sun's shadow, without it, and the moment
   // sky's two materials (the dome, the mirror environment; kept for applyMoment: momentSpare) with sky.js's one-time calibration
   const step = (f) => new Promise((ok) => setTimeout(() => { try { Promise.resolve(f()).then(ok, ok); } catch (e) { ok(); } }, 0));
-  const city = (c) => () => { const cast = sun.castShadow; sun.castShadow = c; const j = renderer.compileAsync(scene, camera); sun.castShadow = cast; return j; };
+  const city = (c) => () => { const cast = sun.castShadow; sun.castShadow = c; scene.updateMatrixWorld();
+    const j = pre === 'all' ? renderer.compileAsync(scene, camera) : renderer.compileAsync(onScreen(scene, camera), camera, scene); sun.castShadow = cast; return j; };
   const skies = () => {
     if (REAL_SKY || SKY_KEY || params.get('skyrefresh') === '0') return null;
     const Mw = buildMoment({ az: LOOK.SUN_AZIMUTH_DEG, el: 0 }, LOOK, ORIGIN, lin255, new Float32Array(SKY_TABLE.NPHI * SKY_TABLE.NEL * 4));
@@ -1212,7 +1233,7 @@ function precompileNight() {
     envFrom(envMoment, true).dispose();
     momentSpare = momentMaterial(Mw, z, z, 0, +(params.get('hzmeet') ?? LOOK.MOMENT.HORIZON_MEET));
     const was = dome.material; dome.material = momentSpare;
-    const j = renderer.compileAsync(scene, camera);
+    const j = pre === 'all' ? renderer.compileAsync(scene, camera) : renderer.compileAsync(dome, camera, scene);
     dome.material = was;
     return j;
   };
@@ -1720,7 +1741,13 @@ function setTimeOfDay(t, rawTab) {   // rawTab: the moment's sky table, drawn by
         skyW.postMessage({ id: t, args: momentTableArgs({}, LOOK, sunAtTime(t).el), ozone: LOOK.MOMENT.OZONE_RGB });
       };
       if (skyW) {
-        skyW.onmessage = (e) => { busy = false; setTimeOfDay(e.data.id, e.data.tab); send(); };
+        // first, the calibration's table (sky.js preTable): drawn here at the first touch it held the page 300-600 ms. ?precalib=0 = not
+        const calib = calibrationTableArgs(LOOK);
+        if (params.get('precalib') !== '0') skyW.postMessage({ id: 'calib', args: calib, ozone: LOOK.MOMENT.OZONE_RGB });
+        skyW.onmessage = (e) => {
+          if (e.data.id === 'calib') { preTable(calib, LOOK.MOMENT.OZONE_RGB, e.data.tab); return; }
+          busy = false; setTimeOfDay(e.data.id, e.data.tab); send();
+        };
         skyW.onerror = () => { skyW = null; busy = false; };   // falls back to the page's thread below
       }
       for (const ev of ['pointerenter', 'pointerdown', 'focusin']) panel.addEventListener(ev, precompileNight, { passive: true });

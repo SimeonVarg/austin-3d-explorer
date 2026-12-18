@@ -334,12 +334,23 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255, rawTab) {
     exposure: spec.exposure ?? 1, wb, sunB };
 }
 
+// A table drawn ahead by sky-worker.js, keyed by its arguments and the ozone: the calibration's table (calibrationTableArgs), asked for
+// when the page loads. Drawn here on the page's thread it held the page 300-600 ms the first time a visitor touched the time-of-day
+// slider (2026-12-18, s60).
+const preTabs = new Map();
+const tabKey = (args, ozone) => JSON.stringify([args, ozone]);
+export function preTable(args, ozone, tab) { preTabs.set(tabKey(args, ozone), tab); }
+export function calibrationTableArgs(LOOK) {
+  const [, , ms, mh, mhp] = momentTableArgs({}, LOOK, 0), R = LOOK.MOMENT.REF;
+  return [R.EL, R.HAZE, ms, mh, mhp, 0, 0, LOOK.MOMENT.SECOND_ORDER_DAY || null];
+}
 let calibCache = null;
 function calibration(LOOK, lin255, ms, mh, mhp, dm, sd) {
   const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, sd, LOOK.MOMENT.REAL.FOG_SINE, BO]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
-  const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp, 0, 0, sd);   // (with the day's second bounce: the default day stays Light B)
+  const args = [R.EL, R.HAZE, ms, mh, mhp, 0, 0, sd];   // (with the day's second bounce: the default day stays Light B)
+  const tab = preTabs.get(tabKey(args, BO)) || skyTable(...args);
   const stops = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
   const stopAt = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
   const sunXZ = [Math.sin(R.AZ * D2R), -Math.cos(R.AZ * D2R)];
