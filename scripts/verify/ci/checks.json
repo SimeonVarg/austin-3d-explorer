@@ -639,7 +639,7 @@
     "sky-gl.mjs": "needs a GPU: written for hardware GL (the GL sky is drawn in the map's pass and read back with readPixels); the city draws at 0.2-0.6 frames a second on SwiftShader, so the screenshots and the 40-frame turn time out on a runner",
     "inset-switches.mjs": "needs a GPU: rebuilds the whole apartment layer 13 times, and a rebuild is sliced over frames; 3.6 minutes through the GPU queue on the laptop, not yet timed on a runner",
     "skyturn.mjs": "needs a GPU: it asks for hardware GL itself and takes about 40 full-size frames of the real city per tier, which a software rasteriser cannot draw inside the runner's time",
-    "v2-building-map.mjs": "Manual hardware gate: who owns each pixel of four fixed downtown views (Blender model or plain block); --require can go red. Refuses a software renderer (the shares are meaningless there). Run on the Mac (docs/astra/DOWNTOWN-JOBS.md)."
+    "v2-building-map.mjs": "Manual hardware gate: who owns each pixel of four fixed downtown views and of the opening flight (--views flight) (Blender model or plain block); --require can go red. Refuses a software renderer (the shares are meaningless there). Run on the Mac (docs/astra/DOWNTOWN-JOBS.md)."
   },
   "_laptop_only": "Timing. Frame times on a shared cloud CPU with a software rasteriser measure the runner, not the code (README: 'right for pixel assertions and useless for timing'). These stay on a quiet laptop.",
   "laptop_only": {

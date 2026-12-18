@@ -107,6 +107,43 @@ model of another shape (it happened at The Independent, and at 44 East's garage,
 `studio-a/phantom-slivers` removes that whole class by rule (and the street trees read as roofs on Rainey Street); merge it
 before judging a rebuilt tower's neighbours, and `node scripts/verify/v2-scan-tops.mjs` proves it.
 
+## The opening flight: what EVERY visitor sees first (measured 2026-12-18)
+
+v2 opens with a 12.6 s flight (`INTRO` in `v2/main.js`) that starts over the lake looking north into downtown, rises, then
+runs north to campus. Every visitor gets it, and the first seconds are downtown at about this angle:
+
+![First second of the opening flight; below, green = Blender model, red = plain block](flight-start-map.jpg)
+
+The white tower on the right is **Waterline as a plain block: the single largest thing on screen when the city first
+appears** (4.6 % of the frame, more than any modelled tower; 1.78 % of the whole flight). That makes Job 0 the first job twice over.
+
+Measured with `v2-building-map.mjs OUT --views flight --flight 8 --min-tall 25` (8 poses at the middles of equal slices
+of the flight, each settled and mapped like a fixed view; main a19d140e, 2560 x 1300 at scale 1, Iris Plus 655). Mean =
+share of the flight's screen time; peak = the largest single pose (s = seconds into the flight).
+
+| Building | Map id | Mean % | Peak % (at) | Tall (m) |
+|---|---|---|---|---|
+| Waterline | w1195809570 | 1.78 | 4.56 (0.8 s) | 315 |
+| Austin Convention Center (being rebuilt: ask the owner first) | c655736 | 0.54 | 1.06 (2.4 s) | 30 |
+| Paseo | w1125246153 | 0.44 | 1.91 (0.8 s) | 173 |
+| Northshore | w516273083 | 0.28 | 0.57 (0.8 s) | 123 |
+| LINE | w37417989 | 0.22 | 0.46 (0.8 s) | 41 |
+| The Quincy | w960185446 | 0.22 | 0.67 (0.8 s) | 112 |
+| 70 Rainey | w884211637 | 0.22 | 1.41 (0.8 s) | 126 |
+| (no name; east of I-35 at Cesar Chavez) | w753820992 | 0.22 | 0.41 (2.4 s) | 40 |
+| Four Seasons Hotel Austin | w134807221 | 0.21 | 0.51 (0.8 s) | 38 |
+| (no name; near 3rd St and San Antonio St) | w516273421 | 0.20 | 0.35 (2.4 s) | 122 |
+| AMLI on 2nd | w52143469 | 0.19 | 0.34 (2.4 s) | 62 |
+| Silicon Labs Building, 200 W Cesar Chavez | w55932532 | 0.18 | 0.33 (2.4 s) | 30 |
+| Silicon Labs Building, 400 W Cesar Chavez | w55932520 | 0.16 | 0.30 (0.8 s) | 30 |
+| The Shore | w135049624 | 0.15 | 0.82 (0.8 s) | 78 |
+
+**Windsor on the Lake, Milago and 44 East own 0 % of the app's flight.** The first Astra run (2026-12-17) measured
+its OWN private film (another camera path, along East Avenue) and moved Windsor and Milago up its list. That holds for that film only:
+in the flight a visitor gets, the Rainey Street blocks beside Waterline are what shows (Paseo, 70 Rainey, The Quincy, The Shore).
+Rank by the app's cameras, and re-measure with `--views flight` whenever `INTRO` changes. A model's flight share can also be required
+(`--require 'blender:waterline@flight>=1.2'`; it fails today: Waterline owns 0 % of the flight as a model).
+
 ## Job list: plain blocks, by weighted screen share
 
 Score = 2 x hero + east + north + west (percent of the 2560 x 1300 frame). "Refs" = a private reference-photo folder exists
