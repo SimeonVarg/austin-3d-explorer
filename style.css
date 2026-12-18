@@ -335,10 +335,10 @@ body.input-active #tod-panel,body.input-active #date-panel{pointer-events:none}
 /* Width-based, not (hover/pointer) which mis-detects phones (esp. in Safari
    "Request Desktop Website" mode) and hid the mobile hint + joystick. */
 @media(max-width:1024px){.desktop-hint{display:none}.mobile-hint{display:inline}}
-/* 2026-12-17: once the app knows the device (js/controls.js, v2/flycam.js set html.has-touch or html.no-touch from
-   navigator.maxTouchPoints), the hint follows the INPUT, not the width. By width alone an iPad held sideways (1180 or
+/* 2026-12-17: the hint follows the INPUT, not the width (both pages' <head> mark html.has-touch or html.no-touch from
+   navigator.maxTouchPoints before the first paint). By width alone an iPad held sideways (1180 or
    1366 px) showed the joystick under 'WASD move | Q/E or wheel', and a laptop window under 1025 px with a mouse read
-   'swipe to look | two fingers for altitude'. The width rule above stays for the moment before the script runs. */
+   'swipe to look | two fingers for altitude'. The width rule above stays for a page without scripts. */
 html.has-touch .desktop-hint{display:none}html.has-touch .mobile-hint{display:inline}
 html.no-touch .desktop-hint{display:inline}html.no-touch .mobile-hint{display:none}
 

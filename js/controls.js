@@ -1893,7 +1893,6 @@ function initControls(map, scene) {
   canvas.style.cursor = 'crosshair';
   document.body.style.overscrollBehavior = 'none';
   document.documentElement.classList.toggle('has-touch', navigator.maxTouchPoints > 0);
-  document.documentElement.classList.toggle('no-touch', !(navigator.maxTouchPoints > 0));   // the hint follows the input (style.css)
 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);

@@ -584,7 +584,6 @@ export class FlyControls extends THREE.EventDispatcher {
     cv.style.touchAction = 'none'; cv.style.cursor = 'crosshair';
     document.body.style.overscrollBehavior = 'none';
     document.documentElement.classList.toggle('has-touch', navigator.maxTouchPoints > 0);
-    document.documentElement.classList.toggle('no-touch', !(navigator.maxTouchPoints > 0));   // the hint follows the input (style.css)
 
     // the joystick and BOOST (controls.js 1219-1276, 1912-1951): their own pointer capture, so a thumb on the stick is never a pinch finger
     const J = this.opts.joystick;
