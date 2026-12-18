@@ -192,6 +192,53 @@ export const LOOK = {
   CYCLE_WIDTH_M: 1.6,
   SIDEWALK: '#76726a',
   SIDEWALK_WIDTH_M: 2.2,
+  // ── road bridges (city-worker.js buildBridges): every OSM bridge=yes road run at least MIN_RUN_M long (the Lady Bird Lake
+  // crossings, I-35's upper deck) is a raised deck with a concrete edge, an underside and a shadow, instead of a flat strip on the
+  // water. The ground is flat at y = 0 (no elevation model), so the deck stands DECK_M above it and comes down over RAMP_M of the
+  // road that continues past each end (an approach embankment). Shorter bridges (creek crossings at street grade) stay flat.
+  // TOP: the deck's top. Once the ground photograph is in, the flat road strips are hidden and the photo shows every road, and on
+  // the decks it shows pale concrete; in the road's asphalt colour (#38393b) each I-35 overpass stood up from the Lady Bird Lake
+  // camera as a dark slab in the pale highway. Fitted 2026-12-17 so a deck draws as the photo of the same road beside it does
+  // (that camera, midday, scripts/verify/v2-bridges-screen.mjs: I-35 mean difference 2.5, 4.2, 1.7 of 255; asphalt -34, -30, -27).
+  // null = the road's colour.
+  BRIDGE: { ON: true, MIN_RUN_M: 100, DECK_M: 6, THICK_M: 1.8, RAMP_M: 70, SIDE: '#9a968d', UNDER: '#4a4844', TOP: '#5a5854' },
+  // ── street light after dusk (v2/street-light.js; ?streetlight=0 = none, as before 2026-12-16) ──
+  // Every road of the data gets the pools of its street lamps as added light, scaled by the moment's night (0 by day). From the owner's
+  // night frames (docs/night-reference-package.md 4.5): warm-neutral pools (lit pavement #9c8d73), about 5x brighter under a lamp than
+  // midway, half-intensity edge at about half the spacing, kerbs and pavements lit too; from afar a row of lamps reads as one line.
+  // COLOR is the lamps' light, warmer than the lit pavement it makes: that pavement also carries the blue light of the dusk sky.
+  // Tuned 2026-12-16 at the Lady Bird Lake camera, dusk: the brightest 3% of the foreground (the lit arterials) at R/G 1.14 against
+  // the photographs' lit pavement #9c8d73 (1.11); #ffd49c under the camera's white balance read pink (1.20). WB: how much of the
+  // moment's white balance the light takes (0: the photographs' pavement colour is already as the camera saw it). Side streets
+  // (residential, service) are far dimmer than arterials, as in the owner's night frames; at 0.45 they read as bright as the arterials.
+  // CLASS: road class -> [lamp spacing m, level]. PAIR_M: a road whose kerb is farther than this from its centre has lamps on both
+  // kerbs (opposite), else on one. SIGMA: a pool's radius in spacings; FLOOR: the light between pools. LEVEL: linear radiance of a pool's peak at level 1. EDGE_M: lit pavement beyond
+  // each kerb. LIFT_M, PULL: the strip floats LIFT_M up and is drawn nearer the eye along its sight line by [share of the distance,
+  // min m, max m] (the Blender tiles' street ground and far copies lie up to a few metres over y = 0 and hid it). MIN_HALF_PX /
+  // FADE_FP: rule 15 (a strip never narrower than 1.5 px, its light kept by coverage; the pools fade to their exact average where
+  // one period is under about two pixels).
+  STREET_LIGHT: {
+    ON: true, COLOR: '#ffe0a0', WB: 0, LEVEL: 1.47e-5, EDGE_M: 3, LIFT_M: 0.15, PULL: [0.004, 1, 6], PAIR_M: 7,
+    // a pool: a Gaussian of SIGMA spacings, drawn out to REACH sigmas. 0.17 is set by the SCREEN, not by the model: on screen (his 2560
+    // at dusk, v2-street-light-screen.mjs) it gives 5.3-6.3x under a lamp / midway along the kerb and half height about a quarter
+    // spacing out, as his night frames (doc 4.5); the model's 0.23 ("5x" alone) showed 2x, as the neighbours and the far kerb's
+    // lamps fill the middle. LEVEL x SIGMA is the light a lamp gives (kept from 1.1e-5 x 0.23, so far rows are as bright as before). Under a pixel
+    // it is widened (MIN_HALF_PX a sigma across) and, as the lamp period falls from 1/FADE_FP[0] to 1/FADE_FP[1] pixels, stretched
+    // along the road to SPREAD spacings (0.6: the row's sum is even to 0.4 %), its light kept
+    // across the road a pool is narrower than along it, as a street head's light is (IES type II/III): ACROSS_M sigma, in metres
+    // ACROSS_M 3 (was 4.5, 2026-12-17): at 4.5 the pools spilled 15 m onto the blocks beside a road and read from the Lady Bird Lake
+    // camera as fat soft beads; at 3 the light stays on the road and its pavements, two kerb rows, and 3 m behind a lamp is still 61 %
+    SIGMA: 0.17, ACROSS_M: 3, REACH: 3.5, MIN_HALF_PX: 0.75, FADE_FP: [0.17, 0.34], SPREAD: 0.6,
+    DECK_EDGE_M: 1,               // on a raised deck the light ends this far outside the lamp's kerb
+    // the lamp heads past v2/lamps.js's reach (v2/street-light.js): GLOW = the 3D cobra glass's radiance (lamps.js GLOW[1]),
+    // R_M its size as a Gaussian sigma, Y_M its height (lamps.js ARM_Y), drawn out to REACH sigmas. ?lampheads=0 = none
+    // MIRROR_GAIN: the heads as the water's mirror sees them (v2/water.js). On the screen a head's core is clipped white; the mirror
+    // is spread over the ripples BEFORE the clip, so it needs the light the clip throws away, or a lamp's reflection averages to
+    // nothing (measured: at 1 the lamps changed 0.05 % of the Lady Bird Lake view's pixels, no streak to be seen)
+    HEAD: { ON: true, GLOW: 1.9e-3, R_M: 0.2, Y_M: 8.9, REACH: 3, LEVEL_POW: 1.5, MIRROR_GAIN: 12 },
+    CLASS: { motorway: [50, 0.45], trunk: [45, 0.6], primary: [38, 1], secondary: [40, 0.9], tertiary: [45, 0.7], residential: [60, 0.2],
+      unclassified: [60, 0.15], living_street: [40, 0.2], service: [50, 0.06], default: [55, 0.15] },
+  },
 
   // ── plain buildings (the extrusions the Blender models replace) ─────
   // linear ~0.15 / ~0.12: under the Standard view (#512) the old 0.20 / 0.16 (#7d7a73 / #6f6c66, picked under Neutral's highlight

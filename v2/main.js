@@ -24,6 +24,7 @@ import { glassPrepare, glassState, setGlassReal, setGlassFootprintScale } from '
 import { clayPrepare, clayState, setRoofGlassData } from './clay.js';
 import { installWires } from './wires.js';
 import { installLamps } from './lamps.js';
+import { installStreetLight } from './street-light.js';
 import { FILM, filmFits, filmPlan, installFilm } from './film.js';
 import { GLIDE, installGlide } from './glide.js';
 import { GROUND_LOOK } from './street-look.js';
@@ -1101,12 +1102,16 @@ if (vFac.x >= 0.0) {
   }
 }
 
-const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], trees: null, hidden: new Set(), stats: null };
+const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], bridges: [], trees: null, hidden: new Set(), stats: null };
 const cityGroup = new THREE.Group(); cityGroup.name = 'city';
 scene.add(cityGroup);
 // thin round parts of Blender builds (cables, rails) as coverage-faded ribbons (v2/wires.js); ?wires=0 leaves them out
 const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires(scene, renderer);
 // street lamps (v2/lamps.js): the campus globe lamp and the cobra-head street light, one instanced draw each; ?lamps=0 leaves them out
+// street light after dusk along every road (v2/street-light.js, LOOK.STREET_LIGHT); ?streetlight=0 = none (the worker then builds no strips)
+if (params.get('streetlight') === '0') LOOK.STREET_LIGHT.ON = false;
+if (params.get('lampheads') === '0') LOOK.STREET_LIGHT.HEAD.ON = false;
+const streetLight = installStreetLight({ scene, look: LOOK, night: () => momentNow, haze: { MAX: LOOK.HAZE_MAX, DIST_M: LOOK.HAZE_DIST_M, EDGE_M: LOOK.HAZE_EDGE_M }, phone: PHONE });
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
@@ -1132,6 +1137,17 @@ function addRibbons(list, order, into) {
     const n = new Int8Array((t.pos.length / 3) * 3); for (let i = 1; i < n.length; i += 3) n[i] = 127;
     m.geometry.setAttribute('normal', new THREE.BufferAttribute(n, 3, true));
     cityGroup.add(m); into.push(m);
+  }
+}
+// raised bridge decks (city-worker.js buildBridges, LOOK.BRIDGE): solid, lit by their own normals, cast shadows (the edges take none); not
+// hidden with the flat ribbons when the ground photograph comes in. ?bridges=0 leaves them out.
+if (params.get('bridges') === '0') LOOK.BRIDGE.ON = false;   // before the worker starts: it then draws the bridges as flat strips again
+const bridgeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+function addBridges(list) {
+  for (const t of list) {
+    const m = new THREE.Mesh(geometryOf(t, true), bridgeMaterial);
+    m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key;
+    cityGroup.add(m); city.bridges.push(m);
   }
 }
 const idKeys = (id) => { id = String(id); return id.length > 8 && /^[0-9a-f]{8}-/.test(id) ? [id, id.slice(0, 8)] : [id]; };
@@ -1255,6 +1271,8 @@ const cityReady = new Promise((resolve) => {
     if (m.type === 'file') { try { window.loaderData?.(m.url, m.phase); } catch (e) {} return; }
     if (m.type === 'roads') { addRibbons(m.tiles, ORDER.ROADS, city.roads); timings.roads = performance.now() - timings.start; status('Roads in, raising buildings…'); }
     else if (m.type === 'sidewalks') { addRibbons(m.tiles, ORDER.SIDEWALKS, city.sidewalks); timings.sidewalks = performance.now() - timings.start; }
+    else if (m.type === 'bridges') addBridges(m.tiles);
+    else if (m.type === 'lights') { if (streetLight) streetLight.add(m.data); }
     else if (m.type === 'buildings') { addBuildings(m.tiles); timings.buildings = performance.now() - timings.start; status('Buildings in, planting trees…'); }
     else if (m.type === 'collide') { field.setFootprints(m.data); applyBlenderTops(); coverLate(); labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1; }
     else if (m.type === 'trees') { addTrees(m.data); timings.trees = performance.now() - timings.start; }
