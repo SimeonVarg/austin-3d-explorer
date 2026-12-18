@@ -39,6 +39,11 @@
  *      purple (zenith red / green 1.53 against the photo's 0.85, log-RMS 0.46): the slider's dusk lit the whole city plum
  *      (2026-12-18). LOOK.MOMENT.OZONE_RGB (red's ozone as a screen's red channel sees it, fitted): 0.28. VERIFY_OZONE=ref runs the old numbers
  *      (or a JSON list of three to try others).
+ *      ...and its LIGHT has the shape of a real one: luminance at the same 25 points over its value at 90 deg / 30 deg up, log-RMS
+ *      <= MAX_DUSK_SHAPE. A colour-only fit can pass by flooding the low sky: SHADOW_FILL 0.5 -> 2 fixed the blue missing toward the
+ *      sun (3 deg up, blue / green 0.42 -> 0.81 against 0.96) and passed every colour test, but lit the earth's shadow away from the
+ *      sun (3 deg up, 135-180 deg: 0.58 -> 1.10 against the photo's 0.46), the dark blue band a real dusk has over the opposite
+ *      horizon (2026-12-18): shape 0.226 -> 0.384 (3: 0.443).
  *  10. no green sky on the visitor's slider: from sun 30 deg down to 1 deg (azimuth 245), at five headings and 0.5-15 deg up, green
  *      over the larger of red and blue <= MAX_GREEN. With LOOK.MOMENT.SECOND_ORDER only below 8 deg of sun, the slider's golden hour
  *      (sun 11) drew the sky over the skyline and the whole haze olive green (1.22; 2026-12-18). Steps 1-6 and 5 now draw the table
@@ -52,7 +57,7 @@ import { launch, BASE } from './chrome.mjs';
 
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
-const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5, MIN_SUNDOWN_BG = 0.3, MAX_DUSK_TINT = 0.38;
+const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15, MIN_LIGHTS = 0.5, MIN_SUNDOWN_BG = 0.3, MAX_DUSK_TINT = 0.38, MAX_DUSK_SHAPE = 0.3;
 // MAX_GREEN: real clear skies hold green <= max(red, blue) (the CC0 skies here: <= 1.0). SECOND_ORDER only at sundown: 1.22 (the slider's
 // golden hour an olive haze, 2026-12-18); at every sun height: 1.10. The rest (a faint band where the yellow low sky meets the blue one)
 // is open: the limit stops it getting worse, it does not call it right.
@@ -150,7 +155,7 @@ const r = await page.evaluate(async ([TINT_ELS, ozoneRef]) => {
     }
     const p = c.map((a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; });
     const a = tableAt(bm.tab, [Math.sin(az * D) * Math.cos(el * D), Math.sin(el * D), -Math.cos(az * D) * Math.cos(el * D)], bm.sunXZ);
-    tint.push({ az, el, photo: [p[0] / p[1], p[2] / p[1]], app: [a[0] / a[1], a[2] / a[1]] });
+    tint.push({ az, el, py: Y(p), ay: Y(a), photo: [p[0] / p[1], p[2] / p[1]], app: [a[0] / a[1], a[2] / a[1]] });
   }
   // 10. no green sky on the slider's way down (sun 30 -> 1 deg at azimuth 245), any heading, 0.5-15 deg up
   let green = { g: 0 };
@@ -192,6 +197,11 @@ if (!(r.sundown.bg >= MIN_SUNDOWN_BG)) fails.push(`at sundown the sky over the s
   let t2 = 0; for (const t of r.tint) for (let i = 0; i < 2; i++) t2 += Math.log(t.app[i] / t.photo[i]) ** 2;
   const tErr = Math.sqrt(t2 / (2 * r.tint.length)), z = r.tint.find((t) => t.az === 0 && t.el === 85);
   console.log(`dusk (sun -4 deg) against the CC0 blue hour: tint log-RMS ${tErr.toFixed(3)} (limit ${MAX_DUSK_TINT}); zenith r/g, b/g app ${z.app.map((v) => v.toFixed(2)).join(',')} photo ${z.photo.map((v) => v.toFixed(2)).join(',')}; ozone ${JSON.stringify(r.ozone)}`);
+  const ref = r.tint.find((t) => t.az === 90 && t.el === 30);
+  let s2 = 0; for (const t of r.tint) s2 += Math.log((t.ay / ref.ay) / (t.py / ref.py)) ** 2;
+  const sErr = Math.sqrt(s2 / r.tint.length), away = r.tint.filter((t) => t.el === 3 && t.az >= 135);
+  console.log(`dusk (sun -4 deg) against the CC0 blue hour: luminance shape log-RMS ${sErr.toFixed(3)} (limit ${MAX_DUSK_SHAPE}); 3 deg up, 135-180 deg from the sun: app ${away.map((t) => (t.ay / ref.ay).toFixed(2)).join(',')} photo ${away.map((t) => (t.py / ref.py).toFixed(2)).join(',')}`);
+  if (!(sErr <= MAX_DUSK_SHAPE)) fails.push(`the dusk sky's light is off a real blue hour's shape: log-RMS ${sErr.toFixed(3)} > ${MAX_DUSK_SHAPE} (3 deg up away from the sun ${away.map((t) => (t.ay / ref.ay).toFixed(2)).join(',')} vs ${away.map((t) => (t.py / ref.py).toFixed(2)).join(',')}: the earth's shadow lit)`);
   if (!(tErr <= MAX_DUSK_TINT)) fails.push(`the dusk sky's colour is off a real blue hour: log-RMS ${tErr.toFixed(3)} > ${MAX_DUSK_TINT} (zenith r/g ${z.app[0].toFixed(2)} vs ${z.photo[0].toFixed(2)}: a purple dusk)`);
 }
 console.log(`the greenest sky on the slider's way down: green / max(red, blue) ${r.green.g.toFixed(3)} at sun ${r.green.sun} deg, heading ${r.green.head}, ${r.green.el} deg up (limit ${MAX_GREEN}; the CC0 skies <= 1.0)`);
