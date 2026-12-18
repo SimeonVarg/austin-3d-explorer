@@ -2300,6 +2300,14 @@ body.gfx-open #mode-launcher,body.fb-open #mode-launcher{visibility:hidden}
    centres it when it fits and starts it at the top when it does not; the rows and the mode block are packed tighter there. */
 #load-city{margin:auto}
 @media(max-height:520px) and (min-width:651px){#load-city{padding:14px 0;gap:32px}#load-city h1{font-size:30px}.load-subtitle{margin-top:8px}.load-story .mvh-stack{max-width:300px;--mvh-w:min(100%,300px)}.load-card{padding:16px 20px}#load-estimate{margin-bottom:10px}#load-stages{gap:6px;font-size:12px}.load-choice{margin-top:12px;padding-top:10px}.load-choice p{display:none}.load-choice h3{margin-bottom:10px}}
+/* Small sideways phones (568x320, 640x360) fell into the upright-phone stack above (max-width:650px): title and art filled the
+   screen and the progress card started below its bottom edge (2026-12-18, both apps). Short screens keep the two columns there,
+   with smaller type and art. */
+@media(max-height:520px) and (max-width:650px){#load-city{display:grid;grid-template-columns:1fr 1fr;gap:18px;width:94%;padding:10px 0}
+  .load-eyebrow{margin-bottom:8px}#load-city h1{font-size:22px;max-width:none}.load-subtitle{font-size:12px;margin-top:6px}
+  .load-story .mvh-stack{max-width:170px;--mvh-w:min(100%,170px)}.load-card{padding:12px 14px}.load-rail{margin:10px 0 8px}
+  #load-estimate{margin-bottom:8px}#load-stages{gap:4px;font-size:11px}.load-choice{margin-top:10px;padding-top:8px}
+  .load-choice p{display:none}.load-choice h3{margin-bottom:8px}}
 @media(prefers-reduced-motion:reduce){.load-route{animation:none}.load-rail i{transition:none}}
 @media(max-width:650px){.mode-settings select{font-size:16px}}
 

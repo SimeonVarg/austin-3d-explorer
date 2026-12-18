@@ -10,7 +10,8 @@
  *   1. the card's heading and its progress bar lie inside the screen;
  *   2. the "Pick a mode" button is inside the screen or reachable by scrolling the veil (not above its top);
  *   3. sideways phones, after the load: the "Switch modes" pill lies on no other control.
- * Fails on main of 2026-12-18 (844 x 390 and 667 x 375: heading top < 0; "Switch modes" on the time slider and the hint).
+ * Fails on main of 2026-12-18 (844 x 390 and 667 x 375: heading top < 0; 568 x 320: the progress card below the bottom edge;
+ *   "Switch modes" on the time slider and the hint).
  */
 import { chromium } from 'playwright-core';
 import { launch, BASE } from './chrome.mjs';
@@ -18,6 +19,8 @@ import { launch, BASE } from './chrome.mjs';
 const SIZES = [
   { name: 'phone-landscape', viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   { name: 'small-landscape', viewport: { width: 667, height: 375 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  { name: 'se-landscape', viewport: { width: 568, height: 320 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  { name: 'android-landscape', viewport: { width: 640, height: 360 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   { name: 'laptop', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
   { name: 'owner', viewport: { width: 2560, height: 1300 }, deviceScaleFactor: 1 },
