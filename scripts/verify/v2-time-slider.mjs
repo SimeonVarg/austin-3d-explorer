@@ -83,6 +83,19 @@ let worst = 0, over = 0;
 for (let i = 0; i < day.length; i++) { if (i % 4 === 3) continue; const d = Math.abs(day[i] - back[i]); if (d > worst) worst = d; if (d > LIM.TOL) over++; }
 check(back.length === day.length && over === 0, `back at the top the frame is the default day again (worst channel difference ${worst}, ${over} over ${LIM.TOL})`);
 
+// 4. the camera's level along the slider follows the owner's own photographs (LOOK.MOMENT.AUTO_EXPOSURE_EL): rel = ground light x
+//    exposure / Light B's ground light. Golden hour (5 deg) was 0.064, a stop under the line through IMG_1805 (10.5 deg, 0.18) and
+//    IMG_1855 (-10.1 deg, 0.044): a muddy dark brown city. By day exposure stays 1; the night keeps its level. (?autoexpel=0 fails.)
+const lvl = await page.evaluate(() => [22, 10.5, 5, 0, -18].map((el) => { window.__v2.setTimeOfDay(0.5); const r = window.__v2.setMoment({ el, az: 245 });
+  return { el, exp: r.exposure, rel: (r.groundE[1] * r.exposure) / r.groundEB[1] }; }));
+await page.evaluate(() => window.__v2.setTimeOfDay(0));
+const at = (el) => lvl.find((x) => x.el === el);
+console.log('     levels', lvl.map((x) => `${x.el} deg: rel ${x.rel.toFixed(3)} exp ${x.exp.toFixed(2)}`).join(' | '));
+check(at(22).exp === 1, `by day (22 deg) the exposure is untouched (${at(22).exp})`);
+check(Math.abs(Math.log(at(10.5).rel / 0.18)) < 0.12, `at IMG_1805's sun (10.5 deg) the level is that photo's 0.18 (${at(10.5).rel.toFixed(3)})`);
+check(at(5).rel >= 0.1 && at(0).rel >= 0.075, `golden hour and sundown are not a stop under his photos (5 deg ${at(5).rel.toFixed(3)} >= 0.1, 0 deg ${at(0).rel.toFixed(3)} >= 0.075)`);
+check(Math.abs(Math.log(at(-18).rel / 0.0437)) < 0.05, `the night keeps its level (${at(-18).rel.toFixed(4)} = 0.0437)`);
+
 check(errs.length === 0, `no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''}`);
 await browser.close();
 console.log(fail ? `FAIL ${fail}` : 'PASS');

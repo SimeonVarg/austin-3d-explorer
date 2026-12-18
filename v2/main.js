@@ -687,7 +687,16 @@ function applyMoment(spec) {
   const groundEB = sunRGB.map((v, c) => v * Math.sin(THREE.MathUtils.degToRad(LOOK.MOMENT.REF.EL)) + Math.PI * 0.5 * (zenithAvg[c] + STOPS[3][1][c] * skyLightScale[c]));
   // a moment with no exposure of its own exposes like a phone camera (LOOK.MOMENT.AUTO_EXPOSURE; not with a real captured sky, whose
   // fit above has already used the exposure)
-  if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) M.exposure = Math.max(1, LOOK.MOMENT.AUTO_EXPOSURE / Math.max(groundE[1], 1e-9));
+  if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) {
+    const K = params.get('autoexpel') === '0' ? null : LOOK.MOMENT.AUTO_EXPOSURE_EL;   // ?autoexpel=0: the flat floor only (before 2026-12-18)
+    let key = LOOK.MOMENT.AUTO_EXPOSURE;
+    if (K && K.length && M.el > K[0][0]) {
+      let rel = K[K.length - 1][1];
+      for (let i = 1; i < K.length; i++) if (M.el <= K[i][0]) { const u = (M.el - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); rel = Math.exp(Math.log(K[i - 1][1]) * (1 - u) + Math.log(K[i][1]) * u); break; }
+      key = Math.max(key, rel * groundEB[1]);
+    }
+    M.exposure = Math.max(1, key / Math.max(groundE[1], 1e-9));
+  }
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
   waterLight = groundE.map((e, c) => e / groundEB[c]);
   // the sky as SEEN (the dome and the haze, which is the sky's colour at a distance) darkens after dusk; the light it casts above does

@@ -86,6 +86,13 @@ export const LOOK = {
     // camera (IMG_1855: ground 6.88e-5 x exposure 12900 = 0.887), so a night by the clock looks like that photo, not black; in day
     // light (ground >= 0.887, the sun above about +5 degrees) nothing changes. 0 = off (exposure 1, the old black night). ?autoexp=0
     AUTO_EXPOSURE: 0.887,
+    // ...and from sunset up, the camera's level follows the owner's own photographs of that afternoon (moments.json, fitted to their
+    // pixels; sun elevation from their clock): [sun elevation (deg), ground light x exposure / Light B's ground light], log-interpolated,
+    // AUTO_EXPOSURE below the first, exposure never under 1. IMG_1855 (-10.1 deg) = AUTO_EXPOSURE itself, IMG_1805 (10.5 deg) 0.18,
+    // IMG_1778 (20.2 deg) 0.27. With the flat floor alone the slider's golden hour and sunset (5 to -3 deg) were drawn at 0.044-0.064:
+    // a stop under the line through his photos, a muddy dark brown city (2026-12-18). By day (natural level above the curve) nothing
+    // changes. [] = the flat floor only; ?autoexp=0 = exposure 1.
+    AUTO_EXPOSURE_EL: [[-10.1, 0.0437], [10.5, 0.18], [20.2, 0.27]],
     // The sky SEEN after dusk darkens with the sun, while the light on walls and ground does not (at night that light is the city's:
     // lamps, windows, glow; docs/night-reference-package.md 4.8: "the unlit facade holds at Y .03-.07 in every night photo. Only the
     // sky moves"). [sun elevation (deg), factor on the visible dome and its haze] pairs, log-interpolated, 1 above the
