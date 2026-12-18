@@ -121,7 +121,9 @@ const SCAN_TOP = { OVER_MAX_M: 1.5, PUBLIC_OVER_M: 5 };
 // drawn as solid blocks from the ground, five petrol stations at the 9 m default (the scan sees no roof under a canopy's edge
 // classes). Now only the roof: SLAB_M thick at the measured top, DEFAULT_M where nothing measured it. ?slivers=0 = solid again.
 const ROOF_ONLY = { SLAB_M: 1.0, DEFAULT_M: 5.5 };
-const roofOnly = (r) => !LOOK.BUILDING_SLIVERS_OFF && !!r.t && r.t.building === 'roof';
+// Outer rows carry no OSM tags: their bakes mark a roof on posts k: 'roof' (only a roof the map describes; see tag_roofs in
+// scripts/bake_east_massing.py).
+const roofOnly = (r) => !LOOK.BUILDING_SLIVERS_OFF && ((!!r.t && r.t.building === 'roof') || r.k === 'roof');
 function scanTop(r) {
   if (LOOK.BUILDING_SLIVERS_OFF || !(r.max > 0) || Math.max(r.osm_h || 0, r.city_h || 0) > r.max + SCAN_TOP.PUBLIC_OVER_M) return Infinity;
   return r.max + SCAN_TOP.OVER_MAX_M;

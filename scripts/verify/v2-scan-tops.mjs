@@ -51,8 +51,11 @@ try {
   on = await tops(false);
 } finally { Object.assign(globalThis, saved); }
 
-const massing = JSON.parse(await readFile(url('data/outer/downtown_massing.json'), 'utf8'));
-const ROOFS = massing.rows.filter((r) => r.t && r.t.building === 'roof').map((r) => ({ id: r.id, measured: !!(r.p90 || r.osm_h || r.city_h), name: r.t.name || '' }));
+// every roof on posts the worker reads: downtown's OSM-tagged rows, and the outer bakes' k: 'roof' rows (where those files exist)
+const rowsOf = async (f) => { try { return JSON.parse(await readFile(url(f), 'utf8')).rows || []; } catch { return []; } };
+const massing = { rows: [...await rowsOf('data/outer/downtown_massing.json'), ...await rowsOf('data/outer/southbank_massing.json'), ...await rowsOf('data/outer/east_massing.json')] };
+const ROOFS = massing.rows.filter((r) => (r.t && r.t.building === 'roof') || r.k === 'roof')
+  .map((r) => ({ id: r.id, measured: !!(r.p90 || r.osm_h || r.city_h), name: (r.t && r.t.name) || '' }));
 const fails = [];
 const ok = (c, m) => { console.log(`${c ? 'PASS' : '*FAIL'} ${m}`); if (!c) fails.push(m); };
 const f1 = (x) => (x == null ? 'absent' : x.toFixed(1));
