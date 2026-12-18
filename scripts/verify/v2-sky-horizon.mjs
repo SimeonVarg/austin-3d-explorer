@@ -22,6 +22,11 @@
  *      from the sun) is at 1 deg up at least MIN_DUSK x its value at 10 deg. Single scattering puts all the air near the ground in the
  *      earth's shadow and drew it black (0.001 x), a black band over the skyline at sunset; LOOK.MOMENT.SHADOW_FILL lights it from
  *      the sky above (0.3 x). No photo of that moment is in the repo: the bar is "not black", not a fit.
+ *   6. the sky away from the sun is as bright, FOR ITS LIGHT, as a real one: radiance at 45-180 deg of azimuth from the sun and 3-85
+ *      deg up, over the level sky's irradiance (cosine-weighted, upper half), against the same ratio in the two clear photos (their
+ *      radiance; a ratio, so the WebP's scale cancels). Log-RMS error <= MAX_AWAY_ERR. Before (2026-12-17): 0.48, the model's halo
+ *      round the sun twice too bright (ATM.G 0.8) and the sky away from it 1.6-2.3 x too dark, so the calibration to Light B's light
+ *      left a dark slate sky looking north at any clock moment by day. ATM.G 0.6 + MULTI_SCATTER 0.2: 0.21.
  * Loads no city: a blank page at the server with the app's import map. Runs on any renderer.
  */
 import { chromium } from 'playwright-core';
@@ -29,7 +34,7 @@ import { launch, BASE } from './chrome.mjs';
 
 // MAX_TINT: single scattering alone (mh 0) is off by up to 0.18 here (the photos are redder than the model at every sun, by ~0.1:
 // their own white balance); the two greying faults recorded below were off by 0.27 and 0.41.
-const MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15;
+const MAX_AWAY_ERR = 0.3, MAX_LOG_ERR = 0.22, MIN_LOW = 0.8, MAX_TINT = 0.2, TINT_ELS = [10, 30, 60], MIN_DUSK = 0.15;
 const root = BASE.replace(/\/$/, '');
 const browser = await launch(chromium, { maxMs: 300000 });
 const page = await (await browser.newContext()).newPage();
@@ -75,6 +80,19 @@ const r = await page.evaluate(async (TINT_ELS) => {
     const appC = (az, el) => tableAt(tab, [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], [1, 0]);
     const app = (az, el) => Y(appC(az, el));
     const appTint = (az, el) => { const c = appC(az, el); return [c[0] / c[1], c[2] / c[1]]; };
+    if (!tintOnly) {   // 6. radiance over the level sky's irradiance (the image's rows: horizon at the bottom, zenith at the top)
+      let Ep = 0, Ea = 0;
+      for (let y = 0; y < H; y++) {
+        const e = (1 - (y + 0.5) / H) * 90, w = Math.sin(e * D) * Math.cos(e * D);
+        let row = 0; for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; row += lumLin(px[k], px[k + 1], px[k + 2]); }
+        Ep += (row / W) * w * (90 / H) * D * 2 * Math.PI;
+      }
+      for (let j = 0; j < 48; j++) { const e = 90 - ((j + 0.5) / 48) * 90, w = Math.sin(e * D) * Math.cos(e * D) * (Math.PI / 2 / 48) * (2 * Math.PI / 96);
+        for (let i = 0; i < 96; i++) Ea += app(((i + 0.5) / 96) * 360, e) * w; }
+      const away = [];
+      for (const az of [45, 90, 135, 180]) for (const e of [3, 10, 20, 35, 60, 85]) away.push({ az, e, photo: (photo(az, e) + photo(-az, e)) / 2 / Ep, app: app(az, e) / Ea });
+      out.push({ name, away });
+    }
     for (const az of AZS) {
       const p30 = photo(az, 30), a30 = app(az, 30);
       out.push({ name, az, sunEl: s.sun.el_deg, tintOnly, photo: ELS.map((e) => photo(az, e) / p30), app: ELS.map((e) => app(az, e) / a30),
@@ -91,8 +109,13 @@ const r = await page.evaluate(async (TINT_ELS) => {
 }, TINT_ELS);
 await browser.close();
 
-let e2 = 0, n = 0; const fails = [];
+let e2 = 0, n = 0, a2 = 0, an = 0; const fails = [];
 for (const o of r.out) {
+  if (o.away) {
+    for (const p of o.away) { const d = Math.log(p.app / p.photo); a2 += d * d; an++; }
+    console.log(`${o.name}, the sky away from the sun over its light (135 deg; 3..85 deg up): photo ${o.away.filter((p) => p.az === 135).map((p) => p.photo.toFixed(3)).join(' ')} | app ${o.away.filter((p) => p.az === 135).map((p) => p.app.toFixed(3)).join(' ')}`);
+    continue;
+  }
   o.photo.forEach((p, i) => { if (r.ELS[i] === 30 || o.tintOnly) return; const d = Math.log(o.app[i] / p); e2 += d * d; n++; });
   const low = o.app[r.ELS.indexOf(1)] / o.app[r.ELS.indexOf(6)];
   console.log(`${o.name} (sun ${o.sunEl.toFixed(1)}), ${o.az} deg from the sun: photo ${o.photo.map((v) => v.toFixed(2)).join(' ')} | app ${o.app.map((v) => v.toFixed(2)).join(' ')} | app 1/6 deg ${low.toFixed(2)}`);
@@ -105,7 +128,9 @@ for (const o of r.out) {
 }
 console.log(`after sunset (sun ${r.dusk.el.toFixed(1)} deg), toward the hero heading: 1 deg / 10 deg = ${r.dusk.r.toFixed(3)}`);
 if (!(r.dusk.r >= MIN_DUSK)) fails.push(`after sunset the sky at 1 deg is ${r.dusk.r.toFixed(3)} x its value at 10 deg (< ${MIN_DUSK}): a black band over the skyline`);
-const err = Math.sqrt(e2 / n);
+const err = Math.sqrt(e2 / n), awayErr = Math.sqrt(a2 / an);
+console.log(`the sky away from the sun, over its light: log-RMS error ${awayErr.toFixed(3)} over ${an} points (limit ${MAX_AWAY_ERR})`);
+if (!(awayErr <= MAX_AWAY_ERR)) fails.push(`the sky away from the sun is off for its light: log-RMS ${awayErr.toFixed(3)} > ${MAX_AWAY_ERR} (a slate sky looking away from the sun at a clock moment)`);
 if (!(err <= MAX_LOG_ERR)) fails.push(`log-RMS error against the photos ${err.toFixed(3)} > ${MAX_LOG_ERR}`);
 if (errs.length) fails.push('page errors: ' + errs.slice(0, 3).join(' | '));
 console.log(`MULTI_HORIZON ${r.mh} ^ ${r.mhp}: log-RMS error ${err.toFixed(3)} over ${n} points`);

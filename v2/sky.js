@@ -66,8 +66,11 @@ const ATM = {
   RE: 6360e3, RA: 6460e3, H0: 200,                        // ground radius, top, the eye's height above sea level (Austin ~150-200 m)
   BR: [5.802e-6, 13.558e-6, 33.1e-6], HR: 8000,            // Rayleigh scattering at sea level (680 / 550 / 440 nm), scale height
   // Mie (aerosol) scattering at sea level x haze (haze 1 = aerosol optical depth 0.1 at 550 nm, a usual Austin afternoon), extinction /
-  // scattering, scale height, asymmetry
-  BM: 7.5e-5, MIE_EXT: 1.11, HM: 1200, G: 0.8,
+  // scattering, scale height, asymmetry. G 0.8 (the reference's) drew the halo round the sun twice too bright and the sky away from it
+  // 1.6-2.3 x too dark for its light (2026-12-17, against two CC0 skies in data/sky: radiance over the level sky's irradiance). 0.75
+  // is fitted with LOOK.MOMENT.MULTI_SCATTER 0.2 and MULTI_HORIZON 1.5^8 (scripts/verify/v2-sky-horizon.mjs steps 1 and 6). A lower
+  // G alone fits the light as well (0.5) but the extra light is the haze's white: the sky away from the sun turned grey (steps 3-4).
+  BM: 7.5e-5, MIE_EXT: 1.11, HM: 1200, G: 0.75,
   BO: [0.65e-6, 1.881e-6, 0.085e-6], OZ_C: 25000, OZ_W: 15000,   // ozone absorption (peak density's), tent profile centre / half-width
 };
 export const SKY_TABLE = { NPHI: 128, NEL: 64, VIEW_STEPS: 24, SUN_STEPS: 10 };
@@ -154,9 +157,15 @@ export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1, sf = 0) {
     const mean = skyMeanOf(out);
     for (let k = 0; k < NPHI * NEL * 4; k++) if ((k & 3) < 3) out[k] += sf * sh[k] * mean[k & 3];
   }
-  if (ms > 0) {               // a cheap stand-in for multiple scattering: the sky's own mean radiance, times ms, added everywhere
-    const mean = skyMeanOf(out);
-    for (let k = 0; k < NPHI * NEL; k++) for (let c = 0; c < 3; c++) out[k * 4 + c] += ms * mean[c];
+  // A cheap stand-in for multiple scattering: the sky's own mean LUMINANCE x ms added to every direction, in that direction's own
+  // colour. (Adding the mean's colour, as a first form did, turned the sky grey away from the sun: the mean holds the white halo round
+  // the sun, and at a low sun it is orange; v2-sky-horizon steps 3-4.)
+  if (ms > 0) {
+    const mean = skyMeanOf(out), Ym = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+    for (let k = 0; k < NPHI * NEL; k++) {
+      const o = k * 4, y = 0.2126 * out[o] + 0.7152 * out[o + 1] + 0.0722 * out[o + 2];
+      if (y > 0) for (let c = 0; c < 3; c++) out[o + c] *= 1 + (ms * Ym) / y;
+    }
   }
   return out;
 }
@@ -270,7 +279,7 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
   const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW, sf = spec.sf ?? MO.SHADOW_FILL;
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
-  const ref = calibration(LOOK, lin255, ms, mh, mhp);
+  const ref = calibration(LOOK, lin255, ms, mh, mhp, spec.dm ?? MO.DOME_HAZE_MATCH ?? 0);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
@@ -295,8 +304,8 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
 }
 
 let calibCache = null;
-function calibration(LOOK, lin255, ms, mh, mhp) {
-  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp]);
+function calibration(LOOK, lin255, ms, mh, mhp, dm) {
+  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp, dm, LOOK.MOMENT.REAL.FOG_SINE]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
   const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp);
@@ -318,7 +327,14 @@ function calibration(LOOK, lin255, ms, mh, mhp) {
   // sky and the mirror sky keep Light B's brightness relations (LIGHT = the lighting sky / the dome, in luminance; LIGHT_B.mirror).
   const lum = (v) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
   const k = lum(Eb) / lum(Em), sg = LOOK.SKY_GAIN.map((g) => g * LOOK.LIGHT_B.sky);
-  calibCache = { key, K: [k, k, k], LIGHT: lum(Eb.map((v, c) => v * sg[c])) / lum(Eb), T: sunTransmittance(R.EL, R.HAZE) };
+  // The SEEN sky (the dome and the haze) has its own scale: x SEEN = (Light B's haze / the model's haze at REF) ^ dm, the haze = the
+  // dome's mean all round at FOG_SINE (as main.js reads it). The light on the city and what glass mirrors keep K. With one scale for
+  // all (before 2026-12-17) the model's haze at REF was 2.35 x darker than Light B's while the land kept Light B's light: a dark
+  // slate sky and band over a bright far land at any clock moment by day. main.js fades SEEN out toward night (nightK).
+  const fsn = LOOK.MOMENT.REAL.FOG_SINE, fc = Math.sqrt(1 - fsn * fsn), haze = [0, 0, 0];
+  for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, h = tableAt(tab, [Math.cos(a) * fc, fsn, Math.sin(a) * fc], sunXZ); for (let c = 0; c < 3; c++) haze[c] += h[c] / 64; }
+  calibCache = { key, K: [k, k, k], LIGHT: lum(Eb.map((v, c) => v * sg[c])) / lum(Eb), T: sunTransmittance(R.EL, R.HAZE),
+    SEEN: (lum(stops[2][1]) / (k * lum(haze))) ** dm };
   return calibCache;
 }
 

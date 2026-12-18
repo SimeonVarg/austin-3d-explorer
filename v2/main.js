@@ -46,7 +46,7 @@ if (params.get('moment')) {
       if (!all.moments[m]) throw new Error('no moment named ' + m);
       spec = { name: m, ...all.moments[m] };
     }
-    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
+    for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat', 'dm']) if (params.get(k)) spec[k] = +params.get(k);
     if (params.get('autoexp') === '0') LOOK.MOMENT.AUTO_EXPOSURE = 0;
     if (params.get('wb')) { const [r, b] = params.get('wb').split(',').map(Number); spec.wb = [r, 1, b]; }   // ?wb=1.1,0.9: the camera's white balance
     spec.utcMs = austinToUtc(spec.time);
@@ -665,8 +665,11 @@ function applyMoment(spec) {
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
   // the sky as SEEN (the dome and the haze, which is the sky's colour at a distance) darkens after dusk; the light it casts above does
   // not, nor the mirror image (in three.js the environment also lights a wall's diffuse: dimmed, the walls went dark with the sky)
-  const seen = R || params.get('nightsky') === '0' ? 1 : nightSkySeen(M.el);
-  M.skySeen = seen;
+  // ...and by day the seen sky takes Light B's haze at REF (sky.js calibration SEEN, LOOK.MOMENT.DOME_HAZE_MATCH), faded out as the sun
+  // goes down (DOME_HAZE_MATCH_EL)
+  const dayK = THREE.MathUtils.smoothstep(M.el, ...LOOK.MOMENT.DOME_HAZE_MATCH_EL);
+  const nightSeen = R || params.get('nightsky') === '0' ? 1 : nightSkySeen(M.el), seen = nightSeen * (R ? 1 : 1 + (M.ref.SEEN - 1) * dayK);
+  M.skySeen = nightSeen; M.skyDay = seen / nightSeen;
   const fog = [0, 0, 0], ring = [];
   for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); ring.push([Math.cos(a), Math.sin(a), s]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
   scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), THREE.LinearSRGBColorSpace);
