@@ -335,6 +335,10 @@ body.input-active #tod-panel,body.input-active #date-panel{pointer-events:none}
 /* Width-based, not (hover/pointer) which mis-detects phones (esp. in Safari
    "Request Desktop Website" mode) and hid the mobile hint + joystick. */
 @media(max-width:1024px){.desktop-hint{display:none}.mobile-hint{display:inline}}
+/* A wide touch screen with no hover pointer (a tablet: 1180 x 820 sideways) shows the joystick (html.has-touch) but kept the
+   keyboard line "WASD move | Shift boost | P photo ..." (2026-12-18). The touch line goes with the joystick there; a touch
+   laptop with a mouse or trackpad (any-hover:hover) keeps the keyboard line. */
+@media(min-width:1025px) and (any-hover:none){html.has-touch .desktop-hint{display:none}html.has-touch .mobile-hint{display:inline}}
 
 #debug-panel{position:absolute;top:72px;right:16px;
   background:rgba(20,12,4,.72);backdrop-filter:blur(8px);
