@@ -11,6 +11,9 @@
  *   1. the slider (#tod-panel) is on screen and starts at the top (0).
  *   2. moving the slider itself (an input event, the visitor's path) to the bottom lights the city: lightsK = 1 and the frame has
  *      at least MIN_LIT pixels that are warm and bright (lit windows, lamps) while its mean is dark.
+ *      ...and the sky table for that move was drawn by v2/sky-worker.js, off the page's thread (80-490 ms a move here: on the page's
+ *      thread a one-second drag froze the page for 15 s, median frame 160-215 ms; with the worker 2.5 s, median 20 ms; 2026-12-18).
+ *      ?skyworker=0 (V2_QUERY=skyworker=0) is the old path and fails this.
  *   3. back at the top the frame is Light B again: no pixel differs by more than TOL from the frame before any move.
  * Fails on the old page (no slider, no setTimeOfDay): git stash, or run it against main.
  * Runs on any renderer (it reads colours, not speed).
@@ -68,6 +71,7 @@ await page.evaluate(() => { const s = document.getElementById('tod-slider'); s.v
 await page.waitForTimeout(1000); await settle();
 const st = await page.evaluate(() => ({ t: window.__v2.timeOfDay(), m: window.__v2.moment() }));
 check(st.t === 1 && st.m && st.m.lightsK === 1, `the slider set night (t ${st.t}, sun ${st.m && st.m.el} deg, lightsK ${st.m && st.m.lightsK})`);
+check(!!st.m && st.m.tabFrom === 'worker', `...its sky table drawn off the page's thread (tabFrom ${st.m && st.m.tabFrom})`);
 const night = await frame('night');
 let lit = 0, sum = 0;
 for (let i = 0; i < night.length; i += 4) { const [r, g, b] = [night[i], night[i + 1], night[i + 2]]; sum += (r + g + b) / 3; if (r > 150 && r >= b + 25) lit++; }

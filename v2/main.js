@@ -18,7 +18,7 @@ import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
-import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
+import { austinToUtc, sunPosition, buildMoment, momentTableArgs, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
 import { loadRealSky, placeRealSky, realAt, realSkyGLSL, realSkyUniforms, setAnisotropy } from './sky-real.js';
 import { glassPrepare, glassState, setGlassReal, setGlassFootprintScale } from './glass.js';
 import { clayPrepare, clayState, setRoofGlassData } from './clay.js';
@@ -640,8 +640,9 @@ function nightSkySeen(el) {
   for (let i = 1; i < T.length; i++) if (el >= T[i][0]) { const t = (el - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return Math.exp(Math.log(T[i - 1][1]) * (1 - t) + Math.log(T[i][1]) * t); }
   return T[T.length - 1][1];
 }
-function applyMoment(spec) {
-  const M = buildMoment(spec, LOOK, ORIGIN, lin255);
+function applyMoment(spec, rawTab) {
+  const M = buildMoment(spec, LOOK, ORIGIN, lin255, rawTab);
+  M.tabFrom = rawTab ? 'worker' : 'page';
   momentNow = M;
   NIGHT_W.value.set(...M.night.WINDOWS.map((v, c) => v * M.lightsK * M.wb[c]));
   if (M.lightsK > 0 && !nightLive) { nightLive = true; if (nightLiveHook) nightLiveHook(); }
@@ -1549,7 +1550,7 @@ function sunAtTime(t) {
   const az = b.az + (LOOK.MOMENT.SLIDER_SET_AZ - b.az) * (1 - THREE.MathUtils.smoothstep(el, 0, b.el));
   return { az, el };
 }
-function setTimeOfDay(t) {
+function setTimeOfDay(t, rawTab) {   // rawTab: the moment's sky table, drawn by sky-worker.js (the slider); else drawn here
   if (!LIGHT_B_SKY) return null;   // a ?moment= page
   t = THREE.MathUtils.clamp(+t || 0, 0, 1);
   todNow = t;
@@ -1566,7 +1567,7 @@ function setTimeOfDay(t) {
   } else {
     const { az, el } = sunAtTime(t);
     MOMENT = { name: 'tod:' + t.toFixed(2), az, el };
-    applyMoment(MOMENT);
+    applyMoment(MOMENT, rawTab);
     aimSun(az, Math.max(el, LOOK.MOMENT.MIN_LIGHT_EL));
   }
   if (water && water.rebakeSky) water.rebakeSky();
@@ -1578,9 +1579,26 @@ function setTimeOfDay(t) {
   if (panel && slider) {
     if (!LIGHT_B_SKY) panel.hidden = true;
     else {
-      let want = null;
+      // The sky table (80-490 ms here) is drawn by sky-worker.js while the page keeps drawing; one table in flight, the newest position
+      // next. ?skyworker=0 (or no module workers): drawn on the page's thread, once per frame (before 2026-12-18).
+      let want = null, busy = false, skyW = null;
+      if (params.get('skyworker') !== '0') try { skyW = new Worker(new URL('./sky-worker.js', import.meta.url), { type: 'module' }); } catch (e) { skyW = null; }
+      const send = () => {
+        if (busy || want == null) return;
+        const t = THREE.MathUtils.clamp(want, 0, 1); want = null;
+        if (t <= 0) { setTimeOfDay(0); return; }
+        busy = true;
+        skyW.postMessage({ id: t, args: momentTableArgs({}, LOOK, sunAtTime(t).el), ozone: LOOK.MOMENT.OZONE_RGB });
+      };
+      if (skyW) {
+        skyW.onmessage = (e) => { busy = false; setTimeOfDay(e.data.id, e.data.tab); send(); };
+        skyW.onerror = () => { skyW = null; busy = false; };   // falls back to the page's thread below
+      }
       const apply = () => { if (want != null) { setTimeOfDay(want); want = null; } };
-      slider.addEventListener('input', () => { if (want == null) requestAnimationFrame(apply); want = +slider.value; });
+      slider.addEventListener('input', () => {
+        const first = want == null; want = +slider.value;
+        if (skyW) send(); else if (first) requestAnimationFrame(apply);
+      });
     }
   }
 }
@@ -2009,7 +2027,7 @@ window.__v2 = {
   timings: () => ({ ...timings }),
   // the moment (sky.js): its numbers, and a change of its haze / clouds / exposure inside the page (the sun's direction stays)
   moment: () => (momentNow ? { name: MOMENT.name || null, az: momentNow.az, el: momentNow.el, haze: momentNow.haze, cover: momentNow.C.COVER,
-    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, lightsK: momentNow.lightsK, groundShade: GROUND_SHADE,
+    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, lightsK: momentNow.lightsK, tabFrom: momentNow.tabFrom, groundShade: GROUND_SHADE,
     real: REAL_SKY ? { name: REAL_SKY.name, calib: REAL_SKY.calib, k: REAL_SKY.k, fit: REAL_SKY.fit, photo: !!REAL_SKY.photo } : null } : null),
   setMoment: (o = {}) => {
     if (!MOMENT) return null;

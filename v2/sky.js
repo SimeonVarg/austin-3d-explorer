@@ -16,7 +16,8 @@
 //
 // main.js turns a moment into the visible dome, the fog, the mirror environment, the diffuse light probe, the ground's bounce and
 // the sun. Nothing here reads a photograph; a moment preset (v2/data/moments.json) is a time and a few numbers.
-import * as THREE from 'three';
+import { MathUtils } from './vendor/three/build/three.core.js';   // (not 'three': sky-worker.js imports this file, and a worker has no import map)
+const THREE = { MathUtils };
 
 const D2R = Math.PI / 180;
 
@@ -272,7 +273,15 @@ export function cloudColor(C, M, d, den) {
 
 // ── a moment: everything main.js needs, in the app's units (dome units: the visible sky's, before LIGHT_B's gains) ─────────
 // M = { utcMs, az, el, haze, clouds: {...cover}, exposure }; L = LOOK (SKY_STOPS etc.), lin255 = sRGB -> linear helper
-export function buildMoment(spec, LOOK, ORIGIN, lin255) {
+// skyTable's arguments for a moment at sun elevation el: what buildMoment draws, so sky-worker.js can draw the same table off the page's
+// thread (the slider) and hand it to buildMoment as rawTab
+export function momentTableArgs(spec, LOOK, el) {
+  const MO = LOOK.MOMENT;
+  const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW, sf = spec.sf ?? MO.SHADOW_FILL;
+  const SO = MO.SECOND_ORDER || [0, 0, 0], sa = (spec.sa ?? SO[0]) * (1 - THREE.MathUtils.smoothstep(el, SO[1], SO[2]));
+  return [el, spec.haze ?? MO.HAZE, ms, mh, mhp, sf, sa];
+}
+export function buildMoment(spec, LOOK, ORIGIN, lin255, rawTab) {
   const MO = LOOK.MOMENT;
   setOzone(MO.OZONE_RGB);
   const C = { ...MO.CLOUDS, ...(spec.clouds || {}) };
@@ -283,14 +292,13 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   if (az == null || el == null) { const p = sunPosition(spec.utcMs, ORIGIN.lat, ORIGIN.lon); az ??= p.az; el ??= p.el; }
   const sunDir = [Math.sin(az * D2R) * Math.cos(el * D2R), Math.sin(el * D2R), -Math.cos(az * D2R) * Math.cos(el * D2R)];
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
-  const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW, sf = spec.sf ?? MO.SHADOW_FILL;
-  const SO = MO.SECOND_ORDER || [0, 0, 0], sa = (spec.sa ?? SO[0]) * (1 - THREE.MathUtils.smoothstep(el, SO[1], SO[2]));
+  const [, , ms, mh, mhp, sf, sa] = momentTableArgs(spec, LOOK, el);
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
   const ref = calibration(LOOK, lin255, ms, mh, mhp, spec.dm ?? MO.DOME_HAZE_MATCH ?? 0);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
-  const tab = skyTable(el, haze, ms, mh, mhp, sf, sa);
+  const tab = rawTab || skyTable(...momentTableArgs(spec, LOOK, el));
   for (let k = 0; k < tab.length; k += 4) for (let c = 0; c < 3; c++) tab[k + c] *= ref.K[c] * wb[c];
   const Tm = sunTransmittance(el, haze), sunB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
   const sunRGB = sunB.map((v, c) => (ref.T[c] > 0 ? (v * Tm[c]) / ref.T[c] : 0) * (spec.sun ?? 1) * wb[c]);
