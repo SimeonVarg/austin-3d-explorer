@@ -114,7 +114,11 @@ export const LOOK = {
     // first: blue hour unchanged (the sky is the brightest surface, 4.12; his dusk photo IMG_1855 is at -10.2 deg, fitted, untouched); the owner's 20:36 frames at -14.5 deg (unlit wall 3.9-6.7x
     // the zenith) and 03:05 (25-30x). Without it the app's night held the dusk sky all night (wall 0.4x the zenith, 2026-12-17). [] = off
     NIGHT_SKY_SEEN: [[-10.5, 1], [-14.5, 0.08], [-18, 0.016]],
-    NIGHT: { FROM_EL: [-8, -2], ZENITH: [2e-6, 3e-6, 8e-6], GLOW: [2.5e-5, 1.6e-5, 1.0e-5], GLOW_SINE: 0.12,
+    // ZENITH and GLOW (the horizon's extra) take the chroma of the owner's 20:36 night photos (docs/night-reference-package.md 4.8:
+    // zenith #1c1f24 / #10131e = r:g:b 0.82:1:1.64 linear, horizon #2b2d30-#3a3d44 = 0.91:1:1.18, "slate/neutral grey, not blue")
+    // at the old first guess's luminance. The first guess (ZENITH [2e-6, 3e-6, 8e-6], GLOW [2.5e-5, 1.6e-5, 1.0e-5]) drew an
+    // orange-brown night sky over the city (19:30 horizon sRGB 16,12,12).
+    NIGHT: { FROM_EL: [-8, -2], ZENITH: [2.57e-6, 3.12e-6, 5.12e-6], GLOW: [1.61e-5, 1.76e-5, 2.08e-5], GLOW_SINE: 0.12,
              // lit windows: radiance in the same units, the share of windows lit, and the Blender glass's cell (storey, bay, m).
              // WINDOWS fitted 2026-12-16 to the owner's night photographs (docs/night-reference-package.md: a lit window is warm
              // cream, median #a29671-#b09b78, about 4-6x the unlit wall beside it, and almost never clips): x the moment's white

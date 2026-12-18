@@ -45,12 +45,15 @@ const run = async (moment, shot) => {
       // the sky: rows 13-24 %, the middle half of the width (above the skyline at this camera, clear of the page's buttons and title);
       // the city: the bottom half
       const band = (y0, y1, x0, x1) => { let t = 0, n = 0; for (let y = Math.floor(y0 * c.height); y < Math.floor(y1 * c.height); y++) for (let x = Math.floor(x0 * c.width); x < Math.floor(x1 * c.width); x++) { const i = (y * c.width + x) * 4; t += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; } return t / n; };
-      return [s / (d.length / 4), band(0.13, 0.24, 0.25, 0.75), band(0.5, 0.95, 0, 1)];
+      // the sky band's colour: its mean sRGB per channel -> linear r/g and b/g
+      const ch = (k) => { let t = 0, n = 0; for (let y = Math.floor(0.13 * c.height); y < Math.floor(0.24 * c.height); y++) for (let x = Math.floor(0.25 * c.width); x < Math.floor(0.75 * c.width); x++) { t += d[(y * c.width + x) * 4 + k]; n++; } const v = t / n / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      const gg = ch(1);
+      return [s / (d.length / 4), band(0.13, 0.24, 0.25, 0.75), band(0.5, 0.95, 0, 1), [ch(0) / gg, ch(2) / gg]];
     }, png.toString('base64'));
   }
   const m = await page.evaluate(() => window.__v2.moment());
   await ctx.close();
-  return { exposure: m && m.exposure, el: m && +m.el.toFixed(1), skySeen: m && m.skySeen, mean: mean == null ? null : +mean[0].toFixed(1), sky: mean == null ? null : +mean[1].toFixed(1), city: mean == null ? null : +mean[2].toFixed(1), errs };
+  return { exposure: m && m.exposure, el: m && +m.el.toFixed(1), skySeen: m && m.skySeen, mean: mean == null ? null : +mean[0].toFixed(1), sky: mean == null ? null : +mean[1].toFixed(1), city: mean == null ? null : +mean[2].toFixed(1), skyTint: mean == null ? null : mean[3].map((v) => +v.toFixed(2)), errs };
 };
 const night = await run('2026-12-17T19:30', true), noon = await run('2026-12-17T13:00', false), photo = await run('IMG_1855', false);
 console.log(JSON.stringify({ night, noon, photo }));
@@ -62,6 +65,9 @@ if (!(night.city > 30)) fails.push(`19:30 city (bottom half) mean ${night.city} 
 // 7-31 against walls of 48-74); before 2026-12-17 the dusk sky stayed all night (19:30 sky ~100 of 255, brighter than the city)
 if (!(night.sky < 25)) fails.push(`19:30 sky (top rows) mean ${night.sky} of 255 (want < 25: a night sky, darker than the city)`);
 if (!(night.sky < night.city)) fails.push(`19:30 sky ${night.sky} not darker than the city ${night.city}`);
+// its colour is slate, as his 20:36 photos (doc 4.8: zenith r:g:b 0.82:1:1.64, horizon 0.91:1:1.18, "slate/neutral grey, not blue");
+// the first guess of LOOK.MOMENT.NIGHT drew it orange-brown (r/g 1.40, b/g 1.07)
+if (!(night.skyTint && night.skyTint[0] < 1 && night.skyTint[1] > 1.05)) fails.push(`19:30 sky r/g, b/g ${night.skyTint} (want r/g < 1, b/g > 1.05: slate, not orange-brown)`);
 if (photo.skySeen !== 1) fails.push(`IMG_1855 sky factor ${photo.skySeen} (want 1: his dusk photo's fitted sky untouched)`);
 if (noon.skySeen !== 1) fails.push(`13:00 sky factor ${noon.skySeen} (want 1)`);
 if (noon.exposure !== 1) fails.push(`13:00 exposure ${noon.exposure} (want exactly 1)`);
