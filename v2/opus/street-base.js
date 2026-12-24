@@ -1,0 +1,259 @@
+// Streets kerb to kerb (Claude Opus 5.6, 2026-12-21). ?opus=1
+// The street layer near the camera, rebuilt from the City's 2025 impervious survey instead of offsets from a centre line: the
+// carriageway ends where the asphalt really ends, every kerb is one continuous line with its driveways, lot mouths and corner ramps,
+// and the sidewalk is the concrete that is really there. It replaces the old asphalt / gutter / curb / walk polygons of
+// street_near.js (which floated beside the real road, ended in cut slabs and crossed carriageways); lane paint, arrows and signs stay.
+//   street-base.bin   baked by lanes/street/work/bake.py: 512 m tiles, 2 cm units, gzip
+// Levels as before: walk and yards at y = 0, carriageway one kerb (15 cm) lower. Every pattern fades by its own pixel size.
+const DIR = new URL('./', import.meta.url).href, T = 512, DROP = .15;
+const q = new URLSearchParams(location.search);
+export const STREET = q.get('opus') === '1' && q.get('street') !== '0';
+export const REPLACED = new Set(['asphalt', 'gutter', 'curb', 'curbface', 'walk']);      // the kinds of street_near.js this layer replaces
+const LOOK = { REACH: 300, FADE: [205, 285], TOP: 175, ASPHALT: [.0262, .0264, .0274], WALK: [.110, .1065, .0985], KERB: [.140, .135, .124], GUTTER: [.096, .092, .085], FACE: [.104, .100, .091], PAD: [.40, .235, .028] };
+
+// The ground beside the street, close up (ground-near.js): where its inventory names nothing it guessed from the photograph, and a
+// sunlit car park or lawn became one beige slab. The survey knows: asphalt, concrete or living ground.
+// Two sources: the first survey tiles (opTiles), or the ground lane's painter, which leaves the kind of ground in opKind.
+const SURVEYED = /opTiles|opKind/;
+export const surveyNear = (mix, decl) => !STREET || !SURVEYED.test(decl) ? mix : mix.replace('// sharpen the coverage toward the mapped edge', /opKind/.test(decl) ? `
+      float gnHard = 0.;
+      if (opKind > .3) { float sa = 1. - smoothstep(.64, .74, opKind), slv = smoothstep(.84, .94, opKind), shd = max(0., 1. - sa - slv), bedK = wb / max(wb + wg + .15, 1e-3), pavK = step(.5, wp);
+        wa = sa; wp = shd * pavK; wc = shd * (1. - pavK); wb = slv * bedK; wg = slv * (1. - bedK); wu = 0.; gnHard = 1.; }
+      // sharpen the coverage toward the mapped edge` : `
+      float gnHard = 0.;
+      if (opOn > .5) { vec2 st = vGroundXZ / 512.; ivec2 sc = ivec2(floor(st)) + 32; float sl = sc.x >= 0 && sc.y >= 0 && sc.x < 64 && sc.y < 64 ? floor(texelFetch(opIndex, sc, 0).r * 255. + .5) : 0.;
+        if (sl > .5) {
+          vec4 sv = textureGrad(opTiles, vec3(fract(st), sl - 1.), gdx / 512., gdy / 512.);
+          float sa = smoothstep(.34, .66, sv.r), shd = smoothstep(.34, .66, sv.g + sv.b) * (1. - sa), slv = max(0., 1. - sa - shd), bedK = wb / max(wb + wg + .15, 1e-3), pavK = step(.5, wp);
+          wa = sa; wp = shd * pavK; wc = shd * (1. - pavK); wb = slv * bedK; wg = slv * (1. - bedK); wu = 0.; gnHard = 1.; } }
+      // sharpen the coverage toward the mapped edge`)
+  .replace('if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy);', 'if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy) * mix(vec3(1.), vec3(1.30, 1.42, 1.72), gnHard);')
+  .replace('if (w4.w > 0.0) g += w4.w * gnSample(gnTex0, 4, xz + 37.0, gdx, gdy);', 'if (w4.w > 0.0) g += w4.w * (gnHard > .5 ? sAsphalt(xz, max(length(gdx), length(gdy))) : gnSample(gnTex0, 4, xz + 37.0, gdx, gdy));');
+export const surveyDecl = (decl) => !STREET || !SURVEYED.test(decl) ? '' : NOISE + ASPHALT_FN;
+
+// Signs, signals and stops which the old street data left standing in the real road, moved behind its kerb (lanes/street/work/fix.py).
+let fixes = null;
+export async function streetFix(name, d) {
+  if (!STREET || !d) return d;
+  fixes ??= fetch(DIR + 'street-fix.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); const F = (await fixes)?.[name]; if (!F) return d;
+  for (const k in F) for (const i in F[k]) { const at = F[k][i], a = d[k]; if (!a) continue; if (Array.isArray(a[i])) { a[i][0] = at[0]; a[i][1] = at[1]; } else { a[+i] = at[0]; a[+i + 1] = at[1]; } }
+  return d;
+}
+
+// Lane paint ends where the road ends: street-lanes.json (lanes/street/work/lanecut.py) keeps the stretches of each line that lie on
+// asphalt or on a concrete street in the survey; the rest ran over yards, islands and plazas.
+export async function streetLanes(lanes) {
+  if (!STREET) return lanes;
+  const F = await fetch(DIR + 'street-lanes.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!F) return lanes;
+  const out = [];
+  for (const l of lanes) {
+    const n = l.length, keep = F[[l[0], l[4], l[5], l[n - 2], l[n - 1], n].join(',')];
+    if (!keep) { out.push(l); continue; }
+    for (const [a, b] of keep) {
+      const r = [l[0], l[1], l[2], (l[3] || 0) + a]; let s = 0;
+      for (let i = 4; i + 3 < n; i += 2) {
+        const dx = l[i + 2] - l[i], dz = l[i + 3] - l[i + 1], L = Math.hypot(dx, dz), t0 = Math.max(0, (a - s) / L), t1 = Math.min(1, (b - s) / L);
+        if (L > 1e-6 && t0 < t1) { if (r.length === 4) r.push(l[i] + dx * t0, l[i + 1] + dz * t0); r.push(l[i] + dx * t1, l[i + 1] + dz * t1); }
+        s += L; }
+      if (r.length >= 8) out.push(r); } }
+  return out;
+}
+
+// ONE list for the paint of the street, near and far (round 2). The near layer draws it as sharp geometry on the new road; the ground
+// painter (opus/surface.js) draws the SAME marks into its tiles, everywhere. The road is opaque to FADE[0] and hides the ground's copy;
+// the near paint stays full until the road is gone (FADE[1]) and only then dissolves, on top of the same marks at the same place: at every
+// distance exactly one is seen at full strength. (Fading it together with the road would let it dip to 75 % half way.)
+//   street-marks.bin.gz   baked by lanes/street/work/round2/paintbake.py: crosswalk bars, stop lines and the lane lines of streets
+//   without surveyed near lines; 12 bytes a mark like opus/ground/marks.bin.gz, only on road (never on a bed, a walk or a plaza)
+export const paintRange = { value: [260, 380] }, laneRange = { value: [212, 353] };      // the old distances, until the ground has taken the list
+let shared = false, marksFile = null, sayLanes = null; const lanesReady = new Promise((r) => { sayLanes = r; });
+export const publishLanes = (pieces) => sayLanes(pieces);                                 // [colour, ax, az, bx, bz] of every painted piece (street_near.js)
+function loadMarks() {
+  return marksFile ??= fetch(DIR + 'street-marks.bin.gz').then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async (b) => {
+    if (new Uint8Array(b, 0, 1)[0] === 31) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const n = new DataView(b).getUint32(0, true), at = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); return { at, dv: new DataView(b, 4 + n) }; })
+    .catch((e) => { console.warn('[street marks]', e.message); return null; });
+}
+// the bars of street.js: [x, z, angle, length, width] and the lane lines of the file: the same with a colour (0 white, 1 yellow)
+export async function streetMarksNear() {
+  const f = STREET ? await loadMarks() : null; if (!f) return null; const white = [], yellow = [];
+  for (const k in f.at) { const [i, j] = k.split('_').map(Number), [from, count] = f.at[k];
+    for (let a = 0; a < count; a++) { const o = (from + a) * 12, x = i * T - 256 + f.dv.getUint16(o, true) / 32, z = j * T - 256 + f.dv.getUint16(o + 2, true) / 32;
+      if (Math.floor(x / T) !== i || Math.floor(z / T) !== j) continue;                    // a mark on a border is in both cells
+      (f.dv.getUint8(o + 11) ? yellow : white).push([x, z, f.dv.getUint16(o + 4, true) / 1e4, f.dv.getUint16(o + 6, true) / 16, f.dv.getUint16(o + 8, true) / 64]); } }
+  return { white, yellow };
+}
+// The ground's marks with the street's own paint (surface.js calls this once): in every cell of the street layer its lane lines,
+// crosswalks and stop lines are taken out and this list is put in.
+export async function streetMarks(marks) {
+  if (!STREET) return marks;
+  const [f, lanes] = await Promise.all([loadMarks(), lanesReady]); if (!f || !lanes) return marks;
+  const add = new Map(), out = [], at = {}; let n = 0;
+  const put = (x, z, a, L, w, c) => { const cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)), ex = (L * cs + w * sn) / 2 + 1, ez = (L * sn + w * cs) / 2 + 1;
+    for (let i = Math.floor((x - ex) / T); i <= Math.floor((x + ex) / T); i++) for (let j = Math.floor((z - ez) / T); j <= Math.floor((z + ez) / T); j++) {
+      const k = i + '_' + j; if (!f.at[k]) continue; const u = (x - i * T + 256) * 32, v = (z - j * T + 256) * 32; if (u < 0 || v < 0 || u > 65535 || v > 65535) continue;
+      (add.get(k) || add.set(k, []).get(k)).push([u, v, ((a % 6.283185307) + 6.283185307) % 6.283185307 * 1e4, Math.min(65535, L * 16), w * 64, c]); } };
+  for (const [c, ax, az, bx, bz] of lanes) { const L = Math.hypot(bx - ax, bz - az); if (L > .05) put((ax + bx) / 2, (az + bz) / 2, Math.atan2(bz - az, bx - ax), L, .12, c); }
+  for (const k of new Set([...Object.keys(marks.at), ...Object.keys(f.at)])) { const [from, count] = marks.at[k] || [0, 0], own = f.at[k], start = n;
+    for (let a = 0; a < count; a++) { const o = (from + a) * 12, ty = marks.dv.getUint8(o + 10); if (own && (ty === 0 || ty === 1 || ty === 3 || ty === 12)) continue; out.push([marks.dv, o]); n++; }
+    if (own) { for (let a = 0; a < own[1]; a++) { out.push([f.dv, (own[0] + a) * 12]); n++; } for (const m of add.get(k) || []) { out.push([m]); n++; } }
+    at[k] = [start, n - start]; }
+  const b = new Uint8Array(n * 12), dv = new DataView(b.buffer);
+  out.forEach(([s, o], i) => { const q = i * 12; if (o !== undefined) { b.set(new Uint8Array(s.buffer, s.byteOffset + o, 12), q); return; } for (let a = 0; a < 5; a++) dv.setUint16(q + a * 2, Math.round(s[a]), true); b[q + 11] = s[5]; });
+  shared = true; return { dv, at };
+}
+
+export const NOISE = `
+  float sH(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+  float sN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(sH(i), sH(i + vec2(1, 0)), f.x), mix(sH(i + vec2(0, 1)), sH(i + vec2(1, 1)), f.x), f.y); }
+  float sLine(float x, float every, float half_) {              // share of the pixel a joint covers: exact box filter, no shimmer
+    float w = max(fwidth(x), 1e-4), a = x - w * .5, b = x + w * .5, h = half_;
+    float ia = floor(a / every + .5) * 2. * h + clamp(a - floor(a / every + .5) * every, -h, h);
+    float ib = floor(b / every + .5) * 2. * h + clamp(b - floor(b / every + .5) * every, -h, h);
+    return clamp((ib - ia) / w, 0., 1.); }`;
+
+
+// Worn asphalt, the same on streets and in car parks: tone, patches, sealed cracks, aggregate.
+const ASPHALT_FN = `
+  vec3 sAsphalt(vec2 p, float mpp) {
+    float big = sN(p / 37.), mid = sN(p / 6.1 + 5.), fine = mix(sN(p * 2.3), .5, smoothstep(.2, .7, mpp)); vec2 pr = vec2(.80 * p.x - .60 * p.y, .60 * p.x + .80 * p.y); vec3 col;
+    float grit = .5 + ((sN(pr * 47.) - .5) * .62 + (sN(p * 83. + 5.) - .5) * .5) * (1. - smoothstep(.008, .03, mpp)) + (sN(pr * 9.3) - .5) * .22 * (1. - smoothstep(.05, .18, mpp));
+    col = vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}) * (.72 + .30 * big + .16 * mid + .10 * fine);
+    float cell = sH(floor(p / vec2(7.3, 5.1)) + 11.), patchy = smoothstep(.62, .70, sN(p / 8.7 + 31.)) * step(.55, cell);
+    col *= mix(1., .90, patchy * (1. - smoothstep(.6, 3., mpp)));
+    // sealed cracks: across the lane every 9 to 20 m and a few wandering along it, each only a few metres long
+    vec2 wob = vec2(sN(p / 1.7 + 3.) - .5, sN(p / 2.1 + 41.) - .5) * .55 + vec2(sN(p / 6. + 13.) - .5, sN(p / 7. + 23.) - .5) * 1.5, pc = p + wob;
+    float cw = max(mpp * .7, .011), c1 = abs(fract(pr.x / 13. + wob.x * .06 + .3) - .5) * 13., c2 = abs(fract(pr.y / 17. + wob.y * .06) - .5) * 17.;
+    float seal = max((1. - smoothstep(cw * .4, cw * 1.6, c1)) * smoothstep(.62, .70, sN(vec2(floor(pr.x / 13. + .3) * 7.7, pr.y / 5.3))), (1. - smoothstep(cw * .4, cw * 1.6, c2)) * smoothstep(.66, .74, sN(vec2(pr.x / 6.1, floor(pr.y / 17.) * 5.3))));
+    col *= 1. - .26 * seal * min(1., .011 / cw) * (1. - smoothstep(.05, .22, mpp));
+    col *= .62 + .76 * grit;
+    return col; }`;
+
+function material(THREE, hooks) {
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .93, metalness: 0, transparent: true, depthWrite: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aK; attribute vec3 aD; varying vec3 vSW; varying vec3 vSD; varying float vSK;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSW = (modelMatrix * vec4(position, 1.)).xyz; vSD = aD; vSK = aK;');
+    const v = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(',')})`;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vSW; varying vec3 vSD; varying float vSK;${NOISE}${ASPHALT_FN}
+float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 p = vSW.xz; float mpp = max(length(dFdx(p)), length(dFdy(p))), d = distance(cameraPosition, vSW);
+  float s = dot(p, vSD.xy), t = dot(p, vec2(-vSD.y, vSD.x)) - vSD.z; vec3 col; sRough = .94; sBump = 0.;
+  float big = sN(p / 37.), mid = sN(p / 6.1 + 5.), fine = mix(sN(p * 2.3), .5, smoothstep(.2, .7, mpp)); vec2 pr = vec2(.80 * p.x - .60 * p.y, .60 * p.x + .80 * p.y);
+  float grit = .5 + ((sN(pr * 47.) - .5) * .62 + (sN(p * 83. + 5.) - .5) * .5) * (1. - smoothstep(.008, .03, mpp)) + (sN(pr * 9.3) - .5) * .22 * (1. - smoothstep(.05, .18, mpp));
+  if (vSK < .5) {                                                     // asphalt: worn wheel tracks, patches, sealed cracks, aggregate
+    col = sAsphalt(p, mpp); sRough = .94;
+  } else {
+    float j1 = 0., tone = 1., dirt = .86 + .14 * big + .14 * mid + .08 * fine;
+    if (vSK < 1.5) {                                                  // sidewalk slabs: 1.52 m squares, their own age, tooled joints
+      vec2 slab = floor(vec2(s, t) / 1.524 + .0001); float near = 1. - smoothstep(.10, .55, mpp);
+      float age = sH(slab + 3.), old = sH(floor(slab / vec2(4., 8.)) + 17.);
+      tone = 1. + near * ((age - .5) * .16 + (old > .82 ? .13 : old < .16 ? -.12 : 0.));
+      float ex = sLine(s, 6.096, .010); j1 = max(max(sLine(s, 1.524, .0055), sLine(t, 1.524, .0055)), ex);
+      col = ${v(LOOK.WALK)} * dirt * tone;
+      float gum = (1. - smoothstep(.030, .045, length(fract(p * 1.7 + sH(floor(p * 1.7))) - .5) / 1.7)) * step(.72, sH(floor(p * 1.7) + 5.));
+      col *= 1. - .22 * gum * (1. - smoothstep(.01, .04, mpp));
+      float hair = abs(sN(p / 1.9 + 51.) - .5); col *= 1. - .30 * (1. - smoothstep(.0015, .0015 + max(fwidth(hair), .002), hair)) * step(.86, age) * (1. - smoothstep(.006, .03, mpp));
+    } else if (vSK < 2.5) { col = ${v(LOOK.GUTTER)} * dirt * (.80 + .20 * fine); j1 = sLine(s, 3.05, .006); }
+    else if (vSK < 3.5) { col = ${v(LOOK.KERB)} * dirt; j1 = sLine(s, 3.05, .006); }
+    else if (vSK < 4.5) { float up = smoothstep(.35, .85, vSD.z); col = mix(${v(LOOK.FACE)} * (.78 + .30 * smoothstep(-.15, 0., vSW.y)), ${v(LOOK.WALK)} * .96, up) * dirt; j1 = sLine(s, 3.05, .006) * (1. - up); }
+    else {                                                            // tactile pad: rows of domes, yellow worn at the middle
+      vec2 g = vec2(s, t) / .0597, c = fract(g) - .5; float r = length(c), sh2 = 1. - smoothstep(.006, .022, mpp);
+      col = ${v(LOOK.PAD)} * (.80 + .22 * mid + .12 * fine) * mix(1., .80 + .34 * (1. - smoothstep(.16, .26, r)) - .16 * smoothstep(.26, .32, r) * (1. - smoothstep(.34, .42, r)), sh2);
+      j1 = 0.; }
+    col *= 1. - .52 * j1; col *= .88 + .24 * grit;
+  }
+  diffuseColor.rgb *= col; diffuseColor.a *= 1. - smoothstep(${LOOK.FADE[0]}., ${LOOK.FADE[1]}., d); if (diffuseColor.a < .01) discard;
+}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = sRough;');
+  };
+  m.customProgramCacheKey = () => 'opus-street-base-4';
+  for (const h of hooks) if (h) h(m);
+  return m;
+}
+
+// Two triangles over the last four points, EACH wound to match the normal it was given: the material is two-sided, and a triangle wound the
+// other way has its light turned round (that was the dark seam where a car park meets the road, and every second dark gutter). On the
+// inside of a tight bend the two long sides of a strip cross and only one of the two would be right, so each one is tested by itself.
+function wind(D, v) {
+  const p = D.p, n = D.n;
+  for (const [i, j, k] of [[v, v + 1, v + 2], [v + 2, v + 1, v + 3]]) {
+    const a = i * 3, b = j * 3, c = k * 3, ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], wx = p[c] - p[a], wy = p[c + 1] - p[a + 1], wz = p[c + 2] - p[a + 2];
+    const s = (uy * wz - uz * wy) * (n[a] + n[b] + n[c]) + (uz * wx - ux * wz) * (n[a + 1] + n[b + 1] + n[c + 1]) + (ux * wy - uy * wx) * (n[a + 2] + n[b + 2] + n[c + 2]);
+    if (s >= 0) D.x.push(i, j, k); else D.x.push(i, k, j); }
+}
+
+async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a block of streets took 45 ms in one go
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), nr = dv.getUint16(4, true), nw = dv.getUint16(6, true), nk = dv.getUint16(8, true), N = dv.getUint32(12, true);
+  let o = 16 + N * 4, c = 0, qx = 0, qy = 0;                                               // points: differences, all x then all y, low bytes then high bytes
+  const pt = () => { qx += ((u8[16 + c] | u8[16 + N * 2 + c] << 8) << 16) >> 16; qy += ((u8[16 + N + c] | u8[16 + N * 3 + c] << 8) << 16) >> 16; c++; };
+  const ox = i * T, oz = j * T, V2 = THREE.Vector2, road = { p: [], n: [], k: [], d: [], x: [] }, stone = { p: [], n: [], k: [], d: [], x: [] };
+  const ring = () => { const n = dv.getUint16(o, true); o += 2; const r = []; qx = qy = 0; for (let a = 0; a < n; a++) { pt(); r.push(new V2(ox + qx * .02, oz + qy * .02)); } return r; };
+  const flat = (B, rings, y, k, d) => { const outer = rings[0], holes = rings.slice(1); if (outer.length < 3) return;
+    let f; try { f = THREE.ShapeUtils.triangulateShape(outer, holes); } catch { return; } const all = outer.concat(...holes), v = B.p.length / 3;
+    for (const a of all) { B.p.push(a.x, y, a.y); B.n.push(0, 1, 0); B.k.push(k); B.d.push(...d); }
+    for (const c of f) { const [a, b, e] = [all[c[0]], all[c[1]], all[c[2]]], cw = (b.x - a.x) * (e.y - a.y) - (b.y - a.y) * (e.x - a.x) > 0; B.x.push(v + c[0], v + (cw ? c[2] : c[1]), v + (cw ? c[1] : c[2])); } };
+  for (let a = 0; a < nr; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true); o += 2; const r = []; for (let b = 0; b < n; b++) r.push(ring()); flat(road, r, -DROP, 0, [1, 0, 0]); }
+  for (let a = 0; a < nw; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true), t = dv.getFloat32(o + 2, true), ph = dv.getFloat32(o + 6, true); o += 10; const r = []; for (let b = 0; b < n; b++) r.push(ring());
+    const c = Math.cos(t), s = Math.sin(t); flat(stone, r, 0, 1, [c, s, ph + (-s * ox + c * oz)]); }
+  for (let a = 0; a < nk; a++) { { const w = globalThis.__rest?.(); if (w) await w; } 
+    const n = dv.getUint16(o, true), flip = dv.getUint8(o + 2); o += 3; const X = [], Z = [], K = [], R = [];
+    qx = qy = 0; for (let b = 0; b < n; b++) { pt(); X.push(ox + qx * .02); Z.push(oz + qy * .02); }
+    for (let b = 0; b < n; b++) { const v = dv.getUint8(o++); K.push(v & 7); R.push(v >> 3); }
+    const shut = Math.hypot(X[0] - X[n - 1], Z[0] - Z[n - 1]) < .05, sec = [];
+    for (let b = 0; b < n; b++) {
+      const pa = b ? b - 1 : shut ? n - 2 : 0, pb = b < n - 1 ? b + 1 : shut ? 1 : n - 1;
+      let ax = X[b] - X[pa], az = Z[b] - Z[pa], bx = X[pb] - X[b], bz = Z[pb] - Z[b]; const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      if (la > 1e-4) { ax /= la; az /= la; } if (lb > 1e-4) { bx /= lb; bz /= lb; } if (la <= 1e-4) { ax = bx; az = bz; } if (lb <= 1e-4) { bx = ax; bz = az; }
+      let tx = ax + bx, tz = az + bz; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; const mit = Math.min(1.35, 1 / Math.max(.5, tx * ax + tz * az));
+      let rx = tz, rz = -tx; if (flip) { rx = -rx; rz = -rz; }                           // toward the road
+      const k = K[b], g1 = k === 1 ? .015 : k === 2 ? 2.15 : .43, g0 = k === 2 ? 2.17 : .46, top = k === 2 ? 0 : .155;
+      sec.push([X[b], Z[b], rx * mit, rz * mit, g0, g1, top, k, tx, tz, rx, rz]); }
+    for (let b = 0; b + 1 < n; b++) { const A = sec[b], B = sec[b + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]); if (len < .02) continue;
+      if (R[b] === 7) continue;                                                             // motorways have barriers and shoulders, not kerbs
+      const open = A[7] === 2 && B[7] === 2, dx = (B[0] - A[0]) / len, dz = (B[1] - A[1]) / len;
+      const quad = (D, k, a0, ya, a1, yb, c0, yc, c1, yd, ny, up) => { const v = D.p.length / 3, P = [[A, a0, ya], [A, a1, yb], [B, c0, yc], [B, c1, yd]];
+        for (const [S, off, y] of P) { D.p.push(S[0] + S[2] * off, y, S[1] + S[3] * off); D.n.push(S[10] * (1 - ny), ny || .02, S[11] * (1 - ny)); D.k.push(k); D.d.push(dx, dz, up); } wind(D, v); };
+      const yr = -DROP + .004;
+if (A[7] === 2 && B[7] === 2) { quad(road, 0, A[5], yr, 0, .002, B[5], yr, 0, .002, .985, 0); continue; }        // a lot mouth: a long low slope, too flat to be read as a step
+      if (A[7] === 2 || B[7] === 2) {                                                     // the kerb ends: a short concrete flare, then the slope
+        const u = Math.min(.7, len * .6) / len, f = A[7] === 2 ? 1 - u : u, M = A.map((q, n) => n === 6 || n === 7 ? q : q + (B[n] - q) * f), F = M; M[5] = .95; M[6] = 0;
+        const [r0, r1] = A[7] === 2 ? [F, B] : [A, F]; if (A[7] === 2) quad(road, 0, A[5], yr, 0, .002, M[5], yr, 0, .002, .985, 0); else quad(road, 0, M[5], yr, 0, .002, B[5], yr, 0, .002, .985, 0);
+        const up0 = r0 === F ? .93 : .35, up1 = r1 === F ? .93 : .35, v = stone.p.length / 3, P = [[r0, r0[5], yr, up0], [r0, 0, .004, up0], [r1, r1[5], yr, up1], [r1, 0, .004, up1]];
+        for (const [S, off, y, ny] of P) { stone.p.push(S[0] + S[2] * off, y, S[1] + S[3] * off); stone.n.push(S[10] * (1 - ny), ny, S[11] * (1 - ny)); stone.k.push(2); stone.d.push(dx, dz, 1); } wind(stone, v);
+        quad(stone, 3, 0, .004, -r0[6], .004, 0, .004, -r1[6], .004, 1, 0); continue; }
+      quad(stone, 2, A[4], yr, A[5], yr, B[4], yr, B[5], yr, 1, 0);
+      const flatA = A[7] !== 1, flatB = B[7] !== 1; quad(stone, 4, A[5], yr, 0, .003, B[5], yr, 0, .003, flatA && flatB ? .95 : flatA || flatB ? .5 : 0, flatA && flatB ? 1 : flatA || flatB ? .55 : 0);
+      if (A[6] || B[6]) quad(stone, 3, 0, .003, -A[6], .003, 0, .003, -B[6], .003, 1, 0);
+    }
+    for (let b = 0; b < n; b++) if (K[b] === 4 && (b === 0 || K[b - 1] !== 4)) { let e = b; while (e + 1 < n && K[e + 1] === 4) e++; if (e === b) continue;
+      const L = Math.hypot(X[e] - X[b], Z[e] - Z[b]); if (L < .8 || L > 3) continue; const dx = (X[e] - X[b]) / L, dz = (Z[e] - Z[b]) / L, S = sec[b], sg = Math.sign(S[10] * dz - S[11] * dx) || 1, nx = -dz * sg, nz = dx * sg;   // away from the road
+      const cx = (X[b] + X[e]) / 2, cz = (Z[b] + Z[e]) / 2, v = stone.p.length / 3, hw = .61;
+      for (const [u, w] of [[-hw, .17], [hw, .17], [-hw, .78], [hw, .78]]) { stone.p.push(cx + dx * u + nx * w, .008, cz + dz * u + nz * w); stone.n.push(0, 1, 0); stone.k.push(5); stone.d.push(dx, dz, 0); } wind(stone, v); b = e; }
+  }
+  const geo = (B) => { if (!B.x.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(B.k, 1)); g.setAttribute('aD', new THREE.Float32BufferAttribute(B.d, 3)); g.setIndex(B.x); g.computeBoundingSphere(); return g; };
+  const first = geo(road); { const w = globalThis.__rest?.(); if (w) await w; } return [first, geo(stone)];
+}
+
+export function installStreetBase({ THREE, scene, camera, redraw, hooks = [] }) {
+  if (!STREET) return null;
+  const group = new THREE.Group(); group.name = 'opus street base'; group.matrixAutoUpdate = false; scene.add(group);
+  const mat = material(THREE, hooks), cells = new Map(); let index = null, blob = null, busy = 0, last = '';
+  fetch(DIR + 'street-base.bin').then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); }).then((b) => { const n = new DataView(b).getUint32(0, true); index = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); blob = new Uint8Array(b, 4 + n); last = ''; redraw(); }).catch((e) => console.warn('[opus street]', e.message));
+  const unzip = async (u) => new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  function update() {
+    const c = camera.position, on = c.y < LOOK.TOP; group.visible = on; if (shared && index) { const r = on ? [LOOK.FADE[1], LOOK.FADE[1] + 40] : [-2, -1]; paintRange.value = r; laneRange.value = r; } if (!on || !index) return;
+    const key = Math.round(c.x / 12) + ',' + Math.round(c.z / 12); if (key === last && !busy) return; last = key;
+    for (const s of cells.values()) s.seen = false;
+    for (let i = Math.floor((c.x - LOOK.REACH) / T); i <= Math.floor((c.x + LOOK.REACH) / T); i++) for (let j = Math.floor((c.z - LOOK.REACH) / T); j <= Math.floor((c.z + LOOK.REACH) / T); j++) {
+      const k = i + '_' + j, at = index[k]; if (!at) continue; let s = cells.get(k); if (s) { s.seen = true; continue; }
+      if (busy > 1) continue; busy++; s = { seen: true, m: [] }; cells.set(k, s);
+      unzip(blob.subarray(at[0], at[0] + at[1])).then(async (b) => { const g = await parse(THREE, b, i, j); g.forEach((q, n) => { if (!q) return; const m = new THREE.Mesh(q, mat); m.name = n ? 'opus stone' : 'opus road'; m.renderOrder = n ? .972 : .9; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); s.m.push(m); }); }).catch((e) => console.warn('[opus street]', k, e.message)).finally(() => { busy--; last = ''; redraw(); });
+    }
+    for (const [k, s] of cells) { for (const m of s.m) m.visible = s.seen; if (!s.seen && cells.size > 9 && s.m.length) { for (const m of s.m) { group.remove(m); m.geometry.dispose(); } cells.delete(k); } }
+  }
+  const prev = scene.onBeforeRender; scene.onBeforeRender = function (r, s, cam, target) { prev.call(this, r, s, cam, target); if (!target && cam === camera) update(); };
+  return { group, stats: () => ({ tiles: cells.size, busy }) };
+}

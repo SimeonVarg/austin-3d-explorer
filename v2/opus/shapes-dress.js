@@ -1,0 +1,219 @@
+// Extra looks a photo-made shape may ask for (tools/build.mjs writes them; a shape without them is drawn as before):
+//   mesh "glow"  things that are lit themselves: light strips, neon, sign faces, lamps. Attribute _light = colour at night (rgb) and its share by day (a)
+//   mesh "pane"  glass you look THROUGH into a modelled room (the mesh "glass" stays the city's mirror glass)
+//   _skin        what a wall is made of, drawn in metres and faded out by pixel size: bricks, planks, stone blocks, asphalt
+//   lamps        small lights that shine on the shape itself at dusk and night (canopies, walls beside a globe lamp)
+const LAMPS = 32
+const noise = `
+float sdH(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float sdN(vec2 v){vec2 p=floor(v),s=fract(v);s=s*s*(3.-2.*s);return mix(mix(sdH(p),sdH(p+vec2(1.,0.)),s.x),mix(sdH(p+vec2(0.,1.)),sdH(p+1.),s.x),s.y)-.5;}
+float sdE(float x,float h,float w){return 1.-smoothstep(h-w,h+w,abs(fract(x+.5)-.5));}
+float sdC(vec2 t,vec2 s,float px){vec2 u=t/s; u.x+=mod(floor(u.y),2.)*.5; return (sdH(floor(u)+s*91.)-.5)*(1.-smoothstep(s.y*.22,s.y*.6,px));}
+float sdG(vec2 t,float px){return .19*sdC(t,vec2(.213,.135),px)+.10*sdC(t,vec2(.426,.27),px)+.045*sdC(t,vec2(.852,.54),px);}   // brick seen from far: groups of bricks keep their own tone after the single brick is smaller than a pixel, so a wall never turns into plaster
+`
+// t = metres along the wall and up (or x, z on the ground); px = metres in one pixel. Each pattern fades to its own average.
+const skins = `
+{
+  vec3 sdP=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz, sdW=normalize((vec4(vNormal,0.)*viewMatrix).xyz);
+  bool sdUp=abs(sdW.y)>.6; vec2 sdT=sdUp?sdP.xz:vec2(dot(sdP.xz,normalize(vec2(-sdW.z,sdW.x)+1e-5)),sdP.y);
+  float sdF=max(length(dFdx(sdP)),length(dFdy(sdP))), sdS=floor(vSkin+.5); vec3 c=vColor.rgb;
+  float foot=sdUp?1.:1.-.14*(1.-smoothstep(.05,1.2,sdP.y));
+  if(sdS<2.5&&sdS>.5){                                  // 1 brick, 2 mixed brick (tan, cream, brown)
+    vec2 u=sdT/vec2(.213,.0677); if(sdUp)u=sdT/vec2(.213,.0677); u.x+=mod(floor(u.y),2.)*.5; vec2 id=floor(u);
+    float near=1.-smoothstep(.012,.045,sdF), h=sdH(id), k=sdH(id+37.); vec2 w=clamp(sdF*.6/vec2(.213,.0677),vec2(.002),vec2(.4));
+    float m=max(sdE(u.x,.024,w.x),sdE(u.y,.075,w.y));
+    vec3 b=sdS<1.5?c*(.86+.28*h):(k<.3?c*vec3(.62,.54,.47):k<.55?c*vec3(1.3,1.33,1.38):c*(.84+.3*h));
+    vec3 mortar=sdS<1.5?mix(c,vec3(.36,.33,.29),.55):vec3(.40,.37,.32);
+    vec3 far=mix(c,mortar,.16)*(1.+sdG(sdT,sdF)*(sdS<1.5?1.:1.6)+.16*sdN(sdT*vec2(.9,.6))+.10*sdN(sdT*vec2(3.3,5.1))*(1.-smoothstep(.05,.2,sdF)));
+    diffuseColor.rgb=mix(far,mix(b,mortar,m*.85),near)*foot;
+  } else if(sdS<4.5&&sdS>2.5){                          // 3 level planks, 4 upright planks
+    vec2 u=sdS<3.5?sdT:sdT.yx; u/=vec2(2.4,.145); float row=floor(u.y); u.x+=sdH(vec2(row,4.)); float h=sdH(vec2(row,floor(u.x)));
+    float near=1.-smoothstep(.02,.09,sdF), g=sdN(vec2(u.x*5.,u.y*7.))+.6*sdN(vec2(u.x*17.,u.y*19.));
+    float m=max(sdE(u.y,.03,clamp(sdF*3.,.004,.4)),sdE(u.x,.0016,clamp(sdF*.3,.0004,.2)));
+    diffuseColor.rgb=mix(c,c*(.80+.42*h+.24*g)*(1.-.62*m),near);
+  } else if(sdS<5.5&&sdS>4.5){                          // 5 stone blocks in courses, uneven lengths
+    float row=floor(sdT.y/.19), len=.34+.3*sdH(vec2(row,1.)); vec2 u=vec2(sdT.x/len+sdH(vec2(row,7.)),sdT.y/.19), id=floor(u); float h=sdH(id), near=1.-smoothstep(.03,.11,sdF);
+    float m=max(sdE(u.x,.018,clamp(sdF*1.6,.003,.4)),sdE(u.y,.045,clamp(sdF*3.4,.003,.4)));
+    diffuseColor.rgb=mix(c,c*(.78+.44*h+.3*sdN(sdT*9.))*(1.-.5*m),near)*foot;
+  } else if(sdS<6.5&&sdS>5.5){                          // 6 asphalt: worn lanes, patches, fine grit
+    float n=sdN(sdT*.23)*.5+sdN(sdT*.9)*.28*(1.-smoothstep(.2,.8,sdF))+sdN(sdT*4.7)*.2*(1.-smoothstep(.04,.18,sdF)), g=(sdH(floor(sdT*70.))-.5)*(1.-smoothstep(.003,.012,sdF));
+    diffuseColor.rgb=c*(1.+n+.34*g);
+  } else if(sdS<7.5&&sdS>6.5){                          // 7 concrete slabs with sawn joints
+    vec2 u=sdT/1.5; float h=sdH(floor(u)), m=max(sdE(u.x,.005,clamp(sdF*.45,.001,.4)),sdE(u.y,.005,clamp(sdF*.45,.001,.4)))*(1.-smoothstep(.04,.2,sdF));
+    diffuseColor.rgb=c*(.95+.1*h+.16*sdN(sdT*.7)+.12*sdN(sdT*5.)*(1.-smoothstep(.04,.2,sdF)))*(1.-.45*m);
+  } else if(sdS<8.5&&sdS>7.5){                          // 8 stucco: soft clouds, fine grain
+    diffuseColor.rgb=c*(1.+.05*sdN(sdT*.5)+.05*sdN(sdT*3.1)*(1.-smoothstep(.05,.25,sdF))+.09*sdN(sdT*46.)*(1.-smoothstep(.004,.018,sdF)))*foot;
+  } else if(sdS<9.5&&sdS>8.5){                          // 9 mulch or gravel
+    float h=sdH(floor(sdT*vec2(21.,24.))+floor(sdT*7.)), k=1.-smoothstep(.015,.07,sdF); diffuseColor.rgb=c*(1.+.3*sdN(sdT*1.1)+k*(1.1*h-.5));
+  } else if(sdS<11.5&&sdS>10.5){                        // 11 river stones lying close together
+    float k=1.-smoothstep(.02,.075,sdF); vec3 far=c*(1.+.22*sdN(sdT*1.3)+.16*sdN(sdT*5.)*(1.-smoothstep(.05,.3,sdF)));
+    if(k>0.){ vec2 u=sdT*10.5,i=floor(u),f=fract(u),g=vec2(0.); float a=9.,b=9.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 o=vec2(float(x),float(y)),q=i+o,r=o+vec2(sdH(q),sdH(q+19.))-f; float d=dot(r,r)*(.75+.7*sdH(q+5.)); if(d<a){b=a;a=d;g=q;}else b=min(b,d); }
+      float e=sqrt(b)-sqrt(a), h=sdH(g+3.), t=sdH(g+11.); vec3 s=c*(.66+.72*h)*mix(vec3(1.05,1.,.93),vec3(.93,1.,1.08),t); far=mix(far,s*(.30+.85*smoothstep(.0,.26,e)),k); }
+    diffuseColor.rgb=far;
+  } else if(sdS<12.5&&sdS>11.5){                        // 12 loose river rock: rounded stones of 8 to 20 cm in many tones, dark gaps between them
+    float k=1.-smoothstep(.035,.12,sdF); vec3 far=c*.84*(1.+.2*sdN(sdT*1.3)+.3*sdN(sdT*4.)*(1.-smoothstep(.06,.3,sdF)));
+    if(k>0.){ vec2 u=sdT*6.4+.4*vec2(sdN(sdT*3.1),sdN(sdT*3.1+9.)),i=floor(u),f=fract(u),g=vec2(0.); float a=9.,b=9.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 o=vec2(float(x),float(y)),q=i+o,r=o+vec2(sdH(q),sdH(q+19.))-f; float d=dot(r,r)*(.6+.95*sdH(q+5.)); if(d<a){b=a;a=d;g=q;}else b=min(b,d); }
+      float e=sqrt(b)-sqrt(a), h=sdH(g+3.), t=sdH(g+11.); vec3 tone=t<.20?vec3(1.14,.93,.82):t<.42?vec3(.84,.89,.95):t<.60?vec3(1.24,1.19,1.08):t<.72?vec3(.60,.48,.41):vec3(1.); far=mix(far,c*tone*(.74+.46*h)*(.17+.93*smoothstep(.0,.40,e)),k); }
+    diffuseColor.rgb=far;
+  } else if(sdS<14.5&&sdS>13.5){                        // 14 roof shingles: courses that follow the slope, tabs of uneven tone
+    float up=sqrt(max(1.-sdW.y*sdW.y,.02)); vec2 a=length(sdW.xz)>.05?normalize(vec2(-sdW.z,sdW.x)):vec2(1.,0.), u=vec2(dot(sdP.xz,a)/.30,length(sdW.xz)>.05?sdP.y/up/.145:dot(sdP.xz,vec2(0.,1.))/.145); float row=floor(u.y); u.x+=sdH(vec2(row,3.))*7.; vec2 id=floor(u);
+    float near=1.-smoothstep(.03,.13,sdF), h=sdH(id), k=sdH(floor(vec2(u.x*.5,row)+11.)), m=max(sdE(u.y,.07,clamp(sdF*4.,.01,.4)),.6*sdE(u.x,.03,clamp(sdF*2.,.01,.4)));
+    vec3 far=c*(1.+.14*sdN(sdT*.6)+.12*sdN(sdT*2.3)*(1.-smoothstep(.1,.5,sdF)));
+    diffuseColor.rgb=mix(far,c*(.72+.36*h+.24*k)*(1.-.38*m),near);
+  } else if(sdS<15.5&&sdS>14.5){                        // 15 painted lap boards: one even colour, a thin shadow under every board
+    float v=sdT.y/.15, row=floor(v), h=sdH(vec2(row,floor(sdT.x/3.7+sdH(vec2(row,9.))))), near=1.-smoothstep(.03,.12,sdF), m=sdE(v,.045,clamp(sdF*3.4,.01,.4));
+    diffuseColor.rgb=c*mix(.96,(.97+.06*h+.05*sdN(sdT*vec2(.8,2.1)))*(1.03-.05*fract(v))*(1.-.42*m),near)*foot;
+  } else if(sdS<18.5&&sdS>15.5){                        // 16 corrugated metal, ribs upright; 17 ribs level; 18 fine upright ribs: a lit crest and a dark groove, fading to the plain colour
+    float w=sdS>17.5?.055:.115, v=(sdS>16.5&&sdS<17.5?sdT.y:sdT.x)/w, near=1.-smoothstep(w*.14,w*.42,sdF), q=.5+.5*cos(6.2832*v);
+    diffuseColor.rgb=c*mix(1.,.42+1.16*smoothstep(.12,.86,q),near)*(1.+.05*sdN(sdT*vec2(.33,.28)));
+  } else if(sdS<19.5&&sdS>18.5){                        // 19 folded sheet metal cladding: upright panels of uneven width, each a little tilted, a raised seam with its shadow between them
+    float u=sdT.x/.43, i=floor(u), a=i+.5*(sdH(vec2(i,3.))-.5); if(u<a){i-=1.;a=i+.5*(sdH(vec2(i,3.))-.5);} float b=i+1.+.5*(sdH(vec2(i+1.,3.))-.5), t=(u-a)/max(b-a,.2), h=sdH(vec2(i,8.));
+    float near=1.-smoothstep(.10,.42,sdF), l=clamp(sdF*2.2,.012,.3), m=1.-smoothstep(.09-l*.3,.09+l,t), e=smoothstep(.93-l,.93,t);
+    diffuseColor.rgb=c*mix(1.,(.87+.18*h+.10*t)*(1.-.40*m+.10*e),near)*(1.+.05*sdN(sdT*vec2(.21,.05)));
+  } else if(sdS<20.5&&sdS>19.5){                        // 20 paving in two tones like a chess board, tiles of 0.67 m: the colour of the spec and a pale one
+    vec2 u=sdT/.67; float near=1.-smoothstep(.12,.5,sdF), k=mod(floor(u.x)+floor(u.y),2.); vec3 d=mix(c,vec3(.62,.59,.54),.88);
+    diffuseColor.rgb=mix((c+d)*.5,(k<.5?c:d)*(.94+.12*sdH(floor(u)))*(1.-.25*max(sdE(u.x,.008,clamp(sdF*.9,.002,.3)),sdE(u.y,.008,clamp(sdF*.9,.002,.3)))),near);
+  } else if(sdS<21.5&&sdS>20.5){                        // 21 pale stone or concrete panels with fine uneven upright tooling and rain marks; no joints of its own (the PCL: the spec draws the panel joints)
+    float a=1.-smoothstep(.02,.10,sdF), b=1.-smoothstep(.006,.028,sdF);
+    diffuseColor.rgb=c*(1.+.08*sdN(sdT*vec2(.42,.2))+a*(.13*sdN(vec2(sdT.x*6.3,sdT.y*.21))+.06*sdN(sdT*vec2(1.9,2.7)))+b*(.17*sdN(vec2(sdT.x*29.,sdT.y*.8+7.))+.07*sdN(sdT*vec2(41.,13.))))*foot;
+  } else if(sdS<22.5&&sdS>21.5){                        // 22 clay barrel tiles on a slope: round rows running down, each tile with its lip and its own burnt tone
+    float up=sqrt(max(1.-sdW.y*sdW.y,.02)); vec2 a=length(sdW.xz)>.05?normalize(vec2(-sdW.z,sdW.x)):vec2(1.,0.), u=vec2(dot(sdP.xz,a)/.27,sdP.y/up/.40); float q=fract(u.x)-.5, r=1.-4.*q*q; u.y+=.16*r; vec2 id=floor(u);
+    float near=1.-smoothstep(.04,.17,sdF), h=sdH(id), k=sdH(id+53.), v=fract(u.y), e=(.42+.78*r)*(1.-.55*smoothstep(.78,1.,v))*(1.+.16*(1.-smoothstep(0.,.12,v)));
+    vec3 far=c*.94*(1.+.16*sdN(sdP.xz*.6)+.14*sdN(sdP.xz*2.3)*(1.-smoothstep(.1,.5,sdF)));
+    diffuseColor.rgb=mix(far,c*(h<.18?vec3(.70,.58,.50):h<.44?vec3(1.24,1.22,1.10):vec3(1.))*(.86+.28*k)*e,near);
+  } else if(sdS<23.5&&sdS>22.5){                        // 23 buff brick with single iron-dark bricks in loose groups (many UT halls of 1950-1985); the flecks stay visible longer than the joints
+    vec2 u=sdT/vec2(.213,.0677); u.x+=mod(floor(u.y),2.)*.5; vec2 id=floor(u), w=clamp(sdF*.6/vec2(.213,.0677),vec2(.002),vec2(.4)); float near=1.-smoothstep(.012,.045,sdF), h=sdH(id);
+    float fl=step(sdH(id+37.),.02+.2*smoothstep(.5,.9,sdN(id*vec2(.23,.41))+.5))*(1.-smoothstep(.012,.05,sdF)), m=max(sdE(u.x,.024,w.x),sdE(u.y,.075,w.y));
+    vec3 q=mix(c,vec3(.36,.33,.29),.4), k=mix(vec3(1.),vec3(.76,.65,.58),fl), far=mix(c,q,.14)*(1.+sdG(sdT,sdF)+.12*sdN(sdT*vec2(.9,.6)));
+    diffuseColor.rgb=mix(far*mix(vec3(1.),k,.75),mix(c*(.89+.22*h)*k,q,m*.8),near)*foot;
+  } else if(sdS<24.5&&sdS>23.5){                        // 24 flat metal shingles 1.2 x 0.3 m in running bond: every sheet leans a little, so its tone differs, a thin shadow under each course
+    vec2 u=sdT/vec2(1.2,.30); u.x+=mod(floor(u.y),2.)*.5+.13*sdH(vec2(floor(u.y),5.)); vec2 id=floor(u); float near=1.-smoothstep(.06,.24,sdF), h=sdH(id), k=sdH(id+71.);
+    float m=max(sdE(u.y,.055,clamp(sdF*1.7,.006,.4)),.5*sdE(u.x,.012,clamp(sdF*.45,.003,.3))); vec3 far=c*(1.+.07*sdN(sdT*vec2(.22,.31)));
+    diffuseColor.rgb=mix(far,c*(.94+.11*h+.07*(fract(u.y)-.5)*(k-.2))*(1.-.27*m),near);
+  } else if(sdS<25.5&&sdS>24.5){                        // 25 pale limestone in low long courses, nearly one tone, thin joints
+    float ry=sdT.y/.155, row=floor(ry), near=1.-smoothstep(.02,.085,sdF); vec2 u=vec2(sdT.x/(.55+.5*sdH(vec2(row,3.)))+7.*sdH(vec2(row,9.)),ry);
+    float h=sdH(floor(u)), m=max(sdE(u.x,.008,clamp(sdF*.8,.002,.3)),sdE(u.y,.045,clamp(sdF*3.5,.01,.4)));
+    diffuseColor.rgb=c*(1.+.09*sdN(sdT*vec2(.35,.5))+near*(.12*h-.06+.09*sdN(sdT*vec2(7.,19.))))*(1.-.24*m*near)*foot;
+  } else if(sdS<26.5&&sdS>25.5){                        // 26 stadium benches on a slope: level rows, one bench, its shadow and a dark foot space each. The row height in m travels in the fraction ("row" in the spec, .1 to .9)
+    float rh=clamp(vSkin-25.5,.1,.95), v=sdP.y/rh, f=fract(v), up=sqrt(max(1.-sdW.y*sdW.y,.02)), w=clamp(sdF*up/rh,.0,1.), near=1.-smoothstep(.34,.95,w), l=clamp(w*.6,.02,.24), h=sdH(vec2(floor(v),floor(sdT.x*.9)));
+    float b=smoothstep(.42-l,.42+l,f)-smoothstep(.93-l,.93+l*.2,f), s=smoothstep(.93-l,.93,f)+1.-smoothstep(.0,.10+l,f);
+    diffuseColor.rgb=c*mix(1.+.05*sdN(sdP.xz*.12),.80+.36*b-.30*clamp(s,0.,1.)+.05*(h-.5),near);
+    if(c.g>.36){ vec2 a=length(sdW.xz)>.02?normalize(vec2(-sdW.z,sdW.x)):vec2(1.,0.); float u=dot(sdP.xz,a)/.95, d=.46*smoothstep(-.12,.42,sdN(sdP.xz*.042)+.45*sdN(sdP.xz*.13)), nr=1.-smoothstep(.22,.8,sdF);   // bare aluminium: clip-on rust red seat backs here and there (2025 aerial)
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.105,.07)*mix(1.,.72+.4*b,near),mix(d*.62,step(sdH(vec2(floor(v),floor(u))),d)*b,nr)); }
+  } else if(sdS<27.5&&sdS>26.5){                        // 27 steps up a stand: pale treads, burnt orange fronts. From the air the treads show, from the field the fronts
+    float nh=length(sdW.xz), ny=max(abs(sdW.y),.05); vec3 v=normalize(cameraPosition-sdP); float a=nh*max(dot(v.xz,sdW.xz/max(nh,.001)),0.), fr=clamp(a/(a+ny*max(v.y,0.)+.0001),0.,1.), w=clamp(sdF*nh/.19,.01,.5), near=1.-smoothstep(.3,.9,sdF*nh/.19);
+    diffuseColor.rgb=mix(c,vec3(.42,.088,.032),.92*mix(fr,1.-smoothstep(fr-w,fr+w,fract(sdP.y/.19)),near));
+  } else if(sdS<31.5&&sdS>30.5){                        // 31 UT roofs: clay barrel tiles (as 22) with one pale tile in about every six, spread evenly (West Mall, Battle Hall: 2025 aerial)
+    float up=sqrt(max(1.-sdW.y*sdW.y,.02)); vec2 a=length(sdW.xz)>.05?normalize(vec2(-sdW.z,sdW.x)):vec2(1.,0.), u=vec2(dot(sdP.xz,a)/.27,sdP.y/up/.40); float q=fract(u.x)-.5, r=1.-4.*q*q; u.y+=.16*r; vec2 id=floor(u);
+    float near=1.-smoothstep(.04,.17,sdF), mid=1.-smoothstep(.16,.42,sdF), h=sdH(id), k=sdH(id+53.), v=fract(u.y), e=(.42+.78*r)*(1.-.55*smoothstep(.78,1.,v))*(1.+.16*(1.-smoothstep(0.,.12,v)));
+    vec2 g=floor((id+.5)/vec2(2.5,1.7)), t=floor((g+.12+.76*vec2(sdH(g+5.),sdH(g+91.)))*vec2(2.5,1.7)); float pale=step(max(abs(t.x-id.x),abs(t.y-id.y)),.5); vec3 pc=vec3(.40,.265,.15);
+    vec3 far=mix(c*.94*(1.+.16*sdN(sdP.xz*.6)+.14*sdN(sdP.xz*2.3)*(1.-smoothstep(.1,.5,sdF))),pc,mix(.16,.85*pale,mid));
+    diffuseColor.rgb=mix(far,mix(c*(h<.18?vec3(.70,.58,.50):h<.44?vec3(1.18,1.16,1.06):vec3(1.)),pc,pale)*(.86+.28*k)*e,near);
+  } else if(sdS<29.5&&sdS>28.5){                        // 29 polished granite: mineral specks close up, else even. It mirrors the sky a little (see |shape-skin below: low roughness, shine cut like the paint)
+    float a=1.-smoothstep(.002,.011,sdF), b=1.-smoothstep(.012,.06,sdF); diffuseColor.rgb=c*(1.+a*.62*(sdH(floor(sdT*170.))-.5)+b*.20*sdN(sdT*31.)+.05*sdN(sdT*.55));
+  } else if(sdS<32.5&&sdS>31.5){                        // 32 large smooth limestone blocks, 1.2 x 0.6 m in running bond, almost one tone, thin shadow joints (360 Condominiums, foot)
+    vec2 u=sdT/vec2(1.2,.6); u.x+=mod(floor(u.y),2.)*.5; float near=1.-smoothstep(.05,.22,sdF), h=sdH(floor(u)), m=max(sdE(u.x,.008,clamp(sdF*.5,.002,.3)),sdE(u.y,.016,clamp(sdF,.003,.3)));
+    diffuseColor.rgb=c*(1.+.06*sdN(sdT*vec2(.3,.45))+near*(.08*h-.04+.05*sdN(sdT*vec2(3.,5.))))*(1.-.36*m*near)*foot;
+  } else if(sdS<28.5&&sdS>27.5){                        // 28 rubble: flat pieces of limestone of every shape laid like crazy paving on the wall, joints a little darker (Orange Tree, 1977)
+    float k=1.-smoothstep(.06,.24,sdF); vec3 far=c*.90*(1.+.10*sdN(sdT*.9)+.14*sdN(sdT*2.7)*(1.-smoothstep(.10,.45,sdF)));
+    if(k>0.){ vec2 u=sdT/vec2(.41,.27)+.45*vec2(sdN(sdT*2.1),sdN(sdT*2.1+9.)), i=floor(u), f=fract(u), g=vec2(0.), n=vec2(0.); float a=9., b=9.;
+      for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 o=vec2(float(x),float(y)), r=o+.06+.88*vec2(sdH(i+o),sdH(i+o+19.))-f; float d=dot(r,r); if(d<a){a=d;g=o;n=r;} }
+      for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){ vec2 o=g+vec2(float(x),float(y)), r=o+.06+.88*vec2(sdH(i+o),sdH(i+o+19.))-f, w=r-n; if(dot(w,w)>1e-4)b=min(b,dot(.5*(n+r),normalize(w))); }
+      float h=sdH(i+g+3.), t=sdH(i+g+11.), l=clamp(sdF*2.6,.012,.3), m=1.-smoothstep(.016,.016+l,b), e=smoothstep(.02,.16,b);
+      vec3 q=c*(.88+.22*h)*mix(vec3(1.05,1.,.92),vec3(.94,.98,1.03),t)*(.90+.12*e+.16*sdN(sdT*6.)+.12*sdN(sdT*21.)*(1.-smoothstep(.01,.05,sdF)));
+      far=mix(far,mix(q,c*vec3(.75,.69,.61),m*(1.-.5*smoothstep(.05,.2,sdF))),k); }
+    diffuseColor.rgb=far*foot;
+  } else if(sdS>9.5) { diffuseColor.rgb=c; }            // 10 painted or stained: the plain colour, no bricks
+}
+`
+const ONE = new URLSearchParams(globalThis.location?.search ?? '').get('oneform') !== '0' && new URLSearchParams(globalThis.location?.search ?? '').get('opus') === '1'   // one program for all glass, one for all walls: values, not words (?oneform=0 = before)
+const lit = '(1.-smoothstep(.03,.62,v2NightRadiance))'
+const red = new URLSearchParams(globalThis.location?.search ?? '').get('signred') !== '0'
+function chain(m, key, fn) { const prev = m.onBeforeCompile, k = m.customProgramCacheKey.bind(m); m.onBeforeCompile = (s, r) => { prev && prev.call(m, s, r); fn(s) }; m.customProgramCacheKey = () => k() + key; m.needsUpdate = true }
+const never = (o) => Object.defineProperty(o, 'castShadow', {get: () => false, set() {}, configurable: true})   // a pane or a light throws no shadow
+
+export function dressShape(obj, THREE, id) {
+  const rooms = globalThis.__hours?.shopRooms?.(obj, THREE, id) ?? null            // after sunset: shop glass and lamps for modelled rooms (hours.js); by day null, nothing changes
+  obj.traverse((o) => {
+    if (!o.isMesh) return
+    const m = o.material, g = o.geometry
+    if (m.name === 'glow') {
+      never(o)
+      chain(m, '|shape-glow' + red, (s) => {
+        s.vertexShader = 'attribute vec4 _light;\nvarying vec4 vLit;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit=_light;')
+        s.fragmentShader = 'varying vec4 vLit;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance+=vLit.rgb*mix(vLit.a,1.,${lit})*v2NightRadiance*${red ? 'mix(glCut,1.,'+lit+')' : '1.'};`)
+        // Lit signs by day: they had no shine cut and no paint curve (walls have both), so red letters came out pink. White faces (base .2) stay as they are. ?signred=0 = before Dec 22, 09:45.
+        if (red) s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float glCut=pow(clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.2,.03,1.),.3); diffuseColor.rgb*=glCut;\n#include <roughnessmap_fragment>')
+          .replace('#include <aomap_fragment>', 'reflectedLight.directSpecular*=.3; reflectedLight.indirectSpecular*=.3;\n#include <aomap_fragment>')
+      })
+    } else if (/^glass/.test(m.name)) {
+      // "calm" in the spec (0..1): a true mirror wall. The city's glass gives every pane its own room brightness (+-40 %); on a mirror
+      // that is the tint of the reflection itself and the wall turns into patchwork. The tilt and bow of the panes stay.
+      if (ONE) { const calm = {value: +m.userData.calm || 0}, coated = {value: m.name === 'glass_mirror' ? 1 : 0}
+        chain(m, '|shape-calm', (s) => { s.uniforms.shCalm = calm; s.uniforms.shCoat = coated; s.fragmentShader = 'uniform float shCalm, shCoat;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 shTint=diffuseColor.rgb;\n#include <normal_fragment_maps>')
+          .replace('#include <lights_physical_fragment>', 'diffuseColor.rgb=mix(diffuseColor.rgb,shTint,shCalm);\n#include <lights_physical_fragment>') })
+      } else if (m.userData.calm) chain(m, '|shape-calm' + m.userData.calm, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 shTint=diffuseColor.rgb;\n#include <normal_fragment_maps>')
+        .replace('#include <lights_physical_fragment>', `diffuseColor.rgb=mix(diffuseColor.rgb,shTint,${(+m.userData.calm).toFixed(3)});\n#include <lights_physical_fragment>`) })
+      // Glass seen from far (the city's own street reflections stop at about 300 m): it is not paint. Above the eye it mirrors
+      // blue sky, below the eye the darker city. Close up nothing changes. ?farglass=0 = off
+      // ?glassd= the share of paint light (diffuse) that far glass keeps. ?glassm=0 = the look before Dec 22, 09:00. The far mirror is less blue and shows the lit city below the eye (the sky map is almost black there, so without it the pane shows only its paint light: pale candy blue)
+      const gq = new URLSearchParams(location.search), gdq = parseFloat(gq.get('glassd')), gm = gq.get('glassm') !== '0', gd = gdq >= 0 && gdq <= 1 ? gdq : gm ? .15 : .38
+      if (gq.get('farglass') !== '0') chain(m, '|shape-farglass' + (ONE ? '1' : m.name === 'glass_mirror' ? 'm' : '') + (gm ? 'c' : '') + gd, (s) => {
+        const coat = ONE ? 'mix(vec3(.20,.225,.25)+diffuseColor.rgb*.9,diffuseColor.rgb*1.5,shCoat)' : m.name === 'glass_mirror' ? 'diffuseColor.rgb*1.5' : 'vec3(.20,.225,.25)+diffuseColor.rgb*.9'
+        s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `${gm ? '#include <aomap_fragment>' : ''}
+#if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+  { vec3 fgV=(vec4(vViewPosition,0.)*viewMatrix).xyz; float fgFar=smoothstep(${gm ? '35.,150.' : '70.,260.'},length(fgV)); fgV=normalize(fgV);
+    vec3 fgN=normalize((vec4(normal,0.)*viewMatrix).xyz), fgR=reflect(-fgV,fgN); float fgUp=smoothstep(-.20,.16,fgR.y), fgF=pow(1.-saturate(dot(fgV,fgN)),4.);
+    fgFar*=1.-smoothstep(.5,.9,abs(fgN.y)); vec3 fgK=${coat};
+${gm ? `    fgK=mix(fgK,vec3(dot(fgK,vec3(.2126,.7152,.0722))),.35)*(1.+fgF*.8);
+    vec3 fgS=mix(irradiance*RECIPROCAL_PI*vec3(.068,.067,.063),radiance*vec3(.50,.55,.61),fgUp)*fgK;` : `    vec3 fgS=radiance*fgK*mix(vec3(.20,.235,.27),vec3(.60,.75,.94),fgUp)*(1.+fgF*.8);`}
+    reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,fgS,fgFar);
+    reflectedLight.directDiffuse*=1.-${(1 - gd).toFixed(3)}*fgFar; reflectedLight.indirectDiffuse*=1.-${(1 - gd).toFixed(3)}*fgFar; }
+#endif
+${gm ? '' : '#include <aomap_fragment>'}`)
+      })
+    } else if (m.name === 'pane') {
+      never(o)
+      m.transparent = true; m.depthWrite = false; m.premultipliedAlpha = true; m.roughness = .06; m.metalness = 0; m.side = THREE.DoubleSide
+      chain(m, '|shape-pane', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
+  { float f=pow(1.-saturate(dot(geometryNormal,geometryViewDir)),4.); diffuseColor.a=mix(.20,.80,f); vec3 shine=totalSpecular*2.2; outgoingLight=vec3(.018,.026,.028)*v2NightRadiance+shine/diffuseColor.a; }
+  #include <opaque_fragment>`) })
+      // night, and no lamps in the modelled room: the pane shows the lit shop of hours.js (v2shop), as the city's own shop glass does
+      if (rooms?.pane) chain(m, '|shape-shop' + rooms.kind, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
+  { vec3 q=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz, n=normalize((vec4(normal,0.)*viewMatrix).xyz); float px=max(length(dFdx(q)),length(dFdy(q)));
+    if(q.y<4.6&&abs(n.y)<.5){ outgoingLight=v2shop(q,n,normalize(q-cameraPosition),px,${rooms.kind === 2 ? '2.' : '0.'})*v2NightRadiance+totalSpecular; diffuseColor.a=1.; } }
+  #include <opaque_fragment>`) })
+    } else if (m.name === 'opaque') {
+      // The builders give true paint colours (white wall .6). This city's sun and camera are set for Astra's paint, which is 2 to 4 times darker (his cream trim .22, ours .58), so true colours burned out.
+      // One place turns true paint into this city's paint: ?paint= is the share of the colour that stays, ?shapesun= the share of the sun.
+      // The shine must be cut by the same share. Without that the glare on a dull wall was 3 times too strong for its paint: red walls came out pink, gold brick brown, black grey. ?shapeshine=1 = before. Smooth metal keeps its shine.
+      const q = new URLSearchParams(location.search), num = (k, d) => { const v = parseFloat(q.get(k)); return (v > 0 && v <= 1 ? v : d).toFixed(3) }, paint = num('paint', .30), sun = num('shapesun', 1), shine = num('shapeshine', +paint), curve = num('paintcurve', .3)
+      // ?paintcurve=.001 = before. It keeps brick, clay and dark roofs apart from white in full sun: the camera pushes every middle colour up to near white (opus-proof/sim.py). White (.6) stays as it is.
+      chain(m, `|shape-paint${paint}-${sun}-${shine}-${curve}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `diffuseColor.rgb*=${paint}*pow(clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.6,.03,1.2),${curve});
+#include <roughnessmap_fragment>`).replace('#include <aomap_fragment>', `reflectedLight.directDiffuse*=${sun};
+  { float dull=mix(1.,${shine},smoothstep(.25,.6,roughnessFactor)); reflectedLight.directSpecular*=dull; reflectedLight.indirectSpecular*=dull; }
+#include <aomap_fragment>`) })
+      if (ONE || g.attributes._skin) chain(m, '|shape-skin', (s) => {
+        s.vertexShader = 'attribute float _skin;\nflat varying float vSkin;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin=_skin;')
+        s.fragmentShader = noise + 'flat varying float vSkin;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + skins)
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif(vSkin>28.5&&vSkin<29.5)roughnessFactor=.13;')
+          .replace('#include <aomap_fragment>', 'if(vSkin>28.5&&vSkin<29.5){reflectedLight.directSpecular*=.4;reflectedLight.indirectSpecular*=.4;}\n#include <aomap_fragment>')
+      })
+      // night, shop buildings: painted boards, letters and awnings (skin 10) between 2.4 and 6 m have sign lamps: vivid colours and white letters shine in their own colour, plain trim does not
+      if (g.attributes._skin && rooms?.kind === 1) chain(m, '|shape-signs' + (rooms.pane ? '' : 'h'), (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if(vSkin>9.5&&vSkin<10.5){ float y=cameraPosition.y-(vec4(vViewPosition,0.)*viewMatrix).y, a=max(vColor.r,max(vColor.g,vColor.b)), b=min(vColor.r,min(vColor.g,vColor.b)), w=max(smoothstep(.45,.75,(a-b)/max(a,.02))*smoothstep(.05,.16,a),smoothstep(.56,.66,b));
+    totalEmissiveRadiance+=vColor.rgb*(w*.75*smoothstep(${rooms.pane ? '2.2,2.7' : '2.9,3.2'},y)*(1.-smoothstep(5.3,6.4,y))*${lit}*v2NightRadiance); }`) })
+      const L = rooms?.lamps.length ? [...(m.userData.lamps || []), ...rooms.lamps].slice(0, LAMPS) : m.userData.lamps
+      if (ONE || L && L.length) {
+        const at = Array.from({length: LAMPS}, (_, i) => new THREE.Vector4(...(L && L[i] ? [L[i][0], L[i][1], L[i][2], L[i][3]] : [0, -999, 0, 1]))), rgb = Array.from({length: LAMPS}, (_, i) => new THREE.Vector3(...(L && L[i] ? L[i].slice(4, 7) : [0, 0, 0]))), n = {value: Math.min(LAMPS, L ? L.length : 0)}
+        chain(m, '|shape-lamps', (s) => {
+          s.uniforms.sdAt = {value: at}; s.uniforms.sdRgb = {value: rgb}; s.uniforms.sdCount = n
+          s.fragmentShader = `uniform vec4 sdAt[${LAMPS}];\nuniform vec3 sdRgb[${LAMPS}];\nuniform int sdCount;\n` + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  { float on=${lit}; if(on>.002){ vec3 p=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz, n=normalize((vec4(normal,0.)*viewMatrix).xyz), e=vec3(0.);
+    for(int i=0;i<${LAMPS};i++){ if(i>=sdCount)break; vec3 v=sdAt[i].xyz-p; float r=sdAt[i].w, d2=dot(v,v); if(d2>r*r*9.)continue; float d=sqrt(d2), w=max(0.,dot(n,v/max(d,.001))*.8+.2); float q=d/(3.*r); e+=sdRgb[i]*w/(1.+3.*d2/(r*r))*(1.-q*q)*(1.-q*q); }
+    totalEmissiveRadiance+=e*(diffuseColor.rgb*.85+.10)*on*v2NightRadiance; } }`)
+        })
+      }
+    }
+  })
+}

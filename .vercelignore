@@ -23,3 +23,8 @@ data/osm_cache/
 data/dkr_aerial.png
 data/dkr_aerial_geo.png
 data/capitol_aerial.png
+
+# Added by tools/release.mjs: files the new city reads.
+!data/outer/east_massing.json
+!data/outer/outer_roofs.json
+!data/outer/southbank_massing.json

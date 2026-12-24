@@ -1,3 +1,5 @@
+import {pavementSky,setHorizon} from './open-sky.js';
+import {creekCut, syncBed} from './creek-grade.js';
 // The v2 ground: the City of Austin 2025 aerial (6 inch), streamed by distance and laid flat under the city.
 //
 //   near the camera  z17-z20 from the City's own tile server (live; 0.13 m a pixel at z20)
@@ -20,6 +22,9 @@ import { installStreet } from './street.js';
 import { installTrees } from './trees.js';
 import { installStreetNear } from './street_near.js';
 import { installGroundNear, GN_DECL, GN_MIX } from './ground-near.js';
+import { installSurface, OP_DECL, OP_MIX } from './opus/surface.js';   // ?opus=1 only
+import { surveyNear, surveyDecl } from './opus/street-base.js';   // ?opus=1 only
+import { hzGround, installHorizon } from './opus/horizon.js';   // ?opus=1 only: the land past the last trees
 
 const params = new URLSearchParams(location.search);
 const DATA = new URL('./data/aerial/', import.meta.url).href;
@@ -29,9 +34,9 @@ const DATA = new URL('./data/aerial/', import.meta.url).href;
 export function installGround({ THREE, scene, camera, renderer, city, redraw, phone = false, lodHeight = () => renderer.domElement.height }) {
   addCredits();
   // the street furniture (street.js) comes with the ground, so main.js keeps one hook
-  try { installStreet({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 street]', e.message); }
+  try { installStreet({ THREE, scene, redraw, phone, renderer, camera }); } catch (e) { console.warn('[v2 street]', e.message); }
   try { installTrees({ THREE, scene, redraw, renderer, phone }); } catch (e) { console.warn('[v2 trees]', e.message); }
-  try { installStreetNear({ THREE, scene, redraw, phone }); } catch (e) { console.warn('[v2 near]', e.message); }
+  try { installStreetNear({ THREE, scene, redraw, phone, renderer, camera }); } catch (e) { console.warn('[v2 near]', e.message); }
   if (!G.ON || params.get('aerial') === '0') return null;
 
   const LOD = +(params.get('aeriallod') || (phone ? G.LOD_FACTOR_PHONE : G.LOD_FACTOR));
@@ -72,6 +77,9 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   let near = null;
   try { near = installGroundNear({ THREE, scene, camera, renderer, redraw, phone }); } catch (e) { console.warn('[v2 ground-near]', e.message); }
   if (near) Object.assign(U, near.uniforms);
+  const surf = installSurface({ THREE, scene, camera, renderer, redraw });
+  if (surf) Object.assign(U, surf.U);
+  const hz = surf ? hzGround(U, THREE) : null; installHorizon({ THREE, scene, camera, renderer, redraw }).catch((e) => console.warn('[horizon]', e.message));
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
   U.gMask.value = blank;
   function patch(shader, array = false) {
@@ -86,7 +94,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       .replace('#include <common>', `#include <common>
         varying vec2 vGroundXZ;
         uniform vec3 gGain, gWarm, gPaving; uniform float gSat, gSatNear, gLift, gLean; uniform vec2 gDark;
-        uniform sampler2D gMask; uniform vec4 gMaskBox;${array ? '\n        uniform sampler2DArray gAerial; varying float vAerLayer;' : ''}${near ? GN_DECL : ''}`)
+        uniform sampler2D gMask; uniform vec4 gMaskBox;${array ? '\n        uniform sampler2DArray gAerial; varying float vAerLayer;' : ''}${near ? GN_DECL : ''}${surf && array ? OP_DECL + (near ? surveyDecl(OP_DECL + OP_MIX) : '') : ''}${hz && array ? hz.decl : ''}`)
       .replace('#include <map_fragment>', `
         vec3 aer = ${array ? 'texture(gAerial, vec3(vMapUv, floor(vAerLayer + 0.5)), v2LodBias)' : 'texture2D(map, vMapUv, v2LodBias)'}.rgb;   // linear (the tiles are sRGB textures)
         vec2 muv = (vGroundXZ - gMaskBox.xy) * gMaskBox.zw;
@@ -98,8 +106,9 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         // close up a photograph pixel covers many screen pixels and its JPEG colour fringes show: take most colour out there
         float tpp = length(fwidth(vMapUv * 256.0));                // photograph pixels per screen pixel
         aer = mix(vec3(lum), aer, mix(gSatNear, gSat, smoothstep(0.12, 0.6, tpp))) * gGain;
-        aer = mix(aer, gPaving, mk.g * gLean);${near ? GN_MIX : ''}
+        aer = mix(aer, gPaving, mk.g * gLean);${surf && array ? OP_MIX : ''}${near ? (surf && array ? surveyNear(GN_MIX, OP_DECL + OP_MIX) : GN_MIX) : ''}${hz && array ? hz.mix : ''}
         diffuseColor.rgb *= aer;`);
+    if (hz && array) shader.fragmentShader = hz.light(shader.fragmentShader);
   }
 
   // ── tile maths ───────────────────────────────────────────────────────
@@ -115,17 +124,41 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     state.nodes.set(key, n);
     return n;
   }
-  const baked = (z, x, y) => { const r = state.index.levels[z]; return r && x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1; };
+  let localSurvey = null;
+  const groundKey = (z,x,y) => z + '_' + x + '_' + y;
+  const surveyBase = new URL('./north/base/', import.meta.url).href;
+  const baked = (z, x, y) => {
+    const r = state.index.levels[z];
+    return (r && x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1)
+      || (localSurvey && localSurvey.has(groundKey(z,x,y)));
+  };
   // The live tiles. The City's CDN (Imperva) caches a tile WITHOUT its CORS header, so a tile someone else asked for recently cannot
   // be used by a browser (measured 2026-10-18: "0CNN" cached answers have no Access-Control-Allow-Origin, origin answers do). Two ways
   // round it: on the Vercel site, a same-origin rewrite in vercel.json (/v2/aerial-live/z/y/x, no CORS at all); anywhere else, or if
   // that rewrite answers nothing, the City's URL with a query that is new for every page load, which always reaches the origin.
   const TOKEN = Math.random().toString(36).slice(2, 10);
-  let proxy = /vercel\.app$/.test(location.hostname) && params.get('aerialproxy') !== '0';
-  const liveUrl = (n) => (proxy ? new URL(`../../aerial-live/${n.z}/${n.y}/${n.x}`, DATA).href
+  // 2026-12: the City switched off that service's tile cache (no tileInfo; every /tile/ answers 404, the rewrite too). The same service
+  // still draws any box on request (/export), aligned to the 256 px web mercator grid (checked against a baked z16 tile: mean
+  // difference 6 of 255 in place, 18 one pixel off) and with the CORS header on origin answers. So by default a live tile is an
+  // export of the tile's own box; ?aerialexport=0 asks for the old tiles (through the rewrite on Vercel, as before).
+  const EXPORT = params.get('aerialexport') !== '0';
+  const exportBase = () => state.index.liveExport || state.index.live.replace(/\/tile\/\{z\}\/\{y\}\/\{x\}$/, '/export');   // the index loads later
+  const MERC = 2 * Math.PI * 6378137;
+  const merc = (x, y, z) => [(x / 2 ** z) * MERC - MERC / 2, MERC / 2 - (y / 2 ** z) * MERC];
+  function exportUrl(n) {
+    const [x0, y1] = merc(n.x, n.y, n.z), [x1, y0] = merc(n.x + 1, n.y + 1, n.z);
+    return `${exportBase()}?bbox=${x0},${y0},${x1},${y1}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image&v2=${TOKEN}${(++asks).toString(36)}`;
+  }
+  let proxy = !EXPORT && /vercel\.app$/.test(location.hostname) && params.get('aerialproxy') !== '0';
+  const liveUrl = (n) => (EXPORT ? exportUrl(n) : proxy ? new URL(`../../aerial-live/${n.z}/${n.y}/${n.x}`, DATA).href
     : state.index.live.replace('{z}', n.z).replace('{y}', n.y).replace('{x}', n.x) + '?v2=' + TOKEN + (++asks).toString(36));   // new for every ask: a second ask of the same URL would get the cached, header-less copy
   let asks = 0;
-  const urlOf = (n) => (baked(n.z, n.x, n.y) ? `${DATA}${n.z}/${n.y}/${n.x}.jpg` : liveUrl(n));
+  const urlOf = (n) => {
+    if (!baked(n.z, n.x, n.y)) return liveUrl(n);
+    const key = groundKey(n.z,n.x,n.y);
+    if (localSurvey?.has(key)) return surveyBase + key + '.jpg';
+    return `${DATA}${n.z}/${n.y}/${n.x}.jpg`;
+  };
   const nextLevel = (z) => state.levels.find((l) => l > z) ?? null;
   const prevLevel = (z) => [...state.levels].reverse().find((l) => l < z) ?? null;
   function children(n) {
@@ -143,7 +176,23 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   }
 
   // ── loading ──────────────────────────────────────────────────────────
-  async function decode(url) {
+  // (?opus=1, 23 Dec) One worker fetches a picture, unpacks it and makes its smaller levels: the page only hands the finished lists to the card (opus/ground-worker.js, the same
+  // numbers as uploadLayer). ?veilold=1 = on the page, as before
+  const AWAY = params.get('opus') === '1' && params.get('veilold') !== '1' && !phone && typeof Worker === 'function' && typeof OffscreenCanvas === 'function';
+  let away = null, awayNo = 0; const awayWait = new Map();
+  function awayStop(why) { console.warn('[v2 ground] worker', why); away = false; for (const [url, ok, no] of awayWait.values()) decodeHere(url).then(ok, no); awayWait.clear(); }
+  function decode(url) {
+    if (!AWAY || away === false || !ARRAY) return decodeHere(url);
+    if (away === null) {
+      try { away = new Worker(new URL('./opus/ground-worker.js', import.meta.url), { type: 'module' }); } catch (e) { away = false; return decodeHere(url); }
+      away.onmessage = ({ data: { id, all, error } }) => { const w = awayWait.get(id); if (!w) return; awayWait.delete(id); if (all) w[1](all); else w[2](new Error(error)); };
+      away.onerror = (e) => { if (away) awayStop(e.message); };
+    }
+    const ask = (from) => away ? new Promise((ok, no) => { awayWait.set(++awayNo, [url, ok, no]); away.postMessage({ id: awayNo, url: from }); }) : decodeHere(url);
+    if (globalThis.__northpack && url.startsWith(surveyBase)) return fetch(url).then(async (r) => { if (!r.ok) throw new Error('HTTP ' + r.status); const own = URL.createObjectURL(await r.blob()); return ask(own).finally(() => URL.revokeObjectURL(own)); });
+    return ask(new URL(url, location.href).href);
+  }
+  async function decodeHere(url) {
     const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const ct = r.headers.get('content-type') || '';
@@ -203,7 +252,8 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     arr = { glTex, tex: new THREE.ExternalTexture(glTex), free: Array.from({ length: layers }, (_, i) => layers - 1 - i), cx: cv.getContext('2d', { willReadFrequently: true }), LIN, ENC };
     const m = new THREE.MeshStandardMaterial({ map: dummy, roughness: 1, metalness: 0, depthWrite: false });
     m.onBeforeCompile = (sh) => patch(sh, true);
-    m.customProgramCacheKey = () => (near ? 'v2-aerial-arr-gn' : 'v2-aerial-arr');
+    m.customProgramCacheKey = () => (near ? 'v2-aerial-arr-gn' : 'v2-aerial-arr') + (surf ? '-op' : '') + (hz ? '-hz' : '');
+    creekCut(m); pavementSky(m,true);
     const geo = quad.clone(); arr.layer = new THREE.InstancedBufferAttribute(new Float32Array(G.MAX_TILES + 64), 1); geo.setAttribute('aLayer', arr.layer);
     const mesh = new THREE.InstancedMesh(geo, m, G.MAX_TILES + 64);
     mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.renderOrder = 0.5; mesh.name = 'aerial tiles';
@@ -214,10 +264,15 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     if (!arr.free.length) evict(true);
     if (!arr.free.length) { n.state = 'none'; if (img.close) img.close(); return; }   // (every layer is on screen: asked for again later)
     const layer = arr.free.pop(), T = gl.TEXTURE_2D_ARRAY, { cx, LIN, ENC } = arr;
+    if (img instanceof Uint8Array) {   // (all levels, one after the other, from the worker)
+      renderer.state.bindTexture(T, arr.glTex); const px = renderer.state.pixelStorei; px(gl.UNPACK_FLIP_Y_WEBGL, false); px(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); px(gl.UNPACK_ALIGNMENT, 4);
+      for (let lv = 0, w = 256, o = 0; w >= 1; lv++, o += w * w * 4, w >>= 1) gl.texSubImage3D(T, lv, 0, 0, layer, w, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, img, o);
+      n.layer = layer; n.mesh = null; n.img = null; n.state = 'ready'; return;
+    }
     cx.drawImage(img, 0, 0, 256, 256);
     let src = new Uint8Array(cx.getImageData(0, 0, 256, 256).data.buffer), w = 256;
     renderer.state.bindTexture(T, arr.glTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    const px = /[?&]opus=1(&|$)/.test(location.search) ? renderer.state.pixelStorei : (a, b) => gl.pixelStorei(a, b); px(gl.UNPACK_FLIP_Y_WEBGL, false); px(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); px(gl.UNPACK_ALIGNMENT, 4);
     for (let lv = 0; ; lv++) {
       gl.texSubImage3D(T, lv, 0, 0, layer, w, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, src);
       if (w === 1) break;
@@ -246,6 +301,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     const m = new THREE.MeshStandardMaterial({ map: t, roughness: 1, metalness: 0, depthWrite: false });
     m.onBeforeCompile = (sh) => patch(sh, false);   // (three.js passes the renderer as a second argument: it must not be read as `array`)
     m.customProgramCacheKey = () => (near ? 'v2-aerial-1-gn' : 'v2-aerial-1');
+    creekCut(m); pavementSky(m,true);
     const mesh = new THREE.Mesh(quad, m);
     mesh.position.set(n.x0, 0, n.z0);
     mesh.scale.set(n.x1 - n.x0, 1, n.z1 - n.z0);
@@ -289,7 +345,13 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         const dx = Math.max(n.x0 - c.x, 0, c.x - n.x1), dz = Math.max(n.z0 - c.z, 0, c.z - n.z1);
         n.d = Math.hypot(dx, c.y, dz);
         const texel = n.w / 256;
-        const kids = texel > lod * n.d * pixAngle ? children(n) : null;
+        // A distant district already has a 2025 aerial at 1 m per pixel.
+        // Keep its cached image in flight, then request sharper live tiles
+        // close to the camera. The core has locally cut sub-metre imagery.
+        const farLocal = localSurvey && n.z >= 17 && n.d > 275
+          && localSurvey.has(groundKey(n.z, n.x, n.y))
+          && !localSurvey.has(groundKey(n.z+1, n.x*2, n.y*2));
+        const kids = !farLocal && texel > lod * n.d * pixAngle ? children(n) : null;
         if (kids) stack.push(...kids); else out.push(n);
       }
       if (out.length <= G.MAX_TILES) break;
@@ -372,6 +434,12 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
       const r = await fetch(DATA + 'index.json');
       if (!r.ok) throw new Error('HTTP ' + r.status);
       state.index = await r.json();
+      if (params.get('north') === '1') {
+        try {
+          const extra = await fetch(surveyBase + 'tiles.json');
+          if (extra.ok) localSurvey = new Set(await extra.json());
+        } catch (e) { console.warn('[v2 ground] district aerial unavailable', e.message); }
+      }
     } catch (e) {
       state.failed = true;
       console.warn('[v2 ground] no aerial index, the plain ground stays:', e.message);
@@ -400,6 +468,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   }
 
   const api = {
+    step() { camera.updateMatrixWorld(); update(); },   // (main.js, behind the loading screen: goes on without a drawn picture)
     stats: () => ({
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,

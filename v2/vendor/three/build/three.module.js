@@ -76,6 +76,9 @@ function WebGLAttributes( gl ) {
 
 		attribute.onUploadCallback();
 
+		// (opus/lean.js: the page may let its own copy go)
+		if ( globalThis.__lean !== undefined && usage === 35044 && attribute.isInstancedBufferAttribute !== true && attribute.isInstancedInterleavedBuffer !== true ) globalThis.__lean.add( attribute, buffer, gl );
+
 		let type;
 
 		if ( array instanceof Float32Array ) {
@@ -458,7 +461,7 @@ var clearcoat_pars_fragment = "#ifdef USE_CLEARCOATMAP\n\tuniform sampler2D clea
 
 var iridescence_pars_fragment = "#ifdef USE_IRIDESCENCEMAP\n\tuniform sampler2D iridescenceMap;\n#endif\n#ifdef USE_IRIDESCENCE_THICKNESSMAP\n\tuniform sampler2D iridescenceThicknessMap;\n#endif";
 
-var opaque_fragment = "#ifdef OPAQUE\ndiffuseColor.a = 1.0;\n#endif\n#ifdef USE_TRANSMISSION\ndiffuseColor.a *= material.transmissionAlpha;\n#endif\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );";
+var opaque_fragment = "#ifdef OPAQUE\ndiffuseColor.a = 1.0;\n#endif\n#ifdef STANDARD\nif ( opacity > 1.5 ) diffuseColor.a = 1.0;\n#endif\n#ifdef USE_TRANSMISSION\ndiffuseColor.a *= material.transmissionAlpha;\n#endif\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );";
 
 var packing = "vec3 packNormalToRGB( const in vec3 normal ) {\n\treturn normalize( normal ) * 0.5 + 0.5;\n}\nvec3 unpackRGBToNormal( const in vec3 rgb ) {\n\treturn 2.0 * rgb.xyz - 1.0;\n}\nconst float PackUpscale = 256. / 255.;const float UnpackDownscale = 255. / 256.;const float ShiftRight8 = 1. / 256.;\nconst float Inv255 = 1. / 255.;\nconst vec4 PackFactors = vec4( 1.0, 256.0, 256.0 * 256.0, 256.0 * 256.0 * 256.0 );\nconst vec2 UnpackFactors2 = vec2( UnpackDownscale, 1.0 / PackFactors.g );\nconst vec3 UnpackFactors3 = vec3( UnpackDownscale / PackFactors.rg, 1.0 / PackFactors.b );\nconst vec4 UnpackFactors4 = vec4( UnpackDownscale / PackFactors.rgb, 1.0 / PackFactors.a );\nvec4 packDepthToRGBA( const in float v ) {\n\tif( v <= 0.0 )\n\t\treturn vec4( 0., 0., 0., 0. );\n\tif( v >= 1.0 )\n\t\treturn vec4( 1., 1., 1., 1. );\n\tfloat vuf;\n\tfloat af = modf( v * PackFactors.a, vuf );\n\tfloat bf = modf( vuf * ShiftRight8, vuf );\n\tfloat gf = modf( vuf * ShiftRight8, vuf );\n\treturn vec4( vuf * Inv255, gf * PackUpscale, bf * PackUpscale, af );\n}\nvec3 packDepthToRGB( const in float v ) {\n\tif( v <= 0.0 )\n\t\treturn vec3( 0., 0., 0. );\n\tif( v >= 1.0 )\n\t\treturn vec3( 1., 1., 1. );\n\tfloat vuf;\n\tfloat bf = modf( v * PackFactors.b, vuf );\n\tfloat gf = modf( vuf * ShiftRight8, vuf );\n\treturn vec3( vuf * Inv255, gf * PackUpscale, bf );\n}\nvec2 packDepthToRG( const in float v ) {\n\tif( v <= 0.0 )\n\t\treturn vec2( 0., 0. );\n\tif( v >= 1.0 )\n\t\treturn vec2( 1., 1. );\n\tfloat vuf;\n\tfloat gf = modf( v * 256., vuf );\n\treturn vec2( vuf * Inv255, gf );\n}\nfloat unpackRGBAToDepth( const in vec4 v ) {\n\treturn dot( v, UnpackFactors4 );\n}\nfloat unpackRGBToDepth( const in vec3 v ) {\n\treturn dot( v, UnpackFactors3 );\n}\nfloat unpackRGToDepth( const in vec2 v ) {\n\treturn v.r * UnpackFactors2.r + v.g * UnpackFactors2.g;\n}\nvec4 pack2HalfToRGBA( const in vec2 v ) {\n\tvec4 r = vec4( v.x, fract( v.x * 255.0 ), v.y, fract( v.y * 255.0 ) );\n\treturn vec4( r.x - r.y / 255.0, r.y, r.z - r.w / 255.0, r.w );\n}\nvec2 unpackRGBATo2Half( const in vec4 v ) {\n\treturn vec2( v.x + ( v.y / 255.0 ), v.z + ( v.w / 255.0 ) );\n}\nfloat viewZToOrthographicDepth( const in float viewZ, const in float near, const in float far ) {\n\treturn ( viewZ + near ) / ( near - far );\n}\nfloat orthographicDepthToViewZ( const in float depth, const in float near, const in float far ) {\n\t#ifdef USE_REVERSED_DEPTH_BUFFER\n\t\n\t\treturn depth * ( far - near ) - far;\n\t#else\n\t\treturn depth * ( near - far ) - near;\n\t#endif\n}\nfloat viewZToPerspectiveDepth( const in float viewZ, const in float near, const in float far ) {\n\treturn ( ( near + viewZ ) * far ) / ( ( far - near ) * viewZ );\n}\nfloat perspectiveDepthToViewZ( const in float depth, const in float near, const in float far ) {\n\t\n\t#ifdef USE_REVERSED_DEPTH_BUFFER\n\t\treturn ( near * far ) / ( ( near - far ) * depth - near );\n\t#else\n\t\treturn ( near * far ) / ( ( far - near ) * depth - far );\n\t#endif\n}";
 
@@ -560,7 +563,7 @@ const fragment$6 = "#define PHONG\nuniform vec3 diffuse;\nuniform vec3 emissive;
 
 const vertex$5 = "#define STANDARD\nvarying vec3 vViewPosition;\n#ifdef USE_TRANSMISSION\n\tvarying vec3 vWorldPosition;\n#endif\n#include <common>\n#include <batching_pars_vertex>\n#include <uv_pars_vertex>\n#include <displacementmap_pars_vertex>\n#include <color_pars_vertex>\n#include <fog_pars_vertex>\n#include <normal_pars_vertex>\n#include <morphtarget_pars_vertex>\n#include <skinning_pars_vertex>\n#include <shadowmap_pars_vertex>\n#include <logdepthbuf_pars_vertex>\n#include <clipping_planes_pars_vertex>\nvoid main() {\n\t#include <uv_vertex>\n\t#include <color_vertex>\n\t#include <morphinstance_vertex>\n\t#include <morphcolor_vertex>\n\t#include <batching_vertex>\n\t#include <beginnormal_vertex>\n\t#include <morphnormal_vertex>\n\t#include <skinbase_vertex>\n\t#include <skinnormal_vertex>\n\t#include <defaultnormal_vertex>\n\t#include <normal_vertex>\n\t#include <begin_vertex>\n\t#include <morphtarget_vertex>\n\t#include <skinning_vertex>\n\t#include <displacementmap_vertex>\n\t#include <project_vertex>\n\t#include <logdepthbuf_vertex>\n\t#include <clipping_planes_vertex>\n\tvViewPosition = - mvPosition.xyz;\n\t#include <worldpos_vertex>\n\t#include <shadowmap_vertex>\n\t#include <fog_vertex>\n#ifdef USE_TRANSMISSION\n\tvWorldPosition = worldPosition.xyz;\n#endif\n}";
 
-const fragment$5 = "#define STANDARD\n#ifdef PHYSICAL\n\t#define IOR\n\t#define USE_SPECULAR\n#endif\nuniform vec3 diffuse;\nuniform vec3 emissive;\nuniform float roughness;\nuniform float metalness;\nuniform float opacity;\n#ifdef IOR\n\tuniform float ior;\n#endif\n#ifdef USE_SPECULAR\n\tuniform float specularIntensity;\n\tuniform vec3 specularColor;\n\t#ifdef USE_SPECULAR_COLORMAP\n\t\tuniform sampler2D specularColorMap;\n\t#endif\n\t#ifdef USE_SPECULAR_INTENSITYMAP\n\t\tuniform sampler2D specularIntensityMap;\n\t#endif\n#endif\n#ifdef USE_CLEARCOAT\n\tuniform float clearcoat;\n\tuniform float clearcoatRoughness;\n#endif\n#ifdef USE_DISPERSION\n\tuniform float dispersion;\n#endif\n#ifdef USE_RETROREFLECTION\n\tuniform float retroreflectivity;\n#endif\n#ifdef USE_IRIDESCENCE\n\tuniform float iridescence;\n\tuniform float iridescenceIOR;\n\tuniform float iridescenceThicknessMinimum;\n\tuniform float iridescenceThicknessMaximum;\n#endif\n#ifdef USE_SHEEN\n\tuniform vec3 sheenColor;\n\tuniform float sheenRoughness;\n\t#ifdef USE_SHEEN_COLORMAP\n\t\tuniform sampler2D sheenColorMap;\n\t#endif\n\t#ifdef USE_SHEEN_ROUGHNESSMAP\n\t\tuniform sampler2D sheenRoughnessMap;\n\t#endif\n#endif\n#ifdef USE_ANISOTROPY\n\tuniform vec2 anisotropyVector;\n\t#ifdef USE_ANISOTROPYMAP\n\t\tuniform sampler2D anisotropyMap;\n\t#endif\n#endif\nvarying vec3 vViewPosition;\n#include <common>\n#include <dithering_pars_fragment>\n#include <color_pars_fragment>\n#include <uv_pars_fragment>\n#include <map_pars_fragment>\n#include <alphamap_pars_fragment>\n#include <alphatest_pars_fragment>\n#include <alphahash_pars_fragment>\n#include <aomap_pars_fragment>\n#include <lightmap_pars_fragment>\n#include <emissivemap_pars_fragment>\n#include <iridescence_fragment>\n#include <cube_uv_reflection_fragment>\n#include <envmap_common_pars_fragment>\n#include <envmap_physical_pars_fragment>\n#include <fog_pars_fragment>\n#include <lights_pars_begin>\n#include <normal_pars_fragment>\n#include <lights_physical_pars_fragment>\n#include <transmission_pars_fragment>\n#include <shadowmap_pars_fragment>\n#include <bumpmap_pars_fragment>\n#include <normalmap_pars_fragment>\n#include <clearcoat_pars_fragment>\n#include <iridescence_pars_fragment>\n#include <roughnessmap_pars_fragment>\n#include <metalnessmap_pars_fragment>\n#include <logdepthbuf_pars_fragment>\n#include <clipping_planes_pars_fragment>\nvoid main() {\n\tvec4 diffuseColor = vec4( diffuse, opacity );\n\t#include <clipping_planes_fragment>\n\tReflectedLight reflectedLight = ReflectedLight( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) );\n\tvec3 totalEmissiveRadiance = emissive;\n\t#include <logdepthbuf_fragment>\n\t#include <map_fragment>\n\t#include <color_fragment>\n\t#include <alphamap_fragment>\n\t#include <alphatest_fragment>\n\t#include <alphahash_fragment>\n\t#include <roughnessmap_fragment>\n\t#include <metalnessmap_fragment>\n\t#include <normal_fragment_begin>\n\t#include <normal_fragment_maps>\n\t#include <clearcoat_normal_fragment_begin>\n\t#include <clearcoat_normal_fragment_maps>\n\t#include <emissivemap_fragment>\n\t#include <lights_physical_fragment>\n\t#include <lights_fragment_begin>\n\t#include <lights_fragment_maps>\n\t#include <lights_fragment_end>\n\t#include <aomap_fragment>\n\tvec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;\n\tvec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;\n\t#include <transmission_fragment>\n\tvec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;\n\t#ifdef USE_SHEEN\n \n\t\toutgoingLight = outgoingLight + sheenSpecularDirect + sheenSpecularIndirect;\n \n \t#endif\n\t#ifdef USE_CLEARCOAT\n\t\tfloat dotNVcc = saturate( dot( geometryClearcoatNormal, geometryViewDir ) );\n\t\tvec3 Fcc = F_Schlick( material.clearcoatF0, material.clearcoatF90, dotNVcc );\n\t\toutgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc ) + ( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat;\n\t#endif\n\t#include <opaque_fragment>\n\t#include <tonemapping_fragment>\n\t#include <colorspace_fragment>\n\t#include <fog_fragment>\n\t#include <premultiplied_alpha_fragment>\n\t#include <dithering_fragment>\n}";
+const fragment$5 = "#define STANDARD\n#ifdef PHYSICAL\n\t#define IOR\n\t#define USE_SPECULAR\n#endif\nuniform vec3 diffuse;\nuniform vec3 emissive;\nuniform float roughness;\nuniform float metalness;\nuniform float opacity;\n#ifdef IOR\n\tuniform float ior;\n#endif\n#ifdef USE_SPECULAR\n\tuniform float specularIntensity;\n\tuniform vec3 specularColor;\n\t#ifdef USE_SPECULAR_COLORMAP\n\t\tuniform sampler2D specularColorMap;\n\t#endif\n\t#ifdef USE_SPECULAR_INTENSITYMAP\n\t\tuniform sampler2D specularIntensityMap;\n\t#endif\n#endif\n#ifdef USE_CLEARCOAT\n\tuniform float clearcoat;\n\tuniform float clearcoatRoughness;\n#endif\n#ifdef USE_DISPERSION\n\tuniform float dispersion;\n#endif\n#ifdef USE_RETROREFLECTION\n\tuniform float retroreflectivity;\n#endif\n#ifdef USE_IRIDESCENCE\n\tuniform float iridescence;\n\tuniform float iridescenceIOR;\n\tuniform float iridescenceThicknessMinimum;\n\tuniform float iridescenceThicknessMaximum;\n#endif\n#ifdef USE_SHEEN\n\tuniform vec3 sheenColor;\n\tuniform float sheenRoughness;\n\t#ifdef USE_SHEEN_COLORMAP\n\t\tuniform sampler2D sheenColorMap;\n\t#endif\n\t#ifdef USE_SHEEN_ROUGHNESSMAP\n\t\tuniform sampler2D sheenRoughnessMap;\n\t#endif\n#endif\n#ifdef USE_ANISOTROPY\n\tuniform vec2 anisotropyVector;\n\t#ifdef USE_ANISOTROPYMAP\n\t\tuniform sampler2D anisotropyMap;\n\t#endif\n#endif\nvarying vec3 vViewPosition;\n#include <common>\n#include <dithering_pars_fragment>\n#include <color_pars_fragment>\n#include <uv_pars_fragment>\n#include <map_pars_fragment>\n#include <alphamap_pars_fragment>\n#include <alphatest_pars_fragment>\n#include <alphahash_pars_fragment>\n#include <aomap_pars_fragment>\n#include <lightmap_pars_fragment>\n#include <emissivemap_pars_fragment>\n#include <iridescence_fragment>\n#include <cube_uv_reflection_fragment>\n#include <envmap_common_pars_fragment>\n#include <envmap_physical_pars_fragment>\n#include <fog_pars_fragment>\n#include <lights_pars_begin>\n#include <normal_pars_fragment>\n#include <lights_physical_pars_fragment>\n#include <transmission_pars_fragment>\n#include <shadowmap_pars_fragment>\n#include <bumpmap_pars_fragment>\n#include <normalmap_pars_fragment>\n#include <clearcoat_pars_fragment>\n#include <iridescence_pars_fragment>\n#include <roughnessmap_pars_fragment>\n#include <metalnessmap_pars_fragment>\n#include <logdepthbuf_pars_fragment>\n#include <clipping_planes_pars_fragment>\nvoid main() {\n\tvec4 diffuseColor = vec4( diffuse, min( opacity, 1.0 ) );\n\t#include <clipping_planes_fragment>\n\tReflectedLight reflectedLight = ReflectedLight( vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ), vec3( 0.0 ) );\n\tvec3 totalEmissiveRadiance = emissive;\n\t#include <logdepthbuf_fragment>\n\t#include <map_fragment>\n\t#include <color_fragment>\n\t#include <alphamap_fragment>\n\t#include <alphatest_fragment>\n\t#include <alphahash_fragment>\n\t#include <roughnessmap_fragment>\n\t#include <metalnessmap_fragment>\n\t#include <normal_fragment_begin>\n\t#include <normal_fragment_maps>\n\t#include <clearcoat_normal_fragment_begin>\n\t#include <clearcoat_normal_fragment_maps>\n\t#include <emissivemap_fragment>\n\t#include <lights_physical_fragment>\n\t#include <lights_fragment_begin>\n\t#include <lights_fragment_maps>\n\t#include <lights_fragment_end>\n\t#include <aomap_fragment>\n\tvec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;\n\tvec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;\n\t#include <transmission_fragment>\n\tvec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;\n\t#ifdef USE_SHEEN\n \n\t\toutgoingLight = outgoingLight + sheenSpecularDirect + sheenSpecularIndirect;\n \n \t#endif\n\t#ifdef USE_CLEARCOAT\n\t\tfloat dotNVcc = saturate( dot( geometryClearcoatNormal, geometryViewDir ) );\n\t\tvec3 Fcc = F_Schlick( material.clearcoatF0, material.clearcoatF90, dotNVcc );\n\t\toutgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc ) + ( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat;\n\t#endif\n\t#include <opaque_fragment>\n\t#include <tonemapping_fragment>\n\t#include <colorspace_fragment>\n\t#include <fog_fragment>\n\t#include <premultiplied_alpha_fragment>\n\t#include <dithering_fragment>\n}";
 
 const vertex$4 = "#define TOON\nvarying vec3 vViewPosition;\n#include <common>\n#include <batching_pars_vertex>\n#include <uv_pars_vertex>\n#include <displacementmap_pars_vertex>\n#include <color_pars_vertex>\n#include <fog_pars_vertex>\n#include <normal_pars_vertex>\n#include <morphtarget_pars_vertex>\n#include <skinning_pars_vertex>\n#include <shadowmap_pars_vertex>\n#include <logdepthbuf_pars_vertex>\n#include <clipping_planes_pars_vertex>\nvoid main() {\n\t#include <uv_vertex>\n\t#include <color_vertex>\n\t#include <morphinstance_vertex>\n\t#include <morphcolor_vertex>\n\t#include <batching_vertex>\n\t#include <beginnormal_vertex>\n\t#include <morphnormal_vertex>\n\t#include <skinbase_vertex>\n\t#include <skinnormal_vertex>\n\t#include <defaultnormal_vertex>\n\t#include <normal_vertex>\n\t#include <begin_vertex>\n\t#include <morphtarget_vertex>\n\t#include <skinning_vertex>\n\t#include <displacementmap_vertex>\n\t#include <project_vertex>\n\t#include <logdepthbuf_vertex>\n\t#include <clipping_planes_vertex>\n\tvViewPosition = - mvPosition.xyz;\n\t#include <worldpos_vertex>\n\t#include <shadowmap_vertex>\n\t#include <fog_vertex>\n}";
 
@@ -2264,6 +2267,8 @@ function WebGLBindingStates( gl, attributes ) {
 		releaseStatesOfObject: releaseStatesOfObject,
 		releaseStatesOfProgram: releaseStatesOfProgram,
 
+		current: () => currentState, // (opus/speed.js)
+		use: ( s ) => { if ( currentState !== s ) { currentState = s; bindVertexArrayObject( s.object ); } },
 		initAttributes: initAttributes,
 		enableAttribute: enableAttribute,
 		disableUnusedAttributes: disableUnusedAttributes
@@ -6240,13 +6245,15 @@ function getShaderErrors( gl, shader, type ) {
 
 }
 
-function getTexelEncodingFunction( functionName, colorSpace ) {
+function getTexelEncodingFunction( functionName, colorSpace, both = false ) {
 
 	const components = getEncodingComponents( colorSpace );
 
 	return [
 
 		`vec4 ${functionName}( vec4 value ) {`,
+
+		both ? '	if ( toneMappingExposure < 0. ) return value;' : '', // (one way out)
 
 		`	return ${components[ 1 ]}( vec4( value.rgb * ${components[ 0 ]}, value.a ) );`,
 
@@ -6570,6 +6577,37 @@ function generateCubeUVSize( parameters ) {
 
 }
 
+const NOISE = /float\s+(\w+)\s*\(\s*(?:in\s+)?(?:highp\s+)?vec2\s+(\w+)\s*\)\s*\{([^{}]*)\}/g;
+let noiseMap = null;
+function getNoiseMap() {
+
+	if ( noiseMap === null ) {
+
+		const n = 256, d = new Uint8Array( n * n ); let r = 20261222;
+		for ( let i = 0; i < d.length; i ++ ) { r = Math.imul( r ^ ( r >>> 15 ), 1 | r ); r ^= r + Math.imul( r ^ ( r >>> 7 ), 61 | r ); d[ i ] = ( ( r ^ ( r >>> 14 ) ) >>> 0 ) % 256; r = ( r + 0x6D2B79F5 + i ) | 0; }
+		noiseMap = new DataTexture( d, n, n, RedFormat ); noiseMap.wrapS = noiseMap.wrapT = RepeatWrapping; noiseMap.minFilter = noiseMap.magFilter = LinearFilter; noiseMap.unpackAlignment = 1; noiseMap.needsUpdate = true;
+
+	}
+	return noiseMap;
+
+}
+let noiseHandle = null;
+function noiseUniform() { return noiseHandle || ( noiseHandle = { value: getNoiseMap() } ); }
+function pictureNoise( text ) {
+
+	if ( text.includes( 'gnTex0' ) ) return text; // the ground: it already uses all 16 pictures a program may read
+	let found = false;
+	text = text.replace( NOISE, ( all, name, v, body ) => {
+
+		if ( name === 'patchNoise' || ! /floor\s*\(/.test( body ) || ! /fract\s*\(/.test( body ) || ! /3\.0?\s*-\s*2\.0?\s*\*/.test( body ) || ( body.match( /mix\s*\(/g ) || [] ).length !== 3 ) return all;
+		const first = found ? '' : 'uniform highp sampler2D nzMap;\n', tail = body.slice( body.lastIndexOf( ')' ) + 1 ).replace( /;\s*$/, '' ); found = true;   // tail: what is done with the noise at the end, such as - .5 or * 2. - 1.
+		return first + 'float ' + name + '(vec2 ' + v + ') { vec2 nzP = floor(' + v + '), nzS = fract(' + v + '); nzS = nzS * nzS * (3. - 2. * nzS); return textureLod(nzMap, (nzP + nzS + .5) * .00390625, 0.).r' + tail + '; }';
+
+	} );
+	return text;
+
+}
+const NOT_LISTED = { name: 'not in the list of ready programs' };
 function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 	// TODO Send this event to Three.js DevTools
@@ -6591,8 +6629,6 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	const customVertexExtensions = generateVertexExtensions( parameters );
 
 	const customDefines = generateDefines( defines );
-
-	const program = gl.createProgram();
 
 	let prefixVertex, prefixFragment;
 	let versionString = parameters.glslVersion ? '#version ' + parameters.glslVersion + '\n' : '';
@@ -6636,7 +6672,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 			generatePrecision( parameters ),
 
 			'#define SHADER_TYPE ' + parameters.shaderType,
-			'#define SHADER_NAME ' + parameters.shaderName,
+			renderer.oneWayOut === true ? '' : '#define SHADER_NAME ' + parameters.shaderName,
 
 			customDefines,
 
@@ -6835,7 +6871,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 			generatePrecision( parameters ),
 
 			'#define SHADER_TYPE ' + parameters.shaderType,
-			'#define SHADER_NAME ' + parameters.shaderName,
+			renderer.oneWayOut === true ? '' : '#define SHADER_NAME ' + parameters.shaderName,
 
 			customDefines,
 
@@ -6932,13 +6968,13 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 			( parameters.toneMapping !== NoToneMapping ) ? '#define TONE_MAPPING' : '',
 			( parameters.toneMapping !== NoToneMapping ) ? ShaderChunk[ 'tonemapping_pars_fragment' ] : '', // this code is required here because it is used by the toneMapping() function defined below
-			( parameters.toneMapping !== NoToneMapping ) ? getToneMappingFunction( 'toneMapping', parameters.toneMapping ) : '',
+			( parameters.toneMapping !== NoToneMapping ) ? ( renderer.oneWayOut === true ? getToneMappingFunction( 'toneMapping', parameters.toneMapping ).replace( '{ return ', '{ if ( toneMappingExposure < 0. ) return color; return ' ) : getToneMappingFunction( 'toneMapping', parameters.toneMapping ) ) : '',
 
 			parameters.dithering ? '#define DITHERING' : '',
 			parameters.opaque ? '#define OPAQUE' : '',
 
 			ShaderChunk[ 'colorspace_pars_fragment' ], // this code is required here because it is used by the various encoding/decoding function defined below
-			getTexelEncodingFunction( 'linearToOutputTexel', parameters.outputColorSpace ),
+			getTexelEncodingFunction( 'linearToOutputTexel', parameters.outputColorSpace, renderer.oneWayOut === true && parameters.toneMapping !== NoToneMapping ),
 			getLuminanceFunction(),
 
 			parameters.useDepthPacking ? '#define DEPTH_PACKING ' + parameters.depthPacking : '',
@@ -6992,20 +7028,35 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	}
 
 	const vertexGlsl = versionString + prefixVertex + vertexShader;
+	if ( renderer.noisePicture ) fragmentShader = pictureNoise( fragmentShader );
 	const fragmentGlsl = versionString + prefixFragment + fragmentShader;
 
 	// log( '*VERTEX*', vertexGlsl );
 	// log( '*FRAGMENT*', fragmentGlsl );
 
-	const glVertexShader = WebGLShader( gl, gl.VERTEX_SHADER, vertexGlsl );
-	const glFragmentShader = WebGLShader( gl, gl.FRAGMENT_SHADER, fragmentGlsl );
+	const firstPlace = parameters.index0AttributeName !== undefined ? parameters.index0AttributeName : parameters.hasPositionAttribute === true ? 'position' : null; // (warm)
+	const warm = renderer.readyPrograms ? renderer.readyPrograms.take( vertexGlsl, fragmentGlsl, firstPlace ) : null;
+	if ( warm === null && renderer.readyPrograms && renderer.readyPrograms.only === true ) throw NOT_LISTED; // (waitless) nothing was begun
+	this.firstPlace = firstPlace; this.warm = warm !== null; this.ahead = warm !== null && warm.ahead === true;
 
-	gl.attachShader( program, glVertexShader );
-	gl.attachShader( program, glFragmentShader );
+	const program = warm !== null ? warm.program : gl.createProgram();
+	const glVertexShader = warm !== null ? warm.vs : WebGLShader( gl, gl.VERTEX_SHADER, vertexGlsl );
+	const glFragmentShader = warm !== null ? warm.fs : WebGLShader( gl, gl.FRAGMENT_SHADER, fragmentGlsl );
+
+	if ( warm === null ) {
+
+		gl.attachShader( program, glVertexShader );
+		gl.attachShader( program, glFragmentShader );
+
+	}
 
 	// Force a particular attribute to index 0.
 
-	if ( parameters.index0AttributeName !== undefined ) {
+	if ( warm !== null ) {
+
+		// (done by opus/warm.js)
+
+	} else if ( parameters.index0AttributeName !== undefined ) {
 
 		gl.bindAttribLocation( program, 0, parameters.index0AttributeName );
 
@@ -7017,7 +7068,7 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 	}
 
-	gl.linkProgram( program );
+	if ( warm === null ) gl.linkProgram( program );
 
 	function onFirstUse( self ) {
 
@@ -7117,6 +7168,8 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 	// set up caching for uniform locations
 
 	let cachedUniforms;
+
+	this.used = () => cachedUniforms !== undefined; // (waitless)
 
 	this.getUniforms = function () {
 
@@ -7479,7 +7532,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 		if ( material.toneMapped ) {
 
-			if ( currentRenderTarget === null || currentRenderTarget.isXRRenderTarget === true ) {
+			if ( currentRenderTarget === null || currentRenderTarget.isXRRenderTarget === true || currentRenderTarget.asScreen === true ) {
 
 				toneMapping = renderer.toneMapping;
 
@@ -7511,7 +7564,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 			instancingColor: IS_INSTANCEDMESH && object.instanceColor !== null,
 			instancingMorph: IS_INSTANCEDMESH && object.morphTexture !== null,
 
-			outputColorSpace: ( currentRenderTarget === null ) ? renderer.outputColorSpace : ( currentRenderTarget.isXRRenderTarget === true ? currentRenderTarget.texture.colorSpace : ColorManagement.workingColorSpace ),
+			outputColorSpace: ( currentRenderTarget === null || ( currentRenderTarget.asScreen === true && toneMapping !== NoToneMapping ) ) ? renderer.outputColorSpace : ( currentRenderTarget.isXRRenderTarget === true ? currentRenderTarget.texture.colorSpace : ColorManagement.workingColorSpace ),
 			alphaToCoverage: !! material.alphaToCoverage,
 
 			map: HAS_MAP,
@@ -7562,7 +7615,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 			gradientMap: HAS_GRADIENTMAP,
 
-			opaque: material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false,
+			opaque: material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false && ! ( renderer.oneWayOut === true && material.isMeshStandardMaterial === true && ! ( material.alphaTest > 0 ) ),
 
 			alphaMap: HAS_ALPHAMAP,
 			alphaTest: HAS_ALPHATEST,
@@ -7671,8 +7724,8 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 			premultipliedAlpha: material.premultipliedAlpha,
 
-			doubleSided: material.side === DoubleSide,
-			flipSided: material.side === BackSide,
+			doubleSided: material.side === DoubleSide || ( renderer.oneWayOut === true && material.isMeshStandardMaterial === true ),
+			flipSided: material.side === BackSide && ! ( renderer.oneWayOut === true && material.isMeshStandardMaterial === true ),
 
 			useDepthPacking: material.depthPacking >= 0,
 			depthPacking: material.depthPacking || 0,
@@ -7926,7 +7979,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 	}
 
-	function acquireProgram( parameters, cacheKey ) {
+	function acquireProgram( parameters, cacheKey, only = false ) {
 
 		let program = programsMap.get( cacheKey );
 
@@ -7936,7 +7989,12 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 		} else {
 
-			program = new WebGLProgram( renderer, cacheKey, parameters, bindingStates );
+			if ( only ) { // (waitless) take it from the list of opus/warm.js, or not at all
+
+				renderer.readyPrograms.only = true;
+				try { program = new WebGLProgram( renderer, cacheKey, parameters, bindingStates ); } catch ( e ) { if ( e !== NOT_LISTED ) throw e; return null; } finally { renderer.readyPrograms.only = false; }
+
+			} else program = new WebGLProgram( renderer, cacheKey, parameters, bindingStates );
 			programs.push( program );
 
 			programsMap.set( cacheKey, program );
@@ -7949,7 +8007,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 	function releaseProgram( program ) {
 
-		if ( -- program.usedTimes === 0 ) {
+		if ( -- program.usedTimes === 0 && ! ( renderer.waitless && programs.length < 400 ) ) {
 
 			// Remove from unordered set
 			const i = programs.indexOf( program );
@@ -7968,7 +8026,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 
 	function releaseShaderCache( material ) {
 
-		_customShaders.remove( material );
+		if ( ! renderer.waitless ) _customShaders.remove( material );
 
 	}
 
@@ -7983,6 +8041,7 @@ function WebGLPrograms( renderer, environments, extensions, capabilities, bindin
 		getProgramCacheKey: getProgramCacheKey,
 		getUniforms: getUniforms,
 		acquireProgram: acquireProgram,
+		has: ( key ) => programsMap.has( key ), // (waitless)
 		releaseProgram: releaseProgram,
 		releaseShaderCache: releaseShaderCache,
 		// Exposed for resource monitoring & error feedback via renderer.info:
@@ -8187,6 +8246,8 @@ function WebGLRenderList() {
 			opaque.push( renderItem );
 
 		}
+
+		return renderItem; // (opus/speed.js)
 
 	}
 
@@ -9406,7 +9467,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 				_frustum = shadow.getFrustum( face );
 
-				renderObject( scene, camera, shadowCamera, light, this.type );
+				if ( renderer.__fast && renderer.__fast.ready( scene ) ) renderer.__fast.shadow( camera, shadowCamera, light, this.type, _frustum, getDepthMaterial ); // (opus/speed.js)
+				else renderObject( scene, camera, shadowCamera, light, this.type );
 
 			}
 
@@ -11951,6 +12013,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 			let image = resizeImage( texture.image, false, capabilities.maxTextureSize );
 			image = verifyColorSpace( texture, image );
+			if ( image && image.__ready ) image = image.__ready( texture ) || image; // (opus/pictures.js: unpacked on another thread)
 
 			const glFormat = utils.convert( texture.format, texture.colorSpace );
 
@@ -15138,7 +15201,7 @@ function WebGLMaterials( renderer, properties ) {
 
 	function refreshUniformsCommon( uniforms, material ) {
 
-		uniforms.opacity.value = material.opacity;
+		uniforms.opacity.value = material.opacity + ( renderer.oneWayOut === true && material.isMeshStandardMaterial === true && ! ( material.alphaTest > 0 ) && material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false ? 2 : 0 ); // (above 1.5 = not see-through)
 
 		if ( material.color ) {
 
@@ -16338,6 +16401,7 @@ class WebGLRenderer {
 		const _this = this;
 
 		let _isContextLost = false;
+		let _fast = null; // (opus/speed.js)
 		let _nodesHandler = null;
 
 		let _scratchFramebuffer = null;
@@ -16594,6 +16658,13 @@ class WebGLRenderer {
 			 * @type {WebGLRenderer~Info}
 			 */
 			_this.info = info;
+			if ( _this.waitless === undefined ) _this.waitless = null;
+
+			// opus/speed.js: the same draws with less script
+			_fast = _this.__fast = globalThis.__opusSpeed === undefined ? null : globalThis.__opusSpeed( {
+				renderer: _this, gl: _gl, state, properties, textures, environments, attributes, bindingStates, objects, materials, info, clipping, frustum: _frustum, screen: _projScreenMatrix,
+				renderState: () => currentRenderState, target: () => _currentRenderTarget, drew: ( id ) => { _currentMaterialId = id; }, forget: () => { _currentMaterialId = - 1; _currentCamera = null; }, height: () => _height, pixelRatio: () => _pixelRatio, workingColorSpace: () => ColorManagement.workingColorSpace
+			} );
 
 		}
 
@@ -17237,6 +17308,7 @@ class WebGLRenderer {
 			const frontFaceCW = ( object.isMesh && object.matrixWorld.determinantAffine() < 0 );
 
 			const program = setProgram( camera, scene, geometry, material, object );
+			if ( program === null ) { _this.waitless.missed ++; return; } // (waitless)
 
 			state.setMaterial( material, frontFaceCW );
 
@@ -17387,6 +17459,8 @@ class WebGLRenderer {
 				renderer.render( drawStart, drawCount );
 
 			}
+
+			if ( _fast !== null ) _fast.note( scene, geometry, material, object, program ); // (opus/speed.js)
 
 		};
 
@@ -17697,7 +17771,12 @@ class WebGLRenderer {
 
 			// update scene graph
 
-			if ( scene.matrixWorldAutoUpdate === true ) scene.updateMatrixWorld();
+			if ( scene.matrixWorldAutoUpdate === true ) {
+
+				if ( _fast !== null && _fast.ready( scene ) ) _fast.world(); // (opus/speed.js)
+				else scene.updateMatrixWorld();
+
+			}
 
 			// update camera matrices and frustum
 
@@ -17722,6 +17801,7 @@ class WebGLRenderer {
 
 			_projScreenMatrix.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse );
 			_frustum.setFromProjectionMatrix( _projScreenMatrix, WebGLCoordinateSystem, camera.reversedDepth );
+			if ( camera.userData.tight ) _frustum.copy( camera.userData.tight ); // (water.js: the river mirror draws only the strip the water shows)
 
 			_localClippingEnabled = this.localClippingEnabled;
 			_clippingEnabled = clipping.init( this.clippingPlanes, _localClippingEnabled );
@@ -17743,14 +17823,15 @@ class WebGLRenderer {
 
 			}
 
-			projectObject( scene, camera, 0, _this.sortObjects );
+			if ( _fast !== null && _fast.ready( scene ) ) _fast.project( camera, currentRenderList ); // (opus/speed.js)
+			else projectObject( scene, camera, 0, _this.sortObjects );
 
 			currentRenderList.finish();
 			if ( _nodesHandler !== null ) _nodesHandler.updateLights( currentRenderState.state.lightsArray );
 
 			if ( _this.sortObjects === true ) {
 
-				currentRenderList.sort( _opaqueSort, _transparentSort );
+				if ( _fast === null || ! _fast.ready( scene ) || ! _fast.sort( currentRenderList, _opaqueSort, _transparentSort ) ) currentRenderList.sort( _opaqueSort, _transparentSort );
 
 			}
 
@@ -17766,6 +17847,9 @@ class WebGLRenderer {
 			this.info.render.frame ++;
 
 			if ( this.info.autoReset === true ) this.info.reset();
+
+			const hold = _this.hold || null; // (opus/flow.js: the rest of this picture is drawn in parts, later)
+			if ( hold !== null && hold.camera === camera && renderStateStack.length === 1 ) { hold.state = currentRenderState; hold.list = currentRenderList; hold.scene = scene; hold.target = _currentRenderTarget; hold.ready = true; } else {
 
 			if ( _clippingEnabled === true ) clipping.beginShadows();
 
@@ -17840,6 +17924,8 @@ class WebGLRenderer {
 
 			}
 
+			}
+
 			// copy from internal render target to canvas using fullscreen quad
 
 			if ( useOutput ) {
@@ -17854,6 +17940,7 @@ class WebGLRenderer {
 
 			// _gl.finish();
 
+			if ( _fast !== null ) _fast.end(); // (opus/speed.js)
 			bindingStates.resetDefaultState();
 			_currentMaterialId = -1;
 			_currentCamera = null;
@@ -17889,6 +17976,31 @@ class WebGLRenderer {
 			if ( _nodesHandler !== null ) {
 
 				_nodesHandler.renderEnd();
+
+			}
+
+		};
+
+		this.goOn = function ( hold, work ) { // (opus/flow.js) one more part of a picture that was held
+
+			const S = hold.state; renderStateStack.push( S ); currentRenderState = S; textures.setTextureUnits( S.state.textureUnits );
+			renderListStack.push( hold.list ); currentRenderList = hold.list; _currentMaterialId = - 1; _currentCamera = null;
+			_this.setRenderTarget( hold.target );
+
+			try {
+
+				return work( {
+					shadow: () => { shadowMap.render( S.state.shadowsArray, hold.scene, hold.camera ); S.setupLights(); },
+					open: () => { background.render( hold.scene ); S.setupLightsView( hold.camera ); },
+					shut: () => { state.buffers.depth.setTest( true ); state.buffers.depth.setMask( true ); state.buffers.color.setMask( true ); state.setPolygonOffset( false ); textures.updateMultisampleRenderTarget( hold.target ); }
+				} );
+
+			} finally {
+
+				if ( _fast !== null ) _fast.end();
+				bindingStates.resetDefaultState(); _currentMaterialId = - 1; _currentCamera = null;
+				renderStateStack.pop(); currentRenderState = renderStateStack.length > 0 ? renderStateStack[ renderStateStack.length - 1 ] : null;
+				renderListStack.pop(); currentRenderList = renderListStack.length > 0 ? renderListStack[ renderListStack.length - 1 ] : null;
 
 			}
 
@@ -18166,6 +18278,8 @@ class WebGLRenderer {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
+			if ( _fast !== null && overrideMaterial === null && _fast.ready( scene ) ) { _fast.draw( renderList, scene, camera ); return; } // (opus/speed.js)
+
 			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
 
 				const renderItem = renderList[ i ];
@@ -18273,7 +18387,12 @@ class WebGLRenderer {
 
 			} else {
 
+				const late = _this.waitless !== null && ( scene === _this.waitless.scene || scene === _emptyScene ) ? _this.waitless : null; // (waitless)
+				const only = late !== null && material.v2must !== true && late.building.size >= late.most && ! programCache.has( programCacheKey ); // (waitless) no room to build one more
+				if ( only && ( ! _this.readyPrograms || materialProperties.currentProgram !== undefined || materialProperties.unlisted === programCacheKey ) ) return undefined; // (only opus/warm.js can help: it may have it already)
 				parameters.uniforms = programCache.getUniforms( material );
+				if ( _this.hazeNumbers && material.fog === true ) Object.assign( parameters.uniforms, _this.hazeNumbers ); // (haze numbers)
+				if ( _this.noisePicture ) parameters.uniforms.nzMap = noiseUniform(); // one and the same for all: opus/speed.js gives it one place on the card
 
 				// Use node builder for node materials if available
 				if ( _nodesHandler !== null && material.isNodeMaterial ) {
@@ -18284,7 +18403,9 @@ class WebGLRenderer {
 
 				material.onBeforeCompile( parameters, _this );
 
-				program = programCache.acquireProgram( parameters, programCacheKey );
+				program = programCache.acquireProgram( parameters, programCacheKey, only );
+				if ( program === null ) { if ( _this.readyPrograms.absent ) materialProperties.unlisted = programCacheKey; return undefined; } // (waitless)
+				if ( late !== null && ! program.ahead && ! program.used() && ! program.isReady() ) late.building.add( program ); // (waitless) ahead: opus/warm.js had begun it, it is no new load
 				programs.set( programCacheKey, program );
 
 				materialProperties.uniforms = parameters.uniforms;
@@ -18343,6 +18464,18 @@ class WebGLRenderer {
 			return program;
 
 		}
+
+		// (waitless) may this program draw now? A new one also costs the page some ms at its first use: only a few of those in one picture
+		// must: the ground, the water, the sky (material.v2must) are never left out for the sake of the others; force: this picture waits for them
+		function lateReady( late, program, must ) {
+
+			if ( program.used() || late.given === program ) return true; // (one draw may ask twice)
+			if ( program.isReady() ? late.budget > 0 || must === true : must === true && late.force === true ) { late.budget --; late.given = program; late.pending.delete( program ); return true; }
+			late.pending.add( program ); return false;
+
+		}
+
+		const lateKind = ( p ) => [ p.instancing, p.instancingColor, p.instancingMorph, p.batching, p.batchingColor, p.skinning, p.morphTargets, p.morphNormals, p.morphColors, p.morphTargetsCount, p.vertexAlphas, p.vertexTangents, p.toneMapping, p.outputColorSpace ].join();
 
 		function getUniformList( materialProperties ) {
 
@@ -18412,7 +18545,7 @@ class WebGLRenderer {
 
 			const fog = scene.fog;
 			const environment = ( material.isMeshStandardMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial ) ? scene.environment : null;
-			const colorSpace = ( _currentRenderTarget === null ) ? _this.outputColorSpace : ( _currentRenderTarget.isXRRenderTarget === true ? _currentRenderTarget.texture.colorSpace : ColorManagement.workingColorSpace );
+			const colorSpace = ( _currentRenderTarget === null || ( _currentRenderTarget.asScreen === true && material.toneMapped === true && _this.toneMapping !== NoToneMapping ) ) ? _this.outputColorSpace : ( _currentRenderTarget.isXRRenderTarget === true ? _currentRenderTarget.texture.colorSpace : ColorManagement.workingColorSpace );
 			const usePMREM = material.isMeshStandardMaterial || ( material.isMeshLambertMaterial && ! material.envMap ) || ( material.isMeshPhongMaterial && ! material.envMap );
 			const envMap = environments.get( material.envMap || environment, usePMREM );
 			const vertexAlphas = material.vertexColors === true && !! geometry.attributes.color && geometry.attributes.color.itemSize === 4;
@@ -18425,7 +18558,7 @@ class WebGLRenderer {
 
 			if ( material.toneMapped ) {
 
-				if ( _currentRenderTarget === null || _currentRenderTarget.isXRRenderTarget === true ) {
+				if ( _currentRenderTarget === null || _currentRenderTarget.isXRRenderTarget === true || _currentRenderTarget.asScreen === true ) {
 
 					toneMapping = _this.toneMapping;
 
@@ -18577,9 +18710,31 @@ class WebGLRenderer {
 
 			let program = materialProperties.currentProgram;
 
+			const late = _this.waitless !== null && ( scene === _this.waitless.scene || scene === _emptyScene ) ? _this.waitless : null; // (waitless)
+			if ( late !== null && needsProgramChange === false && materialProperties.nextProgram !== undefined && lateReady( late, materialProperties.nextProgram, material.v2must ) ) {
+
+				program = materialProperties.currentProgram = materialProperties.nextProgram; materialProperties.nextProgram = undefined; materialProperties.uniformsList = null;
+
+			}
+
 			if ( needsProgramChange === true ) {
 
-				program = getProgram( material, scene, object );
+				const had = late !== null && program !== undefined && program.used() ? program : undefined, kind = had === undefined ? '' : lateKind( materialProperties );
+				const next = materialProperties.nextProgram;
+				// asked before and there was no room: do not work it all out again (that was 14 s of the first 100 s), wait until one is done
+				program = late !== null && late.full === true && materialProperties.askedAt === late.turn && material.v2must !== true ? undefined : getProgram( material, scene, object );
+				if ( program === undefined ) { // too many are being built: ask again when there is room
+
+					materialProperties.__version = - 1; late.full = true; materialProperties.nextProgram = next; materialProperties.askedAt = late.turn;
+					if ( had === undefined || ( object.isInstancedMesh === true ) !== ( materialProperties.instancing === true ) ) return null;
+					program = had;
+
+				} else materialProperties.nextProgram = undefined;
+				if ( had !== undefined && had !== program && had.program !== undefined && lateKind( materialProperties ) === kind && ! lateReady( late, program, material.v2must ) ) {
+
+					materialProperties.nextProgram = program; program = materialProperties.currentProgram = had; materialProperties.uniformsList = null;
+
+				}
 
 				// notify the node builder that the program has changed so uniforms and update nodes can
 				// be cached and triggered.
@@ -18590,6 +18745,8 @@ class WebGLRenderer {
 				}
 
 			}
+
+			if ( late !== null && ! lateReady( late, program, material.v2must ) ) return null; // (waitless)
 
 			let refreshProgram = false;
 			let refreshMaterial = false;

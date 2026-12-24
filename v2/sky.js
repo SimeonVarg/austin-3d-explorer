@@ -1,6 +1,5 @@
 // The sky of a moment (2026-10-25, ?moment=..., off by default: without ?moment the app's light is Light B exactly as before).
 //
-// The owner's bar is "exact copies of my photo moments", and at his photo IMG_1778 the gap left after the renderer matched Blender
 // was the LIGHT: the app has one fixed afternoon sky (Light B), the photo has a low WSW sun, cumulus and silver glass. This module
 // makes the sky a function of the date and time (and a haze and a cloud layer):
 //
@@ -101,11 +100,16 @@ export function sunTransmittance(elDeg, haze) {
 // The clear sky's radiance, (azimuth from the sun) x (elevation), rgb, for a sun of irradiance 1. Table axes are square-root mapped
 // (u = sqrt(phi / pi), v = sqrt(el / 90 degrees)): fine near the sun's azimuth and near the horizon, where the sky changes fast.
 // `ms` adds a share of light scattered more than once (isotropic, lit by the single-scattered sky's mean; 0 = single scattering).
-export function skyTable(sunElDeg, haze, ms = 0) {
+// `mh` brightens each direction by 1 + mh x (the view path's opacity, 1 - its green transmittance) ^ mhp, keeping its own colour.
+// Single scattering alone darkens the last few degrees above the horizon, where the long path's own extinction eats the light; real
+// clear skies do not (see LOOK.MOMENT.MULTI_HORIZON). The light ADDED to a long path is the path's own in-scattered light, so it
+// keeps that colour: an earlier form added the sky's MEAN colour instead, which at a low sun is orange and greyed the blue zenith.
+export function skyTable(sunElDeg, haze, ms = 0, mh = 0, mhp = 1) {
   const { NPHI, NEL, VIEW_STEPS, SUN_STEPS } = SKY_TABLE;
   const out = new Float32Array(NPHI * NEL * 4);
   const se = sunElDeg * D2R, s = [Math.cos(se), Math.sin(se), 0];
   const r0 = ATM.RE + ATM.H0, g = ATM.G, g2 = g * g;
+  const op = mh > 0 ? new Float32Array(NPHI * NEL) : null;
   for (let j = 0; j < NEL; j++) {
     const el = (j / (NEL - 1)) ** 2 * (Math.PI / 2);
     for (let i = 0; i < NPHI; i++) {
@@ -133,10 +137,11 @@ export function skyTable(sunElDeg, haze, ms = 0) {
       }
       const o = (j * NPHI + i) * 4;
       for (let c = 0; c < 3; c++) out[o + c] = ATM.BR[c] * pR * accR[c] + ATM.BM * haze * pM * accM[c];
-      out[o + 3] = 1;
+      if (mh > 0) op[j * NPHI + i] = 1 - trans([dR, dM, dO], haze, 1);   // the path's opacity (green)
     }
   }
-  if (ms > 0) {     // a cheap stand-in for multiple scattering: the sky's own mean radiance, times ms, added everywhere
+  if (op) for (let k = 0; k < NPHI * NEL; k++) { const gain = 1 + mh * op[k] ** mhp; for (let c = 0; c < 3; c++) out[k * 4 + c] *= gain; }
+  if (ms > 0) {               // a cheap stand-in for multiple scattering: the sky's own mean radiance, times ms, added everywhere
     const mean = [0, 0, 0];   // over the solid angle of the upper half of the sky (the table's axes are square-root mapped)
     let wsum = 0;
     for (let j = 0; j < NEL; j++) for (let i = 0; i < NPHI; i++) {
@@ -184,7 +189,7 @@ export function cloudAt(C, d) {
 }
 // the noise level above which a point is cloud, so that COVER is the real share of the sky covered (the fbm's own quantile)
 let fbmSorted = null;
-function coverThreshold(C) {
+export function coverThreshold(C) {
   if (C.COVER <= 0) return 2;
   if (!fbmSorted || fbmSorted.oct !== C.OCTAVES) {
     const v = new Float64Array(8192);
@@ -226,6 +231,56 @@ float v2cloud(vec3 d, vec4 cA, vec4 cB, vec2 cH) {
   float t = cA.y;   // the threshold (sky.js coverThreshold)
   return smoothstep(t, t + cA.z, f) * smoothstep(cH.x, cH.y, d.y);
 }`;
+// The default sky's fair-weather clouds (main.js skyMaterial, LOOK.DAY_CLOUDS; needs cloudGLSL before it). The layer is a shell
+// ALT_M above a round earth, so a ray meets it at a finite distance all the way down to (and a little under) the level line: the
+// clouds close to the horizon by themselves, with no clamp that would smear them into upright bars, and they stay put in the world
+// as the camera flies (the camera's own position is in p). Each octave fades to its mean as it nears the pixel's footprint, and once
+// even the largest features are under a pixel the layer is its mean cover, not a band of all-cloud or no-cloud (rule 15).
+export const cloudShellGLSL = /* glsl */`
+// fbm (0..1) whose octaves fade to their mean near the pixel's footprint fw; it stops adding octaves as soon as the rest cannot carry f
+// back across [lo, hi] (each octave adds between 0 and its weight): a pixel of clear sky or of solid cloud costs two or three octaves
+float v2fbm(vec2 p, float fw, float oct, float lo, float hi, out float fade0) {
+  float total = 1.0 - exp2(-oct), f = 0.0, a = 0.5, done = 0.0;
+  fade0 = 1.0 - smoothstep(0.25, 0.5, fw);
+  for (int o = 0; o < 8; o++) {
+    if (float(o) >= oct) break;
+    f += a * mix(0.5, v2vnoise(p), 1.0 - smoothstep(0.25, 0.5, fw));
+    done += a;
+    float rest = total - done;
+    if (f + rest < lo * total || f > hi * total) { f += 0.5 * rest; break; }
+    p = p * 2.03 + vec2(17.1, -9.7); fw *= 2.03; a *= 0.5;
+  }
+  return f / total;
+}
+// the distance along d (d.y = its sine) from a point camY above the ground to the shell alt above it (stable in float32)
+float v2shellDist(float dy, float camY, float alt) {
+  const float R = 6371000.0;
+  float b = (R + camY) * dy, k = (alt - camY) * (2.0 * R + alt + camY);
+  float s = sqrt(max(k + b * b, 0.0));
+  return b > 0.0 ? k / (s + b) : s - b;
+}
+// sA: alt, size, threshold, soft; sB: offset.xy, octaves, cover; sC: shade, step, haze distance, opacity
+// cK: sun, silver, g, ambient (as cloudColor); returns the cloud's colour (dome units) and how much of it shows
+vec4 v2cloudShell(vec3 d, vec3 cam, vec4 sA, vec4 sB, vec4 sC, vec3 sunD, vec3 cSun, vec4 cK, float baseDark, vec3 skyMean) {
+  float L = v2shellDist(d.y, cam.y, sA.x);
+  vec2 p = (cam.xz + d.xz * L + sB.xy) / sA.y;
+  vec2 w = fwidth(p);                                   // (before any branch: derivatives need every pixel of the quad)
+  float fw = max(w.x, w.y);
+  // (no clouds under the level line beyond the horizon's dip: the ground covers every such pixel, sqrt(2 h / R) < 0.02 below 1.2 km)
+  if (sB.w <= 0.0 || cam.y > sA.x * 0.9 || d.y < -0.02) return vec4(0.0);
+  float fade0, fd;
+  float f = v2fbm(p, fw, sB.z, sA.z, sA.z + sA.w, fade0);
+  float den = mix(sB.w, smoothstep(sA.z, sA.z + sA.w, f), fade0);
+  if (den < 1e-3) return vec4(0.0);
+  // the side away from the sun: how much cloud lies one step toward the sun (three octaves: it only shades)
+  vec2 toSun = sunD.xz / max(length(sunD.xz), 1e-4) * (sC.y / sA.y);
+  float fs = v2fbm(p + toSun, fw, min(sB.z, 3.0), sA.z, sA.z + 2.0 * sA.w, fd);
+  float thick = clamp((fs - sA.z) / (2.0 * sA.w), 0.0, 1.0) * fade0;
+  float mu = dot(d, sunD), g = cK.z;
+  float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) / (4.0 * 3.141592653589793);
+  vec3 cc = cSun * (cK.x + cK.y * hg) * (1.0 - baseDark * den) * (1.0 - sC.x * thick) + cK.w * skyMean;
+  return vec4(cc, den * sC.w * exp(-L / sC.z));
+}`;
 // the colour of a cloud seen in direction d: lit by the sun (forward scattering toward the sun: bright edges) and the sky; denser = darker base
 export function cloudColor(C, M, d, den) {
   const mu = d[0] * M.sunDir[0] + d[1] * M.sunDir[1] + d[2] * M.sunDir[2];
@@ -246,13 +301,13 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
   if (az == null || el == null) { const p = sunPosition(spec.utcMs, ORIGIN.lat, ORIGIN.lon); az ??= p.az; el ??= p.el; }
   const sunDir = [Math.sin(az * D2R) * Math.cos(el * D2R), Math.sin(el * D2R), -Math.cos(az * D2R) * Math.cos(el * D2R)];
   const sunXZ = [Math.sin(az * D2R), -Math.cos(az * D2R)];
-  const ms = spec.ms ?? MO.MULTI_SCATTER;
+  const ms = spec.ms ?? MO.MULTI_SCATTER, mh = spec.mh ?? MO.MULTI_HORIZON, mhp = MO.MULTI_HORIZON_POW;
   // the calibration (Light B): the reference sky's light on a level surface vs the stops', per channel; the sun vs SUN_STRENGTH x LIGHT_B.sun
-  const ref = calibration(LOOK, lin255, ms);
+  const ref = calibration(LOOK, lin255, ms, mh, mhp);
   // the photo's CAMERA (not the sky): its white balance, gains per channel with green 1, applied to every light (= to everything
   // the camera sees that is lit); exposure is applied by main.js as the tone mapper's exposure
   const wb = spec.wb || [1, 1, 1];
-  const tab = skyTable(el, haze, ms);
+  const tab = skyTable(el, haze, ms, mh, mhp);
   for (let k = 0; k < tab.length; k += 4) for (let c = 0; c < 3; c++) tab[k + c] *= ref.K[c] * wb[c];
   const Tm = sunTransmittance(el, haze), sunB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
   const sunRGB = sunB.map((v, c) => (ref.T[c] > 0 ? (v * Tm[c]) / ref.T[c] : 0) * (spec.sun ?? 1) * wb[c]);
@@ -273,11 +328,11 @@ export function buildMoment(spec, LOOK, ORIGIN, lin255) {
 }
 
 let calibCache = null;
-function calibration(LOOK, lin255, ms) {
-  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms]);
+function calibration(LOOK, lin255, ms, mh, mhp) {
+  const key = JSON.stringify([LOOK.SKY_STOPS, LOOK.SUN_STRENGTH, LOOK.LIGHT_B, LOOK.MOMENT.REF, ms, mh, mhp]);
   if (calibCache && calibCache.key === key) return calibCache;
   const R = LOOK.MOMENT.REF;
-  const tab = skyTable(R.EL, R.HAZE, ms);
+  const tab = skyTable(R.EL, R.HAZE, ms, mh, mhp);
   const stops = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
   const stopAt = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
   const sunXZ = [Math.sin(R.AZ * D2R), -Math.cos(R.AZ * D2R)];

@@ -1,0 +1,352 @@
+{
+ "about": "Credits of the 3D map of Austin, the same list as credits.html. Files made from OpenStreetMap are offered under ODbL 1.0.",
+ "made": "2026-12-23",
+ "groups": [
+  {
+   "title": "Map",
+   "sources": [
+    {
+     "id": "osm",
+     "name": "OpenStreetMap",
+     "credit": "Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0.",
+     "licence": "ODbL 1.0",
+     "licence_link": "https://opendatacommons.org/licenses/odbl/1-0/",
+     "source": "https://www.openstreetmap.org/copyright",
+     "used_for": "roads, paths, building outlines and names, shop names, street lamps, some trees, pools, piers, the lake and the creeks",
+     "note": "The data files of this map that are made from OpenStreetMap are offered under the same licence (ODbL 1.0). They are listed in credits.json.",
+     "files": [
+      "v2/data/lamps.json",
+      "v2/data/street/near_osm.json",
+      "v2/data/street/osm.json",
+      "v2/data/street/safe_osm.json",
+      "v2/data/street/surface_osm.json",
+      "v2/data/trees/safe_osm.json",
+      "v2/data/water/osm_water.json",
+      "v2/opus/ground/*",
+      "v2/opus/street-base.bin",
+      "v2/opus/street-shops.json",
+      "v2/opus/street-canopies.json",
+      "v2/opus/cars-boats.json",
+      "v2/opus/cars.bin.gz",
+      "v2/opus/cars-lanes.bin.gz",
+      "v2/opus/hours-lamps.bin.gz",
+      "v2/opus/hours-shore.bin.gz",
+      "v2/opus/hours-shore.json",
+      "v2/opus/pools.json",
+      "v2/opus/trees-city.bin",
+      "v2/opus/trees-grow.bin",
+      "v2/opus/shapes/index.json",
+      "data/outer/*_massing.json",
+      "data/*.geojson",
+      "data/tiles/*.pmtiles",
+      "the building outlines in the packs"
+     ]
+    },
+    {
+     "id": "overture",
+     "name": "Overture Maps Foundation, Buildings",
+     "credit": "Building outlines and heights: Overture Maps Foundation, overturemaps.org. Includes OpenStreetMap data (ODbL) and Microsoft ML Buildings (CDLA-Permissive-2.0).",
+     "licence": "ODbL 1.0",
+     "licence_link": "https://opendatacommons.org/licenses/odbl/1-0/",
+     "source": "https://docs.overturemaps.org/attribution/",
+     "used_for": "building outlines, heights and floor counts away from campus",
+     "note": "",
+     "files": [
+      "data/building_overrides.json",
+      "data/outer/*_massing.json",
+      "the building outlines in the packs"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "City, state and campus data",
+   "sources": [
+    {
+     "id": "coa-aerial",
+     "name": "City of Austin, aerial photograph 2025",
+     "credit": "Aerial photograph 2025: City of Austin, Texas.",
+     "licence": "City of Austin Open Data Terms of Use",
+     "licence_link": "https://data.austintexas.gov/stories/s/ranj-cccq",
+     "source": "https://maps.austintexas.gov/image/rest/services/AerialMosaics/Aerials2025/ImageServer",
+     "used_for": "the photograph on the ground, the colours of roofs, tree crowns",
+     "note": "",
+     "files": [
+      "v2/data/aerial/*",
+      "the ground pictures in the packs (v2/north/base)",
+      "v2/opus/towers-city.webp",
+      "v2/opus/towers-high.webp",
+      "v2/opus/roofs-real.json",
+      "v2/opus/posts.json"
+     ]
+    },
+    {
+     "id": "coa-paved",
+     "name": "City of Austin, paved ground map 2025",
+     "credit": "Impervious cover 2025 (roads, kerbs, walks, drives, car parks, roof outlines with heights): City of Austin, Texas, drawn from the City's 2023 and 2025 aerial photographs.",
+     "licence": "City of Austin Open Data Terms of Use",
+     "licence_link": "https://data.austintexas.gov/stories/s/ranj-cccq",
+     "source": "https://services.arcgis.com/0L95CJ0VTaxqcmED/arcgis/rest/services/PLANNINGCADASTRE_impervious_cover_2025/FeatureServer/0",
+     "used_for": "every road, walk, drive and car park on the ground, squares and plazas, outlines and heights of buildings",
+     "note": "The City gives no warranty for this data and does not endorse this site.",
+     "files": [
+      "v2/opus/ground/*",
+      "v2/opus/plazas.json",
+      "v2/opus/cars.bin.gz",
+      "v2/opus/cars-lanes.bin.gz",
+      "v2/opus/shapes/*"
+     ]
+    },
+    {
+     "id": "coa-canopy",
+     "name": "City of Austin, tree canopy map 2022",
+     "credit": "Tree canopy 2022: City of Austin, Texas, Watershed Protection, by Alan Halter with data from Ecopia AI and PlanIT Geo, made from Maxar and USDA NAIP pictures.",
+     "licence": "City of Austin Open Data Terms of Use",
+     "licence_link": "https://data.austintexas.gov/stories/s/ranj-cccq",
+     "source": "https://data.austintexas.gov",
+     "used_for": "where trees and shrubs stand and how wide their crowns are, all over the city",
+     "note": "The City gives no warranty for this data and does not endorse this site.",
+     "files": [
+      "v2/opus/trees-city.bin",
+      "v2/opus/trees-*.bin",
+      "v2/data/trees/*"
+     ]
+    },
+    {
+     "id": "coa-data",
+     "name": "City of Austin, other open data",
+     "credit": "City of Austin, Texas: Transportation and Public Works (road markings, street signs, crosswalks, sidewalks, curb ramps, signals), building outlines 2017, tree inventories, public art, bike parking. Retrieved from data.austintexas.gov and geohub.austintexas.gov.",
+     "licence": "City of Austin Open Data Terms of Use",
+     "licence_link": "https://data.austintexas.gov/stories/s/ranj-cccq",
+     "source": "https://data.austintexas.gov",
+     "used_for": "markings, signs, trees, block shapes",
+     "note": "The City gives no warranty for this data and does not endorse this site.",
+     "files": [
+      "v2/opus/street-things.bin",
+      "v2/opus/street-marks.bin.gz",
+      "v2/opus/street-lanes.json",
+      "v2/data/street/*",
+      "v2/data/trees/*",
+      "data/massing.json",
+      "data/outer/*_massing.json",
+      "data/art.geojson"
+     ]
+    },
+    {
+     "id": "txgio",
+     "name": "Texas Geographic Information Office (TxGIO)",
+     "credit": "StratMap 2021 lidar (Travis County) and StratMap 2021 aerial photograph: Texas Geographic Information Office.",
+     "licence": "CC0 1.0",
+     "licence_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+     "source": "https://data.geographic.texas.gov",
+     "used_for": "heights of buildings, roofs, trees and ground; spare aerial photograph",
+     "note": "",
+     "files": [
+      "data/massing.json",
+      "v2/opus/trees-*.bin",
+      "the roof maps in the packs"
+     ]
+    },
+    {
+     "id": "usgs",
+     "name": "U.S. Geological Survey, USDA and MRLC",
+     "credit": "Laser scan 2017 (3DEP, Texas Central) and ground heights: Map services and data available from U.S. Geological Survey, National Geospatial Program. NAIP aerial photographs 2022: USDA. Land cover 2021 (NLCD): USGS and MRLC. Tree cover 2021: USDA Forest Service and MRLC.",
+     "licence": "U.S. public domain",
+     "licence_link": "https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map",
+     "source": "https://www.usgs.gov/3d-elevation-program",
+     "used_for": "heights and roof shapes of buildings; the hills, fields and woods round the city",
+     "note": "",
+     "files": [
+      "data/massing.json",
+      "v2/opus/shapes/*",
+      "v2/opus/horizon-land.webp",
+      "v2/opus/horizon-form.webp",
+      "v2/opus/horizon-ring.bin.gz"
+     ]
+    },
+    {
+     "id": "ut",
+     "name": "The University of Texas at Austin",
+     "credit": "Campus building names, codes and years © The University of Texas at Austin. This site is not affiliated with UT Austin.",
+     "licence": "facts from a public register, no open licence",
+     "licence_link": "",
+     "source": "https://utdirect.utexas.edu/apps/campus/buildings/nlogon/maps/UTM/",
+     "used_for": "names and years of campus buildings",
+     "note": "",
+     "files": [
+      "data/ut_buildings.json"
+     ]
+    },
+    {
+     "id": "capmetro",
+     "name": "CapMetro",
+     "credit": "Transit data: Capital Metropolitan Transportation Authority (CapMetro), via data.texas.gov. This site is not affiliated with CapMetro.",
+     "licence": "CapMetro Open Data License Agreement",
+     "licence_link": "https://capmetro.org/metrolabs",
+     "source": "https://capmetro.org/metrolabs",
+     "used_for": "bus stops, lines and times",
+     "note": "",
+     "files": [
+      "data/transit-live.json",
+      "data/finder/transit.json"
+     ]
+    },
+    {
+     "id": "wikipedia",
+     "name": "Wikipedia",
+     "credit": "Heights of the tallest buildings: \"List of tallest buildings in Austin, Texas\", Wikipedia contributors, CC BY-SA 4.0.",
+     "licence": "CC BY-SA 4.0",
+     "licence_link": "https://creativecommons.org/licenses/by-sa/4.0/",
+     "source": "https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Austin,_Texas",
+     "used_for": "heights of towers",
+     "note": "",
+     "files": [
+      "data/manifest.json"
+     ]
+    },
+    {
+     "id": "looked-at",
+     "name": "Photographs that were looked at",
+     "credit": "To see how buildings look: Wikimedia Commons (many authors, among them the Mapillary street pictures of 2019 by oscartx512), Panoramax (street panoramas of April 2025), KartaView (street pictures, CC BY-SA 4.0), Flickr, the City's historic building surveys of 2020 and 2025, the Historic American Buildings Survey and Carol M. Highsmith (Library of Congress), The University of Texas at Austin, and pages of architects and owners.",
+     "licence": "each photograph keeps its own licence",
+     "licence_link": "",
+     "source": "https://commons.wikimedia.org/wiki/Category:Austin,_Texas",
+     "used_for": "shapes, colours and signs of buildings, seen and measured",
+     "note": "None of these photographs is shown on this site.",
+     "files": []
+    }
+   ]
+  },
+  {
+   "title": "Pictures and plants",
+   "sources": [
+    {
+     "id": "polyhaven-skies",
+     "name": "Poly Haven, skies",
+     "credit": "Skies from Poly Haven: Qwantani Afternoon, Qwantani Late Afternoon, Qwantani Dusk 2, Kloofendal 48d Partly Cloudy, Rocky Ridge, Kloppenheim 07 (Greg Zaal); Belfast Sunset (Dimitrios Savva, Greg Zaal); Evening Road 01 (Sergej Majboroda); sky edits by Jarod Guest.",
+     "licence": "CC0 1.0",
+     "licence_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+     "source": "https://polyhaven.com/hdris",
+     "used_for": "sky, light, reflections, cloud shapes",
+     "note": "",
+     "files": [
+      "v2/data/sky/*.webp",
+      "data/sky/clouds-a.jpg"
+     ]
+    },
+    {
+     "id": "polyhaven-bark",
+     "name": "Poly Haven, oak bark",
+     "credit": "Jolcham Oak Bark 01 by Charlotte Baglioni, Poly Haven.",
+     "licence": "CC0 1.0",
+     "licence_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+     "source": "https://polyhaven.com/a/jolcham_oak_bark_01",
+     "used_for": "bark of the near trees",
+     "note": "",
+     "files": [
+      "v2/north/oak-bark.png"
+     ]
+    },
+    {
+     "id": "eztree",
+     "name": "EZ-Tree",
+     "credit": "Tree shapes grown with EZ-Tree 1.1.0, © 2024 Daniel Greenheck.",
+     "licence": "MIT",
+     "licence_link": "./licences.txt",
+     "source": "https://github.com/dgreenheck/ez-tree",
+     "used_for": "trunks, branches and leaves",
+     "note": "",
+     "files": [
+      "v2/data/trees-real/*"
+     ]
+    },
+    {
+     "id": "own",
+     "name": "Made for this map",
+     "credit": "The buildings are modelled for this map. Some brick, stone, roof and paving surfaces are cut from the author’s own photographs.",
+     "licence": "© Simeon Varghese",
+     "licence_link": "../terms.html?3d",
+     "source": "../terms.html?3d",
+     "used_for": "models of buildings and surfaces",
+     "note": "Shop signs and murals show what stands in the street. Names, marks and artworks belong to their owners; see the terms for removal.",
+     "files": [
+      "v2/tiles/*",
+      "v2/opus/shapes/*",
+      "v2/data/materials/*"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Software and type",
+   "sources": [
+    {
+     "id": "three",
+     "name": "three.js",
+     "credit": "three.js, © 2010-2026 three.js authors.",
+     "licence": "MIT",
+     "licence_link": "./licences.txt",
+     "source": "https://threejs.org",
+     "used_for": "drawing in 3D",
+     "note": "",
+     "files": [
+      "v2/vendor/three/*"
+     ]
+    },
+    {
+     "id": "meshopt",
+     "name": "meshoptimizer",
+     "credit": "meshoptimizer, © 2016-2026 Arseny Kapoulkine.",
+     "licence": "MIT",
+     "licence_link": "./licences.txt",
+     "source": "https://github.com/zeux/meshoptimizer",
+     "used_for": "unpacking models",
+     "note": "",
+     "files": [
+      "v2/vendor/three/examples/jsm/libs/meshopt_decoder.module.js"
+     ]
+    },
+    {
+     "id": "roboto",
+     "name": "Roboto",
+     "credit": "Roboto, © 2011 The Roboto Project Authors.",
+     "licence": "SIL Open Font License 1.1",
+     "licence_link": "./licences.txt",
+     "source": "https://github.com/googlefonts/roboto-classic",
+     "used_for": "letters on street signs",
+     "note": "",
+     "files": [
+      "v2/data/street/ (letter picture)"
+     ]
+    },
+    {
+     "id": "tesseract",
+     "name": "Tesseract.js",
+     "credit": "Tesseract.js 7, its core and its English model (Tesseract OCR); includes Leptonica, © 2001-2020 Leptonica.",
+     "licence": "Apache License 2.0; Leptonica: BSD style",
+     "licence_link": "./licences.txt",
+     "source": "https://github.com/naptha/tesseract.js",
+     "used_for": "reading a schedule picture on the visitor’s device",
+     "note": "",
+     "files": [
+      "vendor/tesseract/*"
+     ]
+    },
+    {
+     "id": "oldmap",
+     "name": "The flat map",
+     "credit": "MapLibre GL JS and PMTiles (BSD 3-Clause); OpenFreeMap tiles, © OpenMapTiles, data from OpenStreetMap; Noto Sans (SIL OFL 1.1).",
+     "licence": "as named",
+     "licence_link": "../terms.html?3d",
+     "source": "https://openfreemap.org",
+     "used_for": "the older flat map on the front page",
+     "note": "",
+     "files": [
+      "index.html",
+      "js/*"
+     ]
+    }
+   ]
+  }
+ ]
+}

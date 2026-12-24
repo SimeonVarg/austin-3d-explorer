@@ -1,3 +1,20 @@
+import {skyWindow} from './sky-window.js';
+import {sanAntonio} from './san-antonio.js';
+import {verge} from './verge.js';
+import {onTheDrag} from './shop-windows.js';
+import {nueces} from './terracotta.js';
+import {rowling} from './court.js';
+import {readingRoom} from './reading.js';
+import {rooftops,openEdge} from './podium.js';
+import {lunchroom} from './luncheon.js';
+import {seton} from './seton.js';
+import {riparian} from './creek-leaves.js';
+import {hotel} from './hotel.js';
+import {deckFinish} from './walkway.js';   // (the second word: opus/onetile.js)
+import {creekCut, syncBed} from './creek-grade.js';
+import { civicFinish } from './civic.js';
+import {fitInteriors} from './interiors.js';
+import { facadeFinish } from './finishes.js';
 // Streams the Blender-model tiles listed in a manifest (the contract: v2/tiles/manifest.json, built on mac/v2-tiles).
 //   - every tile draws its FULL model (lod0) at every distance: there is no swap to a lesser far copy (owner, 2026-10-18:
 //     "get rid of the rule that converts buildings to bad lesser detailed ones when theyre at a distance"). The manifest's lod1
@@ -7,18 +24,40 @@
 //     smaller than a texel (frames, rails, fins) is paint on the shell, so the GPU filters it like any texture (mip maps) and it
 //     has nothing left to flicker with; and the tile costs about a tenth of the triangles. It takes over only where one texel is
 //     already smaller than a screen pixel, and the full model comes back before that;
-//   - the nearest tiles in view load first, then the nearest out of view; tiles beyond LOAD_DISTANCE_M are not loaded;
+//   - the nearest tiles in view load first, then the nearest out of view; prominent skyline tiles get extra range;
 //   - at most MAX_DECODES loads (fetch + meshopt decode + parse) run at once (RUSH_DECODES behind the loading screen);
 //   - a load whose tile is no longer wanted is aborted, or thrown away the moment it finishes;
 //   - a tile that arrives FADES in instead of popping (FADE): the plain extrusions it replaces first fade into the haze, then
 //     the model takes their place and fades out of the haze (both opaque, no sorting, no dither: see setFade / the haze mix);
-//   - tiles beyond UNLOAD_DISTANCE_M are removed and their GPU memory freed; three.js frustum-culls every mesh.
+//   - tiles beyond their retention range are removed and their GPU memory freed; three.js frustum-culls every mesh.
 // While a tile is on screen its buildings' map ids are hidden in the plain extrusions (onShow / onHide).
+import { streetMirror } from './street-mirror.js';
+import { towerGlass, towerWall, towerRange, towersData, towerAhead } from './opus/towers.js';
+import { districtMirror } from './north-reflect.js';
+import { rest as breathe, between } from './opus/pace.js';
+import { onePlan } from './opus/oneplan.js';
+import { ONE_TILE, kindOf, PLAIN_ROOF, plainShade, whiteMaps } from './opus/onetile.js';
+import { roomsOn } from './interiors.js';
+import { displayOn } from './north-retail.js';
+import { clayOn } from './clay.js';
+import { districtIndex } from './north-grid.js';
+import { housingDetails } from './north-homes.js';
+import { wallsPrepare, WALLS, wallNone, paneNone, midNone } from './opus/walls.js';
+import { fitGregory, fitWaterford, fitPresbyterian } from './north-gregory.js';
+import { fitMoodyWalk } from './north-moody.js';
+import { bindHorizon } from './north-horizon.js';
+import { roofMap, roofFinish } from './north-roofs.js';
+import { ROOFS, roofs, roofNone } from './opus/roofs.js';
+import { retailGlass } from './north-retail.js';
+import { surveyFinish, poolWater } from './north-finishes.js';
+import { addShapes, cutting } from './opus/shapes.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { brickMipChain, BRICK_MIPS } from './brick-mips.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { LOOK, BRICK_MIPS_SLUGS, fastPart } from './look.js';
+import { light, reachAll, everywhere } from './opus/light.js';
+import { BAKE, blockFile, openBlock } from './opus/bake.js';
 
 const PQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 export const TILES = {
@@ -26,10 +65,12 @@ export const TILES = {
   // ...and this many while the loading screen is up (main.js sets rush): nothing is on screen that a slow frame could spoil.
   // Measured 2026-11-12 on the owner's Mac at his monitor's size (2560 x 1300, 1x): the opening flight starts 4.8 s after the
   // page opens instead of 7.5 s. ?rush=2: as before.
-  RUSH_DECODES: PQ.has('rush') ? +PQ.get('rush') : 10,
+  RUSH_DECODES: PQ.has('rush') ? +PQ.get('rush') : BAKE.on ? 24 : 10,   // (opus/bake.js: the work is not on the page's thread, so more blocks at once)
   LOAD_DISTANCE_M: 2600,       // tiles nearer than this are wanted
   UNLOAD_DISTANCE_M: 3200,     // tiles beyond this are dropped (must be > LOAD_DISTANCE_M)
-  TILE_TOP_M: 160,             // assumed top of a tile, for the in-view test
+  TILE_TOP_M: 160,             // minimum bound when height is unavailable
+  SKYLINE_RATIO: 0.085,        // extend only if height exceeds 8.5% of distance (about 12% of a 40-degree view)
+  SKYLINE_MAX_M: 3700,         // upper bound on new requests even for the tallest towers
   UPDATE_EVERY_MS: 200,        // how often the load plan is made again (the fades run every frame)
   MAX_TRIES: 2,                // a tile that fails this many times is left out (the plain extrusions stay)
   FADE: {
@@ -38,7 +79,14 @@ export const TILES = {
   },
 };
 
+// A block that is no longer wanted is put aside, not thrown away (Claude Opus 5.6, 23 Dec; only with ?opus=1; ?park=0 = as before): on a flight back
+// over the same streets it stands there again at once. To load and prepare it again costs about .1 s of work. The oldest goes when there are too many.
+const PARK = PQ.get('opus') === '1' ? +(PQ.get('park') ?? 420) : 0, PARK_TRIS = 14e6;
+
 const smooth = (k) => k * k * (3 - 2 * k);
+// (23 Dec, only with ?opus=1) How much haze the swap passes through. All of it made a pale blue cut-out of every near building for half a second, right where the opening flight ends.
+// A third is enough to soften the change from the plain block to the model. ?fadepeak=1 = as before.
+const PEAK = PQ.get('opus') === '1' ? +(PQ.get('fadepeak') ?? .3) : 1; if (PEAK < 1) { TILES.FADE.OUT_MS = 160; TILES.FADE.IN_MS = 420; }
 const LEVELS = ['far', 'lod0'];
 
 // The fade: every lit material of a tile mixes its final colour toward the haze colour (main.js fog_fragment's hazeC) by uFade.
@@ -162,7 +210,7 @@ function farMaterial(material) {
     vec3 v2w = v2E * v2bright + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
     vec3 v2p = v2E * vFarDark.yzw * vFarDark.yzw + v2mirror;   // (the dark colour is stored as its square root: fine steps near black)
     #if defined( TONE_MAPPING )
-      gl_FragColor.rgb = mix(clamp(toneMapping(v2w), 0.0, 1.0), clamp(toneMapping(v2p), 0.0, 1.0), v2d);
+      if (toneMappingExposure < 0.) gl_FragColor.rgb = mix(v2w, v2p, v2d); else gl_FragColor.rgb = mix(clamp(toneMapping(v2w), 0.0, 1.0), clamp(toneMapping(v2p), 0.0, 1.0), v2d);
     #else
       gl_FragColor.rgb = mix(v2w, v2p, v2d);
     #endif
@@ -176,12 +224,13 @@ function farMaterial(material) {
   material.needsUpdate = true;
 }
 const PHOTO_ANISO_Q = PQ.has('photoaniso') ? +PQ.get('photoaniso') : null, PHOTO_BIAS_Q = PQ.has('photobias') ? +PQ.get('photobias') : null;
-function photoTextures(material) {
+function photoTextures(material, all) {
   const u = material && material.userData;
-  if (!u || !u.photo_material || u.v2Photo) return;
+  if (!u || !(u.photo_material || all) || u.v2Photo) return;
   u.v2Photo = true;
   const aniso = PHOTO_ANISO_Q ?? (+u.v2_photo_aniso || 1), bias = PHOTO_BIAS_Q ?? (+u.v2_photo_bias || 0);
   for (const t of [material.map, material.normalMap]) if (t && aniso > 1) { t.anisotropy = aniso; t.needsUpdate = true; }
+  if (ONE_TILE) { const prev = material.onBeforeCompile, key = material.customProgramCacheKey ? material.customProgramCacheKey.bind(material) : () => ''; material.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.v2Bias = { value: material.map ? bias : 0 }; sh.fragmentShader = 'uniform float v2Bias;\n' + sh.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv, v2LodBias )', 'texture2D( map, vMapUv, v2LodBias + v2Bias )')); }; material.customProgramCacheKey = () => key() + '|v2-pbias'; material.needsUpdate = true; return; }   // (a number in place of a text for each bias)
   if (!bias || !material.map) return;
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (sh, r) => {
@@ -220,15 +269,15 @@ function brickMips(material, optedIn) {
   }
 }
 const FADE_K = [0.25, 0.6];     // fade from size x K[0] to size x K[1] metres per pixel
-function coverageFade(material) {
-  const to = material && material.userData && material.userData.v2_fade_to;
+function coverageFade(material, all) {   // all: the hook alone, it never fades (opus/onetile.js)
+  const own = material && material.userData && material.userData.v2_fade_to, to = own || (all ? [0, 0, 0] : null);
   if (!to || material.userData.v2CoverageFade) return;
   material.userData.v2CoverageFade = true;
   const size = +material.userData.v2_fade_m || 0.3;
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    sh.uniforms.uV2FadeTo = { value: new THREE.Vector3(...to) }; sh.uniforms.uV2FadeM = { value: new THREE.Vector2(size * FADE_K[0], size * FADE_K[1]) };
+    sh.uniforms.uV2FadeTo = { value: new THREE.Vector3(...to) }; sh.uniforms.uV2FadeM = { value: own ? new THREE.Vector2(size * FADE_K[0], size * FADE_K[1]) : new THREE.Vector2(1e8, 2e8) };
     sh.uniforms.uV2CScale = AO_SCALE;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uV2FadeTo;\nuniform vec2 uV2FadeM;\nuniform float uV2CScale;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -270,20 +319,45 @@ export class TileStreamer {
   }
 
   async load() {
-    const r = await fetch(this.url, { cache: 'no-cache' });
+    const r = await (globalThis.__soon || fetch)(this.url, { cache: 'no-cache' });
     if (!r.ok) throw new Error('manifest ' + r.status);
     this.manifest = await r.json();
+    // Optional survey buildings share the main streamer's fade, collision, picking and disposal.
+    if (PQ.get('north') === '1' && !PQ.has('manifest') && PQ.get('tiles') !== 'test') {
+      try {
+        const atlas = await (globalThis.__soon || fetch)(new URL('./north/coverage.json', import.meta.url), { cache: 'no-cache' });
+        if (!atlas.ok) throw new Error('survey ' + atlas.status);
+        const batch = await atlas.json();
+        if(PQ.get('seton')==='1')batch.tiles.push({"id":"seton_podium","lod0":"north/seton_podium.glb","bounds":[-479,-279,-439,-215],"buildings":[],"bytes":[1124016,0],"tris":[60148,0],"localRange":157,"landscape":true});
+        if (PQ.get('library') === '1') {
+          const library = {"tile":{"id":"library_creek","lod0":"north/library_creek.glb","bounds":[-1252,2177,-1125,2287],"buildings":["austin-central-library"],"civic":true,"bytes":[1312416,0],"tris":[65747,0],"localRange":940},"slug":"austin-central-library","building":{"tile":"library_creek","map_ids":["w516271467"],"name":"Austin Central Library","model":"survey","x":-1193.39,"z":2231.46,"top":33.26}};
+          if (!batch.buildings[library.slug]) {
+            batch.tiles.push(library.tile);
+            if(PQ.get("bank")!=="0") batch.tiles.push({"id":"library_bank","lod0":"north/library_bank.glb","bounds":[-1210,2188,-1066,2310],"buildings":[],"civic":true,"bytes":[489720,0],"tris":[24741,0],"localRange":385,"landscape":true});
+            batch.buildings[library.slug]=library.building;
+            if(PQ.get('bank')!=='0' && PQ.get('meadow')!=='0') batch.tiles.push({"id":"library_planting","lod0":"north/library_planting.glb","bounds":[-1210,2188,-1066,2310],"buildings":[],"civic":true,"bytes":[2587984,0],"tris":[122044,0],"localRange":116,"landscape":true});
+          }
+        }
+        this.manifest.tiles.push(...batch.tiles.filter(t => !t.horizon || PQ.get('horizon') !== '0'));
+        Object.assign(this.manifest.buildings, batch.buildings);
+      } catch (error) { console.warn('[north]', error); }
+    }
+    await towersData();   // opus/towers.js: storeys and bays of the glass walls (nothing without ?opus=1)
     // tile paths in the manifest are relative to the APP (v2/), as in the contract: "lod0": "tiles/t_i_j.glb"
     this.base = new URL('./', import.meta.url).href;
+    await addShapes(this.manifest, this.base, (ids) => this.onShow(ids));
     for (const t of this.manifest.tiles || []) {
       if (!t.lod0) continue;                                   // a tile with no full model is not drawn (the extrusions stay)
       const mapIds = [];
-      for (const slug of t.buildings || []) { const b = this.manifest.buildings?.[slug]; if (b?.map_ids) mapIds.push(...b.map_ids.map(String)); }
-      this.tiles.set(t.id, { def: t, mapIds, want: null, have: null, obj: null, full: null, far: null, jobs: { lod0: null, far: null }, fade: null, fadeU: { value: 0 }, coat: null, line: Infinity, d: 0 });
+      if (!t.attachment && !t.landscape) for (const slug of t.buildings || []) { const b = this.manifest.buildings?.[slug]; if (b?.map_ids) mapIds.push(...b.map_ids.map(String)); }
+      const top = Math.max(TILES.TILE_TOP_M, ...(t.buildings || []).map(slug => Number(this.manifest.buildings?.[slug]?.top) || 0));
+      if (t.localRange) t.localRange = towerRange(t, Math.max(0, ...(t.buildings || []).map(slug => Number(this.manifest.buildings?.[slug]?.top) || 0)));   // opus/towers.js: real towers on the skyline
+      const extra = Math.max(0, Math.min(TILES.SKYLINE_MAX_M, top / TILES.SKYLINE_RATIO) - TILES.LOAD_DISTANCE_M);
+      this.tiles.set(t.id, { def: t, top, extra, mapIds, want: null, have: null, obj: null, full: null, far: null, jobs: { lod0: null, far: null }, fade: null, fadeU: { value: 0 }, coat: null, line: Infinity, d: 0 });
     }
     if (FAR.ON) {
       try {
-        const c = await fetch(new URL(FAR.INDEX, this.base).href, { cache: 'no-cache' }).then((x) => (x.ok ? x.json() : null));
+        const c = await (globalThis.__soon || fetch)(new URL(FAR.INDEX, this.base).href, { cache: 'no-cache' }).then((x) => (x.ok ? x.json() : null));
         // a far copy is drawn only for the tile it was made from (the manifest's byte count of the full model): a tile rebuilt since
         // then draws its full model until scripts/v2/far_coat_all.py has run again
         // ...and only when it is not switched OFF in the index ("off": a far copy that does not look like its full model; the scan
@@ -292,8 +366,40 @@ export class TileStreamer {
         for (const [id, v] of Object.entries(c || {})) { const s = this.tiles.get(id); if (s && v && v.file && !v.off && v.model === FAR.MODEL && (!v.tile_bytes || !s.def.bytes || v.tile_bytes === s.def.bytes[0])) s.coat = v; else if (s && v) this.stats.staleCoats = (this.stats.staleCoats || 0) + 1; }
       } catch (e) { console.info('[v2 tiles] no far copies:', e.message); }
     }
+    reachAll(this.manifest, this.camera);                      // (opus/light.js)
+    if (PQ.get('north') === '1' && PQ.get('grid') !== '0')
+      this.districts = everywhere(districtIndex, this.tiles);
     return this.manifest;
   }
+
+  candidates() { return this.wayPool || this.districts?.current || this.tiles.values(); }
+
+  // (23 Dec) The opening flight ends 3 km from where it starts. Its last view was asked for only when the camera came near, so it stood full of plain
+  // boxes. setWay gives the flight's views: every building block that will be seen larger than `least` pixels is loaded behind the loading screen, the
+  // first seen first and the largest first, and stays until the flight is over (wayOn, main.js). views: [{ ms, eye, seen: Frustum }]; px = pixels per
+  // metre at one metre.
+  setWay(views, px, least) {
+    const way = [], box = new THREE.Box3();
+    for (const s of this.tiles.values()) {
+      const t = s.def; if (t.landscape || t.horizon) continue;
+      const [x0, z0, x1, z1] = t.bounds, high = Math.max(0, ...(t.buildings || []).map((k) => Number(this.manifest.buildings?.[k]?.top) || 0));
+      if (!s.mapIds.length && high < 6) continue;   // (a court or a wall without a plain box: comes by distance, as before)
+      const size = Math.max(high, Math.min(x1 - x0, z1 - z0, (t.buildings || []).length > 1 ? 18 : 30)), reach = t.localRange || s.extra + TILES.LOAD_DISTANCE_M;
+      box.min.set(x0, 0, z0); box.max.set(x1, Math.max(high, 10), z1); let most = 0, first = -1;
+      for (const v of views) {
+        const flat = Math.hypot(Math.max(x0 - v.eye.x, 0, v.eye.x - x1), Math.max(z0 - v.eye.z, 0, v.eye.z - z1)); if (flat > reach) continue;
+        const big = size * px / Math.max(20, Math.hypot(flat, Math.max(0, v.eye.y - high))); if (big < least || big <= most && first >= 0) continue;
+        if (!v.seen.intersectsBox(box)) continue; if (first < 0) first = v.ms; most = big;
+      }
+      if (first >= 0) { s.way = { first, px: most }; way.push(s); }
+    }
+    way.sort((a, b) => a.way.first - b.way.first || b.way.px - a.way.px); way.forEach((s, i) => { s.way.no = i; });
+    this.way = way.length ? new Set(way) : null; this.wayOn = !!way.length; this.last = 0;
+  }
+  // the blocks of the flight that do not stand yet, in the order they are needed
+  // how many blocks at once in the flight: one while there is time enough, more when the next ones would come late (a busy or slow computer)
+  wayPace() { const t = performance.now() - (this.wayFrom || 0), left = this.wayLeft(), late = (lead, per) => left.some((s, i) => s.way.first - t < lead + (i + 1) * 1000 / per); return late(1500, 10) ? 5 : late(2500, 6) ? 2 : 1; }
+  wayLeft() { return this.way ? [...this.way].filter((s) => !(s.full || s.far) && ((s.failed || {}).lod0 || 0) < TILES.MAX_TRIES) : []; }
 
   // Which copies of which tiles should be in memory now, from the camera position.
   //   want = 'lod0': the full model (and its far copy too, when it has one: in motion the far copy draws wherever its texel is
@@ -306,19 +412,30 @@ export class TileStreamer {
     this.m.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.m);
     const order = [];
-    for (const s of this.tiles.values()) {
+    let pool = this.districts?.at(cam) || this.tiles.values(); this.wayPool = null;
+    if (this.way) {
+      pool = new Set([...pool, ...this.way]);
+      if (!this.wayOn) { let n = 0; for (const s of this.way) { if (++n > 8) break; this.way.delete(s); s.way = null; } if (!this.way.size) this.way = null; }   // (the flight is over: a few at a time go back to the plan by distance)
+      if (this.way) this.wayPool = new Set([...(this.districts?.current || this.tiles.values()), ...this.way]);
+    }
+    for (const s of pool) {
       const [x0, z0, x1, z1] = s.def.bounds;
       const dx = Math.max(x0 - cam.x, 0, cam.x - x1), dz = Math.max(z0 - cam.z, 0, cam.z - z1);
-      const d = Math.hypot(dx, dz, Math.max(0, cam.y - TILES.TILE_TOP_M));
+      const d = Math.hypot(dx, dz, Math.max(0, cam.y - s.top));
       const cur = s.full || s.far || s.want;
-      let want = d <= (cur ? TILES.UNLOAD_DISTANCE_M : TILES.LOAD_DISTANCE_M) ? 'lod0' : null;
+      this.box.min.set(x0, 0, z0); this.box.max.set(x1, s.top, z1);
+      const inView = this.frustum.intersectsBox(this.box);
+      // A tile already loaded keeps the same hysteresis on a pan, including just outside the frame.
+      const extra = cur || inView ? s.extra : 0;
+      const reach = s.def.localRange ? s.def.localRange + (cur ? 140 : 0)
+        : extra + (cur ? TILES.UNLOAD_DISTANCE_M : TILES.LOAD_DISTANCE_M);
+      let want = d <= reach || (s.way && (this.wayOn || cur)) ? 'lod0' : null;
       if (want && s.coat) {
         s.line = s.coat.texel_m * FAR.PX / mpp;                // standing still (full resolution), the far copy draws beyond this
         // the full model is in memory out to the line (and stays until a little past it, so it is not loaded and dropped at the line)
         if (FAR.FORCE ? FAR.FORCE === 'far' : d > s.line * (s.full || s.jobs.lod0 ? 1 / FAR.BACK : 1)) want = 'far';
       }
-      this.box.min.set(x0, 0, z0); this.box.max.set(x1, TILES.TILE_TOP_M, z1);
-      s.want = want; s.d = d; s.inView = this.frustum.intersectsBox(this.box);
+      s.want = want; s.d = d; s.inView = inView;
       this.note(s);
       order.push(s);
     }
@@ -336,18 +453,27 @@ export class TileStreamer {
   // motion (main.js adaptive resolution, AO_SCALE), so in motion the far copy reaches nearer; standing still the full model is back.
   show() {
     let changed = false;
-    for (const s of this.tiles.values()) {
+    for (const s of this.candidates()) {
+      if (s.woken && s.fade && s.fade.phase === 'out') continue;   // (put aside before: it comes back when the plain houses have faded)
+      if (s.def.horizon && s.full?.syncOutlines?.()) changed = true;
+      if (s.def.attachment) {
+        const owner = this.tiles.get(s.def.attachment)?.full;
+        const visible = !!(owner?.parent && owner.visible);
+        if (s.full && s.full.visible !== visible) { s.full.visible = visible; changed = true; }
+        continue;
+      }
       if (!s.far) { if (s.full && !s.full.visible) { s.full.visible = true; changed = true; } continue; }
       const far = !s.full || (FAR.FORCE ? FAR.FORCE === 'far' : s.d > s.line * (FAR.SCALE || (MOTION.scale < 0.999 ? FAR.MOTION_SCALE : 1)) * (s.far.visible && s.full.visible === false ? FAR.BACK : 1));
       if (s.far.visible !== far) { s.far.visible = far; changed = true; }
       if (s.full && s.full.visible === far) { s.full.visible = !far; changed = true; }
     }
+    syncBed(this.tiles);
     if (changed) this.onChange(this);
   }
 
   update(now = performance.now()) {
     if (this.fading.size) this.stepFades(now);
-    if (FAR.ON && this.manifest) this.show();
+    if ((FAR.ON || PQ.get("north") === "1") && this.manifest) this.show();
     if (!this.manifest || now - this.last < TILES.UPDATE_EVERY_MS) return;
     this.last = now;
     const all = this.plan();
@@ -361,38 +487,198 @@ export class TileStreamer {
     // queue: in view first, a tile with nothing on screen before one that only adds a copy, then nearest; the far copy (small) before the full model
     const queue = [];
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
-    queue.sort((a, b) => (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
-    while (this.active < (this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES) && queue.length) { const q = queue.shift(); this.start(q.s, q.level); }
+    const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) ? q.s.way.no : Infinity;
+    queue.sort((a, b) => (this.wayOn && turn(a) !== turn(b) ? turn(a) - turn(b) : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
+    this.wakes = 0;
+    this.queue = queue; this.fill();
+  }
+  // (the next block starts as soon as one is ready, not at the next plan: with 200 ms between two plans a third of the places stood empty)
+  fill() {
+    const queue = this.queue; let most = this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES;
+    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && (this.wayEnough ? this.wayEnough() : !this.wayLeft().length)) most = 0;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
+    if (BAKE.on) { BAKE.seen = !this.rush; const q = queue?.[0]?.s; if (BAKE.seen && this.wayOn && q) most = q.way && (!(q.full || q.far) || q.inView) ? this.wayPace() : 0; }   // (in the opening flight only the blocks it will see are made, a third less work beside it; the others as soon as it has arrived)
+    while (queue && this.active < most && queue.length) { const { s, level } = queue.shift(); if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) this.start(s, level); }
   }
 
   start(s, level) {
+    if (s.parked) {
+      if (this.wakes++ >= 8) return;                           // (the next plan takes more)
+      const P = s.parked; s.parked = null; this.parked.delete(s); this.parkedTris -= P.tris; s.full = P.full; s.far = P.far; s.woken = true;
+      this.note(s); this.stats.woken = (this.stats.woken || 0) + 1; this.appear(s, performance.now()); return;
+    }
     const ctrl = new AbortController();
     const job = { ctrl, stale: false, level };
     s.jobs[level] = job; this.active++;
-    const url = new URL(level === 'far' ? s.coat.file : s.def.lod0, this.base).href;
+    const step = async () => { const w = breathe(); if (w) await w; return job.stale; };   // (opus/pace.js: a picture may come between two steps)
+    const url = new URL(level === 'far' ? s.coat.file : s.def.lod0, this.base).href, mark = [['', performance.now()]], at = (n) => mark.push([n, performance.now()]);   // (stats.stages: where the time of a block goes)
     (async () => {
       try {
-        const r = await fetch(url, { signal: ctrl.signal });
-        if (!r.ok) throw new Error(url + ' ' + r.status);
-        const buf = await r.arrayBuffer();
-        if (job.stale) return;
-        const gltf = await this.loader.parseAsync(buf, url.replace(/[^/]*$/, ''));
-        this.stats.bytes += buf.byteLength;
+        const own = BAKE.on ? await blockFile(url, !!s.def.shape, ctrl.signal) : null, r = own || await fetch(url, { signal: ctrl.signal });   // (opus/bake.js: read and unpacked in a worker)
+        if (!own && !r.ok) throw new Error(url + ' ' + r.status);
+        let buf = own ? null : await r.arrayBuffer(); if (!own && s.def.shape && new Uint8Array(buf, 0, 1)[0] === 31) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();   // (opus/shapes/*.glb.gz)
+        if (job.stale) return; at('file');
+        const roof = s.def.membrane && PQ.get('membrane')!=='0' && PQ.get('finish')!=='0'
+          ? roofMap(s.def, ctrl.signal) : null;
+        const gltf = own ? await openBlock(this.loader, own, url.replace(/[^/]*$/, '')) : await this.loader.parseAsync(buf, url.replace(/[^/]*$/, ''));
+        const mapping = roof ? await roof : null;
+        this.stats.bytes += own ? own.bytes : buf.byteLength;
         if (job.stale) { disposeObject(gltf.scene); this.stats.discarded++; return; }
-        const obj = gltf.scene;
+        const obj = gltf.scene; at('parse');
+        if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        for (const _ of cutting(obj, s.def, THREE)) if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        const dining=PQ.get('patio')==='1'&&s.def.id==='vHy_-1_-3'?await lunchroom(THREE):null;
+        if(job.stale){if(dining)disposeObject(dining);disposeObject(obj);this.stats.discarded++;return;}
+        // Triangular patio north of Dirty Martin's. The original front
+        // and the back-of-block mesh retain their surveyed geometry.
+        if(PQ.get('patio')==='1'){
+          if(dining){
+            obj.traverse(o=>{if(o.isMesh)o.visible=false});
+          }else if(s.def.id==='bg_-1_-1'){
+            obj.traverse(o=>{
+              if(!o.isMesh)return;
+              const g=o.geometry,id=g.attributes._building,ix=g.index;
+              if(!ix||!id)return;
+              const kept=[];
+              for(let j=0;j<ix.count;j+=3){
+                const a=ix.getX(j),b=ix.getX(j+1),c=ix.getX(j+2);
+                if(id.getX(a)!==14||id.getX(b)!==14||id.getX(c)!==14)kept.push(a,b,c);
+              }
+              if(kept.length!==ix.count)g.setIndex(kept);
+            });
+          }
+        }
+        const leafMap=s.def.id==='library_planting'?await riparian(THREE):null;
+        if(job.stale){ leafMap?.dispose(); disposeObject(obj); this.stats.discarded++; return; }
+        if (PQ.get('north') === '1' && s.def.id === 't_3_2') fitMoodyWalk(THREE, obj, s.def);
+        if (PQ.get('north') === '1' && s.def.id === 't_1_0') fitGregory(THREE, obj, s.def);
+        if (PQ.get('north') === '1' && s.def.id === 't_-4_-2') fitWaterford(THREE, obj, s.def);
+        if (PQ.get('north') === '1' && s.def.id === 't_-2_0') fitPresbyterian(THREE, obj, s.def);
         obj.name = s.def.id + (level === 'far' ? ' far' : '');
         const fade = s.fadeU, brickOptIn = (s.def.buildings || []).some((b) => BRICK_MIPS_SLUGS.has(b));
-        obj.traverse((o) => {
+        if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        const dressOne = (o) => {
           if (!o.isMesh) return;
           o.castShadow = true; o.receiveShadow = true; o.frustumCulled = true;
-          if (shadowDepth) o.customDepthMaterial = shadowDepth;
+          if(o.material.name==='creek-spray'){
+            if(!leafMap)o.visible=false;
+            else{
+              o.material.map=leafMap;
+              o.material.alphaTest=.325;
+              o.material.alphaToCoverage=true;
+              o.material.metalness=0;
+              o.material.needsUpdate=true;
+            }
+          }else if (shadowDepth) o.customDepthMaterial = shadowDepth;
+          if (s.def.localRange && PQ.get('display') !== '0' && !s.def.landscape) retailGlass(THREE,o,s.def);
+          const kind = kindOf(o, s.def, level); if (kind) o.userData.kind = kind; if (kind === 'pane' && PQ.get('display') !== '0') displayOn(o.material);   // opus/onetile.js: every piece of a kind has all parts of its kind
+          if (o.geometry.attributes._finish && PQ.get('cladding') !== '0') {
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) facadeFinish(m);
+          }
+          if (s.def.swim) {
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) poolWater(m);
+          }
+          // Draw the sunken trail and the lower level after the city's flat aerial.
+          if(s.def.civic)o.renderOrder=4;
+          if(s.def.id==='seton_podium'){
+            o.renderOrder=2;
+            if(o.material.name==='ribbon'){
+              const m=o.material,prev=m.onBeforeCompile,key=m.customProgramCacheKey.bind(m);
+              m.emissive.setRGB(.67,.41,.17);
+              m.onBeforeCompile=(sh,r)=>{
+                prev.call(m,sh,r);
+                sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance*=v2NightRadiance;');
+              };
+              m.customProgramCacheKey=()=>key()+'|seton-light';
+            }
+          }
+          if(s.def.id==='t_-5_8' && PQ.get('library')==='1' && PQ.get('bank')!=='0' && PQ.get('masonry')!=='0'){
+            for(const m of Array.isArray(o.material)?o.material:[o.material]) if (kind !== 'window') { if (kind === 'hand') deckFinish(m, false); else deckFinish(m); }
+          } else if (kind === 'hand') deckFinish(o.material, true);
+          if (s.def.civic && PQ.get('masonry') !== '0') civicFinish(o.material);
+          if (!s.def.civic && s.def.localRange && !s.def.landscape && !s.def.attachment && PQ.get('finish') !== '0') {
+            for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+              if (ONE_TILE && s.def.shape) surveyFinish(material, 1); else surveyFinish(material);
+              if(mapping)roofFinish(material,s.def,mapping); else if (kind === 'wall') roofFinish(material, { membrane: [0, 0, 1, 1] }, PLAIN_ROOF);
+            }
+          } else if (ONE_TILE && s.def.shape && !s.def.civic && o.material.name === 'opaque' && PQ.get('finish') !== '0') surveyFinish(o.material, 0);
+          if (PQ.get('north') === '1' && PQ.get('mirrorcity') === '2' && !s.def.landscape && !s.def.exact && level !== 'far') {
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) streetMirror(m,s.def);
+          }
+          if (kind === 'window' && PQ.get('north') === '1' && PQ.get('mirrorcity') === '2') streetMirror(o.material, s.def, true);
+          if (level !== 'far' && !towerGlass(o, s.def)) towerWall(o, s.def, this.manifest.buildings, kind);   // opus/towers.js
+          if (PQ.get('north') === '1' && PQ.get('mirrorcity') === '1' && !s.def.landscape && !s.def.exact && level !== 'far') {
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) districtMirror(m);
+          }
+          if (level!=='far' && !s.def.landscape && !s.def.exact && PQ.get('north')==='1') fitInteriors(o,s.def);
+          if (kind === 'pane' || kind === 'window') roomsOn(o.material);
+          if(level!=='far')hotel(o,s.def);
+          if(level!=='far' && !(ONE_TILE && s.def.shapeCut?.length))seton(o,s.def);   // (that building has a new model now)
+          if(+PQ.get('wallsky')>0 && !s.def.landscape && !s.def.exact && !s.def.horizon){
+            for(const m of Array.isArray(o.material)?o.material:[o.material])skyWindow(THREE,m);
+          }
+          if (kind === 'window' && +PQ.get('wallsky') > 0) skyWindow(THREE, o.material, true);
+          if (kind && LOOK.AO.ON) plainShade(o.geometry);
           const ao = LOOK.AO.ON && !!o.geometry.attributes._ao && o.geometry.attributes._ao.itemSize === 2;
           if (!ao && o.geometry.attributes._ao) o.geometry.deleteAttribute('_ao');
-          for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (level === 'far') farMaterial(m); photoTextures(m); brickMips(m, brickOptIn); coverageFade(m); fadeable(m, fade, ao); }
-        });
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (level === 'far') farMaterial(m); photoTextures(m, kind === 'photo'); brickMips(m, brickOptIn); coverageFade(m, kind === 'window' || kind === 'photo'); fadeable(m, fade, ao); if (kind === 'window' || kind === 'photo') whiteMaps(m, kind === 'window'); onePlan(m); }
+        };
+        if (level !== 'far') { await towerAhead(obj, s.def, this.manifest.buildings); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }   // (the lists of windows and walls, in a worker)
+        // (the same order as obj.traverse)
+        const walkOver = async (o) => { const w = breathe(); if (w) await w; dressOne(o); for (let i = 0, c = o.children, l = c.length; i < l; i++) await walkOver(c[i]); };
+        await walkOver(obj);
+        if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        if (WALLS && s.def.horizon) await wallsPrepare(THREE, obj, s.def, this);   // (before bindHorizon puts the triangles in its own order)
+        if (s.def.horizon) {
+          obj.syncOutlines = bindHorizon(obj, s.def, this.tiles);
+          obj.syncOutlines();
+        }
         obj.userData.fade = fade;
-        this.prepare(obj, s.def, s);   // (s: main.js adds to s.mapIds the plain extrusions this model stands over, covers.js)
-        this.stats.loaded++;
+        await this.prepare(obj, s.def, s); if (await step()) { disposeObject(obj); this.stats.discarded++; return; }   // (s: main.js adds to s.mapIds the plain extrusions this model stands over, covers.js)
+        if (ONE_TILE) obj.traverse((o) => { if (o.isMesh && o.userData.kind === 'hand') clayOn(o.material, null); });
+        if (PQ.get('north')==='1' && PQ.get('sash')!=='0') housingDetails(THREE,obj,ONE_TILE && level !== 'far' && !s.def.shape && s.def.localRange && !s.def.neighborhood && !s.def.homes ? { homes: {} } : s.def);
+        if (WALLS && !s.def.horizon && !s.def.shape) { await wallsPrepare(THREE, obj, s.def, this); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
+        const kinds = []; if (ONE_TILE) obj.traverse((o) => { if (o.isMesh && o.userData.kind) kinds.push(o); });
+        for (const o of kinds) { const k = o.userData.kind; if (k === 'wall') wallNone(o); else if (k === 'pane') paneNone(o); else if (k === 'hand') midNone(o); }
+        if(dining)obj.add(dining);
+        if(level!=='far' && PQ.get('decks')==='1' && s.def.id==='t_-2_0'){
+          const garden=await rooftops(THREE,obj);
+          if(garden){openEdge(THREE,obj);obj.add(garden);}
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if(level!=='far' && PQ.get('courts')==='1'){
+          if(s.def.id==='t_-1_0'){
+            const lobby=readingRoom(THREE,obj);
+            if(lobby)obj.add(lobby);
+          }
+        }
+        if(level!=='far' && PQ.get('hall')==='1' && s.def.id==='t_-1_1'){
+          const courtyard=await rowling(THREE,obj);
+          if(courtyard)obj.add(courtyard);
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if(level!=='far' && PQ.get('terracotta')==='1' && s.def.id==='t_-2_-1'){
+          const south=await nueces(THREE,s.def);
+          if(south)obj.add(south);
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if(level!=='far' && PQ.get('shops')==='1' && !s.def.shapeCut?.length && ['n_-1_-1','n_-1_-2'].includes(s.def.id)){   // the new shop models (opus/shapes) replace these old overlay fronts
+          const shop=await onTheDrag(THREE,obj,s.def);
+          if(shop)obj.add(shop);
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if(s.def.landscape && s.def.id.startsWith('bed_') && PQ.get('prairie')==='1'){
+          await verge(THREE,obj,s.def);
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if(level!=='far' && s.def.id==='t_-2_1' && PQ.get('sanantonio')==='1'){
+          obj.add(await sanAntonio(THREE,obj));
+          if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
+        }
+        if (ROOFS && level !== 'far' && !s.def.shape) { await roofs(obj, s.def, mapping); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } for (const o of kinds) if (/wall|hand/.test(o.userData.kind)) roofNone(o, o.userData.kind === 'hand'); }   // (Opus: real roofs, opus/roofs.js)
+        if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        await light(THREE, obj, s.def); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // the photo-made buildings, small on the graphics card; the shorter lists of the others (opus/light.js)
+        at('page'); const g = between(); if (g) { await g; if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
+        at('gap'); this.stats.loaded++;
         const first = !s.full && !s.far;
         if (level === 'far') s.far = obj; else s.full = obj;
         this.note(s);
@@ -403,15 +689,16 @@ export class TileStreamer {
       } catch (e) {
         if (e.name !== 'AbortError') { this.stats.failed++; console.warn('[v2 tiles]', s.def.id, level, e.message); (s.failed ||= {})[level] = (s.failed[level] || 0) + 1; }
       } finally {
-        if (s.jobs[level] === job) { s.jobs[level] = null; this.active--; }
+        if (s.jobs[level] === job) { s.jobs[level] = null; this.active--; if (globalThis.__v2speed) this.fill(); }
+        const Z = this.stats.stages ||= {}; for (let i = 1; i < mark.length; i++) { const z = Z[mark[i][0]] ||= [0, 0]; z[0]++; z[1] += mark[i][1] - mark[i - 1][1]; }
       }
     })();
   }
-  add(s) { for (const o of [s.full, s.far]) if (o && !o.parent) this.group.add(o); if (FAR.ON) this.show(); }
+  add(s) { for (const o of [s.full, s.far]) if (o && !o.parent) this.group.add(o); if (s.woken) { s.woken = false; if (!(s.full && s.far)) (s.full || s.far).visible = true; } if (FAR.ON || PQ.get('north') === '1') this.show(); }
 
   // A tile has arrived: its extrusions fade out into the haze (OUT_MS), then the model replaces them and fades in (IN_MS).
   appear(s, now) {
-    if (this.instant || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
+    if (this.instant || s.woken || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
       s.fadeU.value = 0;
       this.add(s); this.onShow(s.mapIds, s.def); this.onChange(this);
       return;
@@ -427,10 +714,10 @@ export class TileStreamer {
       if (!F || !(s.full || s.far)) { this.fading.delete(s); continue; }
       if (F.phase === 'out') {
         const k = TILES.FADE.OUT_MS > 0 ? Math.min(1, (now - F.t0) / TILES.FADE.OUT_MS) : 1;
-        this.onFade(s.mapIds, smooth(k));
+        this.onFade(s.mapIds, PEAK * smooth(k));
         if (k < 1 && !this.instant) continue;
         // swap: the extrusions are fully in the haze; the model takes their place, fully in the haze, and comes out of it
-        s.fadeU.value = 1;
+        s.fadeU.value = PEAK;
         this.add(s);
         this.onShow(s.mapIds, s.def);
         this.onFade(s.mapIds, 0);                 // (hidden now; reset so they come back unfaded if the tile is dropped)
@@ -438,7 +725,7 @@ export class TileStreamer {
         F.phase = 'in'; F.t0 = now;
       } else {
         const k = TILES.FADE.IN_MS > 0 ? Math.min(1, (now - F.t0) / TILES.FADE.IN_MS) : 1;
-        s.fadeU.value = this.instant ? 0 : 1 - smooth(k);
+        s.fadeU.value = this.instant ? 0 : PEAK * (1 - smooth(k));
         if (k >= 1 || this.instant) { s.fadeU.value = 0; s.fade = null; this.fading.delete(s); }
       }
     }
@@ -462,14 +749,18 @@ export class TileStreamer {
   drop(s) {
     const shown = !(s.fade && s.fade.phase === 'out');
     if (s.fade) { if (!shown) this.onFade(s.mapIds, 0); s.fade = null; this.fading.delete(s); }
-    for (const o of [s.full, s.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; }
+    if (PARK && shown && (s.full || s.far)) {
+      const tris = (s.def.tris && s.def.tris[0]) || 20000; for (const o of [s.full, s.far]) if (o) o.visible = false;
+      s.parked = { full: s.full, far: s.far, tris }; (this.parked ||= new Set()).add(s); this.parkedTris = (this.parkedTris || 0) + tris;
+      for (const p of this.parked) { if (this.parked.size <= PARK && this.parkedTris <= PARK_TRIS) break; this.parked.delete(p); this.parkedTris -= p.parked.tris; for (const o of [p.parked.full, p.parked.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; } p.parked = null; }
+    } else for (const o of [s.full, s.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; }
     s.full = s.far = null; this.note(s);
     if (shown) { this.onHide(s.mapIds, s.def); this.onChange(this); }
   }
 
   summary() {
     let lod0 = 0, lod1 = 0, loading = 0, fading = 0, wanting = 0;
-    for (const s of this.tiles.values()) {
+    for (const s of this.candidates()) {
       if ((s.full || s.far) && !(s.fade && s.fade.phase === 'out')) { if (s.far && s.far.visible && s.far.parent) lod1++; else lod0++; }
       for (const level of LEVELS) { if (s.jobs[level]) loading++; if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) wanting++; }
       if (s.fade) fading++;

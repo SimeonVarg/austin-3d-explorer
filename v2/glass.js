@@ -1,6 +1,5 @@
 // Real curtain-wall glass for every Blender-built building (2026-10-25).
 //
-// The owner, on The Independent at his photo IMG_1778: "the exact way the light reflects off the windows — the app windows is still
 // a flat reflection gradient". In the photograph each pane mirrors a slightly different piece of sky and cloud: panes on one storey
 // differ in brightness, the reflection breaks at every mullion, clouds come back bent, and some panes read dark because the room
 // behind shows. Real glazing does this because no two panes are flat in the same way: heat-strengthened glass has a slight bow and
@@ -26,6 +25,8 @@
 // left far away is exactly the glass as it was (each term is centred on it), so the far city does not change and cannot sparkle.
 // Every value below is a taste value (rule 11): one line to change it. ?glassreal=0 turns it all off.
 import * as THREE from 'three';
+import { took } from './opus/parts.js';
+import { ROOM, joinRooms } from './opus/rooms.js';
 
 export const GLASS_REAL = {
   ON: typeof location === 'undefined' || new URLSearchParams(location.search).get('glassreal') !== '0',
@@ -40,6 +41,7 @@ export const GLASS_REAL = {
   // fades by the pane's size on screen (its smaller side, in pixels): [gone below, full above]
   VAR_PX: [3, 7],          // tilt, coating, room
   BOW_PX: [10, 24],        // the bow varies inside a pane, so it goes first
+  rooms: () => ROOM.on(),  // after sunset the panes of one window share one room (opus/rooms.js); by day: false
   MAX_PANE_M: 12,          // islands bigger than this (a whole glazed wall in one piece) get no per-pane look
 };
 
@@ -53,49 +55,53 @@ function seedOf(x, y, z) {
 
 // per-vertex pane attributes: v2pane = (offset from the pane's middle, object units; seed), v2paneS = (half width m, half height m)
 // mat: the mesh's matrix relative to its tile (quantized positions are scaled by it), so sizes and seeds are in metres
+const KEEP = {}, tmp = (k, T, n) => { let a = KEEP[k]; if (!a || a.length < n) a = KEEP[k] = new T(Math.ceil(n * 1.3)); return a; };   // (lists for one call only are kept for the next one: new memory costs more than the sums)
 export function paneIds(geo, mat) {
   if (geo.attributes.v2pane) return 0;
+  const night = ROOM.on(), made = took(geo, 'pane', mat.elements); if (made && (!night || made.rooms)) { geo.setAttribute('v2pane', new THREE.BufferAttribute(made.a, 4)); geo.setAttribute('v2paneS', new THREE.BufferAttribute(made.s, 2)); return made.panes; }   // (opus/parts.js: made in a worker)
   const pos = geo.attributes.position, n = pos.count, idx = geo.index ? geo.index.array : null;
-  const par = new Int32Array(n); for (let i = 0; i < n; i++) par[i] = i;
+  const par = tmp('par', Int32Array, n); for (let i = 0; i < n; i++) par[i] = i;
   const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
   const tri = idx ? idx.length : n;
   for (let i = 0; i < tri; i += 3) {
     const a = find(idx ? idx[i] : i), b = find(idx ? idx[i + 1] : i + 1), c = find(idx ? idx[i + 2] : i + 2);
     par[b] = a; par[c] = a;
   }
-  const v = new THREE.Vector3();
-  const lo = new Map(), hi = new Map();
-  const world = new Float32Array(n * 3);
+  // (opus, 23 Dec: plain lists of numbers in place of 100,000 small objects; the same sums in the same order. 89 ms -> 12)
+  const v = new THREE.Vector3(), m = mat.elements, inv = new THREE.Matrix4().copy(mat).invert(), e = inv.elements;
+  const lo = tmp('lo', Float64Array, n * 3), hi = tmp('hi', Float64Array, n * 3), had = tmp('had', Uint8Array, n).fill(0, 0, n), root = tmp('root', Int32Array, n), world = tmp('world', Float32Array, n * 3);
+  const il = pos.isInterleavedBufferAttribute, S = il ? pos.data.array : pos.array, sw = il ? pos.data.stride : pos.itemSize, so = il ? pos.offset : 0, sk = pos.normalized && S instanceof Int16Array ? 32767 : 0;   // (= v.fromBufferAttribute)
   for (let i = 0; i < n; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mat); world.set([v.x, v.y, v.z], i * 3);
-    const r = find(i);
-    if (!lo.has(r)) { lo.set(r, v.clone()); hi.set(r, v.clone()); } else { lo.get(r).min(v); hi.get(r).max(v); }
+    let x, y, z; if (sk) { const f = so + i * sw; x = Math.max(S[f] / sk, -1); y = Math.max(S[f + 1] / sk, -1); z = Math.max(S[f + 2] / sk, -1); } else { v.fromBufferAttribute(pos, i); x = v.x; y = v.y; z = v.z; }
+    const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+    const X = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w, Y = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w, Z = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
+    world[i * 3] = X; world[i * 3 + 1] = Y; world[i * 3 + 2] = Z;
+    const r = root[i] = find(i), q = r * 3;
+    if (!had[r]) { had[r] = 1; lo[q] = hi[q] = X; lo[q + 1] = hi[q + 1] = Y; lo[q + 2] = hi[q + 2] = Z; }
+    else { if (X < lo[q]) lo[q] = X; if (Y < lo[q + 1]) lo[q + 1] = Y; if (Z < lo[q + 2]) lo[q + 2] = Z; if (X > hi[q]) hi[q] = X; if (Y > hi[q + 1]) hi[q + 1] = Y; if (Z > hi[q + 2]) hi[q + 2] = Z; }
   }
-  const inv = new THREE.Matrix4().copy(mat).invert();
-  const a = new Float32Array(n * 4), s = new Float32Array(n * 2);
-  const info = new Map();
-  for (const [r, l] of lo) {
-    const h = hi.get(r), mid = l.clone().add(h).multiplyScalar(0.5), size = h.clone().sub(l);
-    const horiz = Math.hypot(size.x, size.z), vert = size.y;
-    const big = Math.max(horiz, vert) > GLASS_REAL.MAX_PANE_M;
-    info.set(r, { mid, hw: horiz / 2, hh: vert / 2, seed: big ? -1 : seedOf(mid.x, mid.y, mid.z) });
-  }
+  const a = new Float32Array(n * 4), s = new Float32Array(n * 2), mid = tmp('mid', Float64Array, n * 3), hw = tmp('hw', Float64Array, n), hh = tmp('hh', Float64Array, n), seed = tmp('seed', Float64Array, n); let panes = 0;
+  for (let r = 0; r < n; r++) { if (!had[r]) continue; panes++; const q = r * 3, sx = hi[q] - lo[q], sy = hi[q + 1] - lo[q + 1], sz = hi[q + 2] - lo[q + 2], horiz = Math.hypot(sx, sz);
+    mid[q] = (lo[q] + hi[q]) * 0.5; mid[q + 1] = (lo[q + 1] + hi[q + 1]) * 0.5; mid[q + 2] = (lo[q + 2] + hi[q + 2]) * 0.5; hw[r] = horiz / 2; hh[r] = sy / 2;
+    seed[r] = Math.max(horiz, sy) > GLASS_REAL.MAX_PANE_M ? -1 : seedOf(mid[q], mid[q + 1], mid[q + 2]); }
+  if (night) joinRooms({ n, world, root, had, lo, hi, seed, ix: idx, tri });
   for (let i = 0; i < n; i++) {
-    const p = info.get(find(i));
-    // the offset from the pane's middle, back in the mesh's own units (the shader turns it to metres with modelViewMatrix)
-    v.set(world[i * 3] - p.mid.x, world[i * 3 + 1] - p.mid.y, world[i * 3 + 2] - p.mid.z);
+    // the offset from the pane's middle, back in the mesh's own units (the shader turns it to metres with modelViewMatrix);
     // exact inverse of the linear part (transformDirection normalises, so use the 3x3 directly)
-    const e = inv.elements, ox = e[0] * v.x + e[4] * v.y + e[8] * v.z, oy = e[1] * v.x + e[5] * v.y + e[9] * v.z, oz = e[2] * v.x + e[6] * v.y + e[10] * v.z;
-    a.set([ox, oy, oz, p.seed], i * 4);
-    s.set([Math.max(p.hw, 0.05), Math.max(p.hh, 0.05)], i * 2);
+    const r = root[i], q = r * 3, x = world[i * 3] - mid[q], y = world[i * 3 + 1] - mid[q + 1], z = world[i * 3 + 2] - mid[q + 2];
+    a[i * 4] = e[0] * x + e[4] * y + e[8] * z; a[i * 4 + 1] = e[1] * x + e[5] * y + e[9] * z; a[i * 4 + 2] = e[2] * x + e[6] * y + e[10] * z; a[i * 4 + 3] = seed[r];
+    s[i * 2] = Math.max(hw[r], 0.05); s[i * 2 + 1] = Math.max(hh[r], 0.05);
   }
   geo.setAttribute('v2pane', new THREE.BufferAttribute(a, 4));
   geo.setAttribute('v2paneS', new THREE.BufferAttribute(s, 2));
-  return info.size;
+  return panes;
 }
 
 const f = (x) => Number(x).toFixed(5);
 // strength of the whole per-pane look, at run time (1 = on; 0 = the glass as before, for A/B in one page load)
+// Each triangle belongs to one connected pane. Interpolating its seed can
+// move it by an ulp, enough to flicker after the shader's sine hash.
+// Keep that value and the shared half-size flat. Only the position varies.
 const GLASS_K = { value: 1 };
 export function setGlassReal(k) { GLASS_K.value = k; }
 // measuring only (v2-glass-shimmer.mjs): a supersampled TRUTH frame multiplies the pixel footprint by its supersampling factor, so
@@ -114,12 +120,12 @@ export function realGlass(material) {
     if (prev) prev(sh, r);
     sh.uniforms.v2GlassK = GLASS_K; sh.uniforms.v2GlassFp = GLASS_FP;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 v2pane;\nattribute vec2 v2paneS;\nvarying vec3 vPaneOff;\nvarying vec3 vPaneSeed;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 v2pane;\nattribute vec2 v2paneS;\nvarying vec3 vPaneOff;\nflat varying vec3 vPaneSeed;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaneOff = (modelViewMatrix * vec4(v2pane.xyz, 0.0)).xyz;\nvPaneSeed = vec3(v2pane.w, v2paneS);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vPaneOff;
-varying vec3 vPaneSeed;
+flat varying vec3 vPaneSeed;
 uniform float v2GlassK;
 uniform float v2GlassFp;
 float v2SpecVar = 1.0;

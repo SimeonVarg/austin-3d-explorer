@@ -1,3 +1,21 @@
+import {speed} from './opus/speed.js';   // (first: it must know the materials from the start)
+import {streetLens} from './street-lens.js';
+import './opus/pictures.js';
+import { FLOW, installFlow } from './opus/flow.js';
+import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE} from './opus/grade.js';
+import * as HR from './opus/hours.js';
+import {installCars} from './opus/cars.js';
+import {traffic} from './flow.js';
+import {streetLight} from './lamplight.js';
+import {installCycles} from './cycles.js';
+import {pavementSky,setHorizon} from './open-sky.js';
+import {creekCut, syncBed} from './creek-grade.js';
+import {installVehicles} from './vehicles.js';
+import {setInteriors} from './interiors.js';
+import {installRapid} from './rapid.js';
+import {towerFar,towerSkins} from './opus/towers.js';
+import {installCampus} from './campus.js';
+import { setPavement } from './pavement.js';
 // Flyover v2: one three.js renderer for the whole city (no MapLibre).
 //   ground + roads + sidewalks + trees + plain extrusions (built in city-worker.js from the repo's data)
 //   + the Blender-model tiles (tiles.js, from v2/tiles/manifest.json; ?tiles=test loads the one-building test set)
@@ -6,6 +24,9 @@
 // GROUND NOTE: the repo has no elevation model, so the ground is flat at y = 0 (the old app's ground is flat too).
 // Every height here is metres above that plane, as in the tile contract.
 import * as THREE from 'three';
+import {setStreetMirror} from './street-mirror.js';
+import { rest as breathe, paceFrame, pace } from './opus/pace.js';
+import { startWarm, warmBusy } from './opus/warm.js';
 import { FlyControls, CollisionField, FLY } from './flycam.js';
 import { LOOK, QUALITY, FAST, PHONE_QUERY } from './look.js';
 import { installSteady, STEADY, PX } from './steady.js';
@@ -13,12 +34,13 @@ import { installRest, REST } from './rest.js';
 import { ORIGIN, setOrigin, toLocal, toLonLat } from './geo.js';
 import { TileStreamer, TILES, FAR, setAOPixelScale } from './tiles.js';
 import { COVER, objectArrays, outlinesNear } from './covers.js';
+import { BAKE, lend, away, listOf } from './opus/bake.js';   // (?bake=1: work on a block's lists in a worker, without a copy)
 import { MapLite, MarkerLayer, MercatorCoordinate } from './maplite.js';
 import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
 import { installGround } from './ground.js';
 import { exactPrepare, exactProbe, exactState } from './exact-pilot.js';
-import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
+import { austinToUtc, sunPosition, buildMoment, momentSky, cloudGLSL, cloudShellGLSL, coverThreshold, nightGLSL, SKY_TABLE, sunTransmittance } from './sky.js';
 import { loadRealSky, placeRealSky, realAt, realSkyGLSL, realSkyUniforms, setAnisotropy } from './sky-real.js';
 import { glassPrepare, glassState, setGlassReal, setGlassFootprintScale } from './glass.js';
 import { clayPrepare, clayState, setRoofGlassData } from './clay.js';
@@ -28,12 +50,16 @@ import { FILM, filmFits, filmPlan, installFilm } from './film.js';
 import { GLIDE, installGlide } from './glide.js';
 import { GROUND_LOOK } from './street-look.js';
 
+{ const q = new URLSearchParams(location.search); if (q.get('opus') === '1') TILES.MAX_DECODES = +(q.get('decodes') || 6); }   // more blocks on their way at once: the work on each waits between two pictures (opus/pace.js), so the city is full in half the time
 const params = new URLSearchParams(location.search);
 // exact-photo pilot: put the sun where it stood in a photograph (?sunaz=242.4&sunel=20.2); absent = the app's own sun
 if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
 if (params.get('sunel')) LOOK.SUN_ELEVATION_DEG = +params.get('sunel');
+// a night moment's lit-window radiance, in units of 1e-4 (?nightwin=2,1.5,0.9 = the first pass of 2026-10, before 2026-12-16)
+{ const w = (params.get('nightwin') || '').split(',').map(Number); if (w.length === 3 && w.every((v) => isFinite(v) && v >= 0)) LOOK.MOMENT.NIGHT.WINDOWS = w.map((v) => v * 1e-4); }
+// ...and how they group: ?nightunit=<windows per unit>,<floor bias> (?nightunit=1,0 = one window at a time, before 2026-12-16)
+{ const u = (params.get('nightunit') || '').split(',').map(Number); if (u.length === 2 && u[0] >= 1 && u[1] >= 0 && u[1] <= 1) Object.assign(LOOK.MOMENT.NIGHT, { UNIT_BAYS: u[0], FLOOR_BIAS: u[1] }); }
 
-// The sky of a moment (sky.js): ?moment=2026-10-24T17:07 (Austin's clock) or ?moment=IMG_1778 (v2/data/moments.json), with optional
 // &haze= &cover= &exposure= &sun= overrides. Without ?moment nothing below runs and the light is Light B as before.
 let MOMENT = null;
 if (params.get('moment')) {
@@ -47,6 +73,7 @@ if (params.get('moment')) {
       spec = { name: m, ...all.moments[m] };
     }
     for (const k of ['haze', 'cover', 'exposure', 'sun', 'ms', 'sat']) if (params.get(k)) spec[k] = +params.get(k);
+    if (params.get('autoexp') === '0') LOOK.MOMENT.AUTO_EXPOSURE = 0;
     if (params.get('wb')) { const [r, b] = params.get('wb').split(',').map(Number); spec.wb = [r, 1, b]; }   // ?wb=1.1,0.9: the camera's white balance
     spec.utcMs = austinToUtc(spec.time);
     if (!Number.isFinite(spec.utcMs)) throw new Error('cannot read the time ' + spec.time);
@@ -55,6 +82,7 @@ if (params.get('moment')) {
     spec.el = params.get('sunel') ? LOOK.SUN_ELEVATION_DEG : p.el;
     // the light's direction (shadows) never goes below LOOK.MOMENT.MIN_LIGHT_EL: after sunset the sun's strength is 0 anyway (sky.js)
     LOOK.SUN_AZIMUTH_DEG = spec.az; LOOK.SUN_ELEVATION_DEG = Math.max(spec.el, LOOK.MOMENT.MIN_LIGHT_EL);
+    if (params.get('mh')) spec.mh = +params.get('mh');   // the sky's horizon light (LOOK.MOMENT.MULTI_HORIZON)
     MOMENT = spec;
   } catch (e) { console.warn('[v2 moment]', e.message); }
 }
@@ -63,7 +91,8 @@ if (params.get('moment')) {
 // agrees with the sky it shows). ?sky=param: the parametric sky of #551 for a moment preset that names a real one.
 let REAL_SKY = null;
 {
-  const want = params.get('sky') || (MOMENT && MOMENT.sky) || null;
+  const want = HR.hourSky(params.get('sky') || (MOMENT && MOMENT.sky) || null, MOMENT?.el);
+  if (MOMENT) HR.hourPrepare(LOOK, MOMENT.el, MOMENT);
   if (want && want !== 'param') {
     try {
       const photo = MOMENT && MOMENT.photo && !params.get('sky') ? MOMENT.photo : (params.get('skyphoto') || null);
@@ -95,6 +124,15 @@ const GROUND_SHADE = (MOMENT && LOOK.MOMENT.GROUND_SHADE && params.get('groundsh
 // window rows). v2PxD = (that scale) - 1, so a material that never gets the uniform set (0) is unchanged.
 for (const id of Object.keys(THREE.ShaderLib)) if (THREE.ShaderLib[id].uniforms) THREE.ShaderLib[id].uniforms.v2PxD = { value: 0 };
 THREE.ShaderChunk.common += `
+ // Live camera exposure for absolute sources in the local interiors.
+ // HDR reflection probes are scene-referred and do not tone-map.
+ #ifdef TONE_MAPPING
+   #define v2NightRadiance (1.0/max(1.0,abs(toneMappingExposure)))
+ #elif defined(V2_MIRROR_RADIANCE)
+   #define v2NightRadiance V2_MIRROR_RADIANCE
+ #else
+   #define v2NightRadiance 1.0
+ #endif
 uniform float v2PxD;
 #define fwidth(x) (fwidth(x) * (1.0 + v2PxD))
 #define dFdx(x) (dFdx(x) * (1.0 + v2PxD))
@@ -103,6 +141,25 @@ uniform float v2PxD;
 `;
 THREE.ShaderChunk.map_fragment = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, v2LodBias )');
 const GROUND_LIT = GROUND_SHADE && params.get('groundlit') !== '0';
+// Soft dusk is opt-in and independent of ambient occlusion. All
+// incident and reflected light stays in scene units until the final draw.
+const late=params.get('twilight')==='1' && MOMENT && !REAL_SKY && !matchMedia(PHONE_QUERY).matches;
+const twilight=late?THREE.MathUtils.smoothstep(MOMENT.el,-12.9,-8.3)*(1.-THREE.MathUtils.smoothstep(MOMENT.el,-.4,4.4)):0;
+if(twilight>.001){
+ THREE.ShaderChunk.common+='\n#define UT_BLUE '+twilight.toFixed(4)+'\n';
+ THREE.ShaderChunk.tonemapping_fragment=`
+ #if defined(TONE_MAPPING) && defined(UT_BLUE) && (defined(STANDARD)||defined(LAMBERT)||defined(PHONG))
+  {
+   float lum=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722))*toneMappingExposure;
+   float mid=toneMappingExposure<0.?0.:1.-smoothstep(.011,.21,lum);
+   gl_FragColor.rgb*=1.+vec3(1.28,1.55,1.721)*UT_BLUE*mid;
+  }
+ #endif
+ `+THREE.ShaderChunk.tonemapping_fragment;
+}
+HR.hourWindows(THREE, THREE.ShaderLib);
+const streetPools=await streetLight(THREE,params,MOMENT?.el,matchMedia(PHONE_QUERY).matches);
+const groundRadius=params.get('bounce')==='1';
 const groundLit = { rt: null, white: null, bake: null, bakes: 0 };
 if (GROUND_LIT) {
   groundLit.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); groundLit.white.needsUpdate = true;
@@ -115,6 +172,11 @@ THREE.Material.prototype.onBeforeRender = function (r) {
   const u = r.properties.get(this).uniforms;
   if (!u) return;
   if (u.v2PxD) u.v2PxD.value = PX.d;
+  HR.hourBind(THREE, u);
+  if(streetPools && u.v2Pools && u.v2PoolPower){
+    u.v2Pools.value=streetPools.value;
+    u.v2PoolPower.value=streetPools.power;
+  }
   if (groundLit.rt && u.v2GroundLit && u.v2GroundLit.value !== groundLit.rt.texture) u.v2GroundLit.value = groundLit.rt.texture;
 };
 if (GROUND_SHADE) {
@@ -136,7 +198,7 @@ ${GROUND_LIT ? 'uniform sampler2D v2GroundLit;' : ''}
     { vec3 v2r = ${r};
       if ( v2r.y < ${fx(-0.05 * L)} ) {
         vec2 v2s = v2sp + min( v2p.y / -v2r.y, ${fx(GM / L)} ) * ( v2M[ 0 ].xy * v2r.x + v2M[ 2 ].xy * v2r.z );
-        v2dark += 1.0 - ( ( v2s.x >= 0.0 && v2s.x <= 1.0 && v2s.y >= 0.0 && v2s.y <= 1.0 ) ? textureLod( v2GroundLit, v2s, 0.0 ).r : 1.0 ); v2n0 += 1.0;
+        v2dark += 1.0 - ( ( v2s.x >= 0.0 && v2s.x <= 1.0 && v2s.y >= 0.0 && v2s.y <= 1.0 ) ? textureLod( v2GroundLit, v2s, ${groundRadius?'bounceLevel':'0.0'} ).r : 1.0 ); v2n0 += 1.0;
       } }`;
   }).join('');
   THREE.ShaderChunk.lights_fragment_maps = GROUND_LIT ? `
@@ -150,6 +212,12 @@ ${GROUND_LIT ? 'uniform sampler2D v2GroundLit;' : ''}
     vec3 v2t1 = normalize( cross( v2d, abs( v2d.y ) > 0.9 ? vec3( 1.0, 0.0, 0.0 ) : vec3( 0.0, 1.0, 0.0 ) ) ), v2t2 = cross( v2d, v2t1 );
     mat4 v2M = directionalShadowMatrix[ 0 ];
     vec2 v2sp = v2M[ 0 ].xy * v2p.x + v2M[ 2 ].xy * v2p.z + v2M[ 3 ].xy;
+    // A pixel high over the street receives light from a broader area.
+    // Project an approximately 0.55h patch into the map, accounting for
+    // the sun camera's scale. Blend levels continuously during motion.
+    ${groundRadius?`
+    float surfaceRate = max(length(v2M[0].xy),length(v2M[2].xy)) * float(textureSize(v2GroundLit,0).x);
+    float bounceLevel = log2(max(1., surfaceRate*.55*v2p.y));`:''}
     float v2dark = 0.0, v2n0 = 0.0;${tapsLit}
     v2dark /= max( v2n0, 1.0 );
     vec3 v2up = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
@@ -196,14 +264,23 @@ ${GROUND_LIT ? 'uniform sampler2D v2GroundLit;' : ''}
 // The haze (LOOK.HAZE_*), for every lit material: the old app's exponential day haze instead of three.js's linear fog. three.js
 // mixes fog into the colour AFTER tone mapping and the output encoding, so the haze colour gets the same tone map and encoding
 // here, and the far city meets the sky dome (drawn through the same two steps) at exactly the dome's colour.
+// BUT three.js (r186, refreshFogUniforms) hands `fogColor` over ALREADY in the program's output colour space: sRGB when it draws
+// to the screen, linear into a render target. So on the screen path the haze was encoded twice: a 0.5 grey haze came out 223, not
+// 188 (measured 2026-12-16, fog set to 0 / 0.5 / 1 at the Lady Bird Lake camera, 2560 x 1300 at ratio 1), every hazed thing was
+// paler than the sky it melts into, and the far ground drew a white line above the horizon. The fog colour is taken back to
+// linear first. `linearToOutputTexel(0.5) > 0.6` is true exactly when the output is sRGB, i.e. when three.js encoded it.
+// ?hazeenc=0: the old double encoding (an A/B).
+const HAZE_DECODE = params.get('hazeenc') !== '0';
 THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
   float hazeK = ${LOOK.HAZE_MAX.toFixed(4)} * (1.0 - exp(-vFogDepth / ${LOOK.HAZE_DIST_M.toFixed(1)}));
   hazeK = mix(hazeK, 1.0, smoothstep(${LOOK.HAZE_EDGE_M[0].toFixed(1)}, ${LOOK.HAZE_EDGE_M[1].toFixed(1)}, vFogDepth));
+  vec3 fogLin = fogColor;${HAZE_DECODE ? `
+  if (linearToOutputTexel(vec4(0.5)).r > 0.6) fogLin = sRGBTransferEOTF(vec4(fogColor, 1.0)).rgb;` : ''}
   #ifdef TONE_MAPPING
-    vec3 hazeC = toneMapping(fogColor);
+    vec3 hazeC = toneMapping(fogLin);
   #else
-    vec3 hazeC = fogColor;
+    vec3 hazeC = fogLin;
   #endif
   hazeC = linearToOutputTexel(vec4(hazeC, 1.0)).rgb;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, hazeK);
@@ -218,7 +295,9 @@ export const VIEW = {
   FAR_M: 16000,
   MIN_DISTANCE_M: 25,          // flyTo (the ?panel=1 planner) keeps at least 4x this from its target
   MAX_DISTANCE_M: 5200,
-  BOUNDS: { minX: -2600, maxX: 2600, minZ: -2000, maxZ: 4200 },   // the camera's eye stays inside this (campus, West Campus, downtown)
+  BOUNDS: params.get('north') === '1'
+    ? { minX: -11350, maxX: 11500, minZ: -13450, maxZ: 13750 }
+    : { minX: -2600, maxX: 2600, minZ: -2000, maxZ: 4200 },
   START: { target: [-260, 0, 60], distance: 1350, polarDeg: 56, azimuthDeg: 28 },   // ?intro=0 (the verify scripts), and where the flight stops if it is cut short
   FLY_MS: 1100,
 };
@@ -268,6 +347,7 @@ const STEADY_ON = !GLIDE.ON && steadyProbe.can && (params.has('steady') ? params
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY.MSAA && !STEADY_ON && !GLIDE.ON, powerPreference: 'high-performance',
     reversedDepthBuffer: params.get('revdepth') !== '0' });
+  renderer.noisePicture = params.get('opus') === '1' && params.get('nz') !== '0';   // (22 Dec) one small picture for all noise patterns: tools/patch-waitless.mjs
 } catch (e) {
   status('This map needs WebGL 2, which this browser does not offer.');
   throw e;
@@ -291,19 +371,27 @@ if (params.get('zsort') !== '0') {
   };
   const nearFirst = (a, b) => (a.groupOrder !== b.groupOrder ? a.groupOrder - b.groupOrder : a.renderOrder !== b.renderOrder ? a.renderOrder - b.renderOrder : (nearSide(a) - nearSide(b)) || a.id - b.id);
   renderer.setOpaqueSort(nearFirst);
+  speed.nearFirst = zMode === 2;
   window.__v2setZSort = (m) => { zMode = m; zFrame += 2; renderer.setOpaqueSort(m ? nearFirst : null); };   // (a test handle: 0 = three.js's own order)
   zStamp = (cam) => { zFrame++; zc.setFromMatrixPosition(cam.matrixWorld); };
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+const lens = params.get('lens')==='1' && MOMENT && (MOMENT.el>9 || HR.hourLens()) && !REAL_SKY?.photo;
 // 'standard': Blender's Standard view (exposure, then the sRGB curve) below LOOK.TONE_SHOULDER, and above it the highlight
 // roll-off of Khronos PBR Neutral, WITHOUT Neutral's dark offset (which subtracts the darkest channel from dark colours and turned
 // every shade navy). Shade and mid-tones are exactly the Blender renders'; a sunlit white roof rolls off instead of clipping flat.
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
 vec3 CustomToneMapping( vec3 color ) {
-  const float S = ${LOOK.TONE_SHOULDER.toFixed(4)};
+  const float S = ${(lens ? (OPUS_LOOK ? .52 : .39) : LOOK.TONE_SHOULDER).toFixed(4)};
   const float Desaturation = 0.15;
   color *= toneMappingExposure;${MOMENT && (MOMENT.sat ?? 1) !== 1 ? `
   color = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, ${(+MOMENT.sat).toFixed(4)}), 0.0);   // the photo camera's saturation (moment)` : ''}
+  ${lens?`
+  float y709=dot(color,vec3(.2126,.7152,.0722));
+  color=mix(vec3(y709),color,.944);
+  color*=mix(.84,1.026,smoothstep(.018,.31,y709));
+  color+=vec3(.0021,.0027,.0032)*(1.-smoothstep(.005,.07,y709));
+  `:''}
   float peak = max( color.r, max( color.g, color.b ) );
   if ( peak < S ) return color;
   float d = 1. - S;
@@ -313,11 +401,48 @@ vec3 CustomToneMapping( vec3 color ) {
   return mix( color, vec3( newPeak ), g );
 }`);
 renderer.toneMapping = { standard: THREE.CustomToneMapping, agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping, neutral: THREE.NeutralToneMapping, none: THREE.NoToneMapping }[LOOK.TONE_MAPPING] ?? THREE.AgXToneMapping;
+renderer.oneWayOut = params.get('oneform') !== '0' && params.get('opus') === '1' && renderer.toneMapping !== THREE.NoToneMapping;   // the river's mirror draws with the screen's own programs (vendor/three, tools/patch-oneout.mjs)
 renderer.toneMappingExposure = LOOK.EXPOSURE;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
+speed.scene = scene;   // (opus/speed.js)
+// (22 Dec) never wait for a card program: a thing whose program is not built yet is left out, and drawn as soon as it is (tools/patch-waitless.mjs). ?waitless=0 = the old way
+const waitless = params.get('opus') === '1' && params.get('waitless') !== '0' && renderer.extensions.has('KHR_parallel_shader_compile') ? {scene, pending: new Set(), budget: 1, at: 0, building: new Set(), most: 2, full: false, turn: 1, missed: 0, tick: 1, shade: false, force: false, heard: 0, heardAt: 0} : null;   // (tick: goes on when it makes sense to ask again for what waits)
+renderer.waitless = waitless; globalThis.__waitless = waitless;
+if (waitless) startWarm(renderer);   // (opus/warm.js: all the programs of the city, built behind the loading screen)
+if (waitless) renderer.debug.checkShaderErrors = params.get('shcheck') === '1';   // to ask for the error text of each program makes the page wait for the card (8 s in all); only the tests need it
+// The laptop has one power budget: with 6 programs built at once its processor fell to a quarter of its speed and a picture took 80 ms, with 1 it took 25.
+// So: 4 at once behind the loading screen, 2 at rest, 1 while the camera moves. ?most=6: always so many.
+const MOST = +params.get('most') || 0, CORES = navigator.hardwareConcurrency || 4;
+// (23 Dec) What a visitor would see as a hole is never left out because others are being built: the photograph on the ground, the plain ground under it, the far land, water, sky, streets and
+// walks (material.v2must: three.js getProgram, lateReady). In 5 of 14 visits the ground was missing for 3 to 15 s after the loading screen: one slow program that was not in the list held it back.
+const MUST = /^(aerial |horizon land|water|ribbon |near |opus (street base|plazas|pools))/;
+function mustShow() {
+  const set = (m) => { for (const q of Array.isArray(m) ? m : [m]) if (q) q.v2must = true; }, all = (o, on) => { on = on || MUST.test(o.name); if (on && o.material) set(o.material); if (!tiles || o !== tiles.group) for (const c of o.children) all(c, on); };
+  set(ground.material); set(dome.material); for (const o of scene.children) all(o, false);
+}
+const inUse = (m) => { const p = renderer.properties.get(m).currentProgram; return !!p && !!p.used && p.used(); };
+// has the ground really been drawn? (the photograph; without its index, or without one picture of it, the plain ground)
+function groundIn() {
+  const g = window.__v2ground ? window.__v2ground.stats() : null, L = scene.getObjectByName('aerial ground')?.children || [];
+  if (!g || g.failed || (!L.length && g.localFail > 0 && !g.localOk)) return inUse(ground.material);
+  return L.some((m) => m.visible && m.count !== 0 && inUse(m.material));
+}
+let skyTry = 0;
+function waitlessStep(now) {
+  waitless.most = MOST || (warmBusy() ? 1 : veilUp ? Math.max(2, Math.min(4, CORES >> 2)) : wasMoving ? 1 : 2);
+  if (skyDue !== null && now - skyTry > 150) { skyTry = now; skyIn(); }
+  for (const p of waitless.building) if (p.program === undefined || p.used() || p.isReady()) waitless.building.delete(p);
+  const got = globalThis.__warm ? globalThis.__warm.ready : 0;   // (one more of the list is ready: who had no room may ask again)
+  if (waitless.full && (waitless.building.size < waitless.most || (got !== waitless.heard && now - waitless.heardAt > 300))) { waitless.heard = got; waitless.heardAt = now; waitless.full = false; waitless.turn++; again(); }
+  if (waitless.budget < 1) again();   // (one was new in the last picture: the next one may come)
+  waitless.budget = veilUp && VEIL_MS ? 8 : 1; if (!waitless.pending.size || now - waitless.at < 120) return; waitless.at = now; let any = false;
+  for (const p of waitless.pending) { if (p.program === undefined || p.used()) waitless.pending.delete(p); else if (p.isReady()) { waitless.pending.delete(p); any = true; } }
+  if (any) again();
+  function again() { waitless.tick++; dirty = true; if (waitless.shade) { waitless.shade = false; sun.shadow.needsUpdate = true; } }
+}
 if (zStamp) scene.onBeforeRender = (r, sc, cam) => zStamp(cam);   // (the first hook in the chain; ground.js, trees.js and street.js add theirs over it)
 const camera = new THREE.PerspectiveCamera(VIEW.FOV_DEG, 1, VIEW.NEAR_M, VIEW.FAR_M);
 
@@ -363,20 +488,42 @@ const lin255 = (c) => { const k = new THREE.Color().setRGB(c[0] / 255, c[1] / 25
 const STOPS = LOOK.SKY_STOPS.map(([z, c]) => [z, lin255(c)]);
 const sunRGB = LOOK.SUN_STRENGTH.map((v) => v * LOOK.LIGHT_B.sun);
 const sunMax = Math.max(...sunRGB);
-function skyMaterial(scale, below, glow, stops = STOPS) {
+// The default sky's clouds (LOOK.DAY_CLOUDS, ?clouds=COVER, ?cloudlit=LIT): the visible dome only. Lit by Light B's sun (its real
+// strength, in the dome's own units) with a moment's cloud phase and ambient (LOOK.MOMENT.CLOUDS: G, AMBIENT, BASE_DARK) from the dome's sky.
+const DAY_CLOUDS = { ...LOOK.DAY_CLOUDS, ...(params.get('clouds') != null ? { COVER: +params.get('clouds') } : {}),
+  ...(params.get('cloudlit') != null ? { LIT: +params.get('cloudlit') } : {}) };
+function cloudUniforms(stops) {
+  const C = DAY_CLOUDS, K = LOOK.MOMENT.CLOUDS, T = coverThreshold({ COVER: C.COVER, SOFT: C.SOFT, OCTAVES: C.OCTAVES });
+  const at = (z) => { let c = stops[0][1]; for (let i = 1; i < stops.length; i++) if (z > stops[i - 1][0]) { const t = Math.min(1, (z - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])); c = stops[i - 1][1].map((v, k) => v + (stops[i][1][k] - v) * t); } return c; };
+  const mean = [0, 0, 0];
+  for (let i = 0; i < 64; i++) { const c = at((i + 0.5) / 64); for (let k = 0; k < 3; k++) mean[k] += c[k] / 64; }   // over the upper half, by solid angle
+  return {
+    sA: { value: new THREE.Vector4(C.ALT_M, C.SIZE_M, T, C.SOFT) }, sB: { value: new THREE.Vector4(C.OFFSET[0], C.OFFSET[1], C.OCTAVES, C.COVER) },
+    sC: { value: new THREE.Vector4(C.SHADE, C.STEP_M, C.HAZE_M, C.OPACITY) }, cSun: { value: new THREE.Vector3(...sunRGB.map((v) => (v / Math.PI) * C.LIT)) },
+    cK: { value: new THREE.Vector4(1, C.SILVER, K.G, K.AMBIENT) }, cBase: { value: K.BASE_DARK }, skyMean: { value: new THREE.Vector3(...mean) },
+  };
+}
+function skyMaterial(scale, below, glow, stops = STOPS, clouds = false) {
+  clouds = clouds && DAY_CLOUDS.COVER > 0;
   return new THREE.ShaderMaterial({
     name: 'v2-sky',
     uniforms: {
       sines: { value: stops.map((s) => s[0]) }, cols: { value: stops.map((s) => new THREE.Vector3(...s[1])) },
       scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
       sunDir: { value: sunDir }, sunColor: { value: new THREE.Vector3(...sunRGB.map((v) => v / sunMax)) }, glow: { value: glow },
+      ...(clouds ? cloudUniforms(stops) : {}),
     },
-    defines: { N: STOPS.length, HAS_BELOW: below ? 1 : 0 },
+    defines: { N: STOPS.length, HAS_BELOW: below ? 1 : 0, CLOUDS: clouds ? 1 : 0 },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       uniform float sines[N]; uniform vec3 cols[N]; uniform vec3 scale, sunColor, sunDir, below; uniform float glow;
+      #if CLOUDS
+      uniform vec4 sA, sB, sC, cK; uniform vec3 cSun, skyMean; uniform float cBase;
+      ${cloudGLSL}
+      ${cloudShellGLSL}
+      #endif
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
@@ -385,6 +532,10 @@ function skyMaterial(scale, below, glow, stops = STOPS) {
         for (int i = 1; i < N; i++) {
           if (z > sines[i - 1]) c = mix(cols[i - 1], cols[i], clamp((z - sines[i - 1]) / (sines[i] - sines[i - 1]), 0.0, 1.0));
         }
+        #if CLOUDS
+        vec4 cl = v2cloudShell(d, cameraPosition, sA, sB, sC, normalize(sunDir), cSun, cK, cBase, skyMean);
+        c = mix(c, cl.rgb, cl.a);
+        #endif
         c *= scale;
         #if HAS_BELOW
         if (z < -0.01) c = below;
@@ -404,9 +555,10 @@ const domeScale = [LOOK.SKY_DOME_GAIN, LOOK.SKY_DOME_GAIN, LOOK.SKY_DOME_GAIN];
 const domeStops = STOPS.map((s, i) => (i < 2 ? [s[0], STOPS[2][1]] : s));
 // Only the part of the dome that can show is drawn: from straight up down to SKY_BELOW_DEG under the level line. The dome is drawn first,
 // over every pixel it covers, and the ground then covers all of it below the horizon: on the owner's Mac that hidden part was most of
-// the sky shader's 5 ms a frame at full resolution (measured 2026-11-11). The picture is the same. ?skyfull=1: the whole ball (an A/B).
+// the sky shader's 5 ms a frame at full resolution (measured 2026-11-11). The picture is the same.
+// (23 Dec) With ?opus=1 it is the whole ball again: .11 ms a picture on the laptop's card (opus-proof/bake/gf/dome-cost.js), and ground that is missing for any reason is haze and not a black hole. ?skyfull=0: cut.
 const SKY_BELOW_DEG = 6;
-const dome = new THREE.Mesh(new THREE.SphereGeometry(VIEW.FAR_M * 0.8, 48, 24, 0, Math.PI * 2, 0, params.get('skyfull') === '1' ? Math.PI : THREE.MathUtils.degToRad(90 + SKY_BELOW_DEG)), skyMaterial(domeScale, null, LOOK.SKY_SUN_GLOW * LOOK.SKY_DOME_GAIN, domeStops));
+const dome = new THREE.Mesh(new THREE.SphereGeometry(VIEW.FAR_M * 0.8, 48, 24, 0, Math.PI * 2, 0, (params.get('skyfull') ?? (params.get('opus') === '1' ? '1' : '0')) === '1' ? Math.PI : THREE.MathUtils.degToRad(90 + SKY_BELOW_DEG)), skyMaterial(domeScale, null, LOOK.SKY_SUN_GLOW * LOOK.SKY_DOME_GAIN, domeStops, true));
 dome.renderOrder = -10; dome.frustumCulled = false;
 scene.add(dome);
 // fog = the dome's horizon, in the same (pre tone map) units
@@ -419,9 +571,24 @@ const groundIrr = sunRGB.map((v, i) => v * Math.sin(THREE.MathUtils.degToRad(LOO
 const bounce = groundIrr.map((e) => (LOOK.LIGHT_B.ground * e) / Math.PI);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
+// (23 Dec) The environment light has a sharp level and rougher ones, each drawn from the one before by ONE program (PMREMGGXConvolution). three.js asks for it in the same moment as it needs it, so with
+// waitless (22 Dec) it was never ready and the rough levels stayed empty: glass and matt walls mirror less sky. The whole look since then was judged and approved like that; with the levels drawn the
+// tower glass is a bright blue (opus-proof/bake/gf/ab/c2.jpg). But a faster computer, or a browser that waits for its programs, would have drawn them. So with ?opus=1 they are left empty on purpose,
+// the same everywhere, and the slow program is not built at all (it also held the ground back, see mustShow). ?skyrough=1: with all levels, and the loading screen waits for them (skyIn).
+const SKY_ROUGH = params.get('skyrough') === '1' || params.get('opus') !== '1'; let skyDue = null;
+if (!SKY_ROUGH) pmrem._applyPMREM = () => {};
+function skyIn(wait = false) {
+  if (skyDue === null) return true; if (skyDue.texture !== scene.environment) { skyDue = null; return true; }
+  const rt = skyDue, old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), lvl = renderer.getActiveMipmapLevel(), n = waitless.missed; pmrem._ggxMaterial.v2must = true;
+  if (wait) renderer.waitless = null;
+  pmrem._applyPMREM(rt); renderer.waitless = waitless; rt.scissorTest = false; rt.viewport.set(0, 0, rt.width, rt.height); rt.scissor.set(0, 0, rt.width, rt.height); renderer.setRenderTarget(old, face, lvl);
+  if (waitless.missed === n) { skyDue = null; dirty = true; timings.sky = Math.round(performance.now()); }
+  return skyDue === null;
+}
 function envFrom(mat) {
   const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), mat));
-  const rt = pmrem.fromScene(s, 0, 1, 1000);
+  const n = waitless ? waitless.missed : 0, rt = pmrem.fromScene(s, 0, 1, 1000);
+  if (waitless && SKY_ROUGH) skyDue = waitless.missed !== n ? rt : null;
   mat.dispose();
   return rt.texture;
 }
@@ -478,7 +645,6 @@ function setShadowExtent(rung) {
 }
 // The point the shadow box follows (LOOK.SHADOW_AIM). The flycam's focus is a GROUND point at most FOCUS_PITCH_DEG's lead ahead: at a
 // person's eye height that is ~10 m in front of the feet, so the box (90 m at that distance) never reached a tower 200 m away, and the
-// tower drew with no sun shadow at all: lit loggias, lit undersides of its overhangs (measured at the owner's photo IMG_1778's
 // camera, 2026-10-25: balcony recesses 127 grey in the app, 51 in Blender under the same light). With the aim, the box follows the
 // first building (the collision field: plain extrusions and Blender tops) or ground that the middle of the view meets, and is sized by
 // its distance, ONLY when that is farther than the flycam's focus: a view that looks down at the ground (every aerial) keeps its box
@@ -530,11 +696,31 @@ scene.add(sun, sun.target);
 // the mirror environment (x LIGHT_B.mirror), the diffuse light probe ((the lighting sky x SKY_GAIN x LIGHT_B.sky + the bounce) - the
 // mirror sky), the ground's bounce (the moment's sun on the ground + its sky, x LIGHT_B.ground) and the sun's colour and strength.
 let momentNow = null, momentTex = null;
+let waterLight = [1, 1, 1];   // the light on level ground relative to Light B's, per channel (water.js: the lake's body follows it)
+// Camera and environment take the same scattering field. The diffuse
+// probe still integrates the parametric sky to avoid pumping the exposure.
+async function fetchEveningClouds(){
+ if(!MOMENT||REAL_SKY||MOMENT.el>=5||MOMENT.el<=-15||(params.get('afterglow')!=='1'&&!HR.HOURS))return null;
+ try{
+  const r=await fetch(new URL('./north/afterglow.bin.gz',import.meta.url));
+  if(!r.ok)throw Error('missing evening clouds');
+  let b=new Uint8Array(await r.arrayBuffer());
+  if(b[0]===31&&b[1]===139)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  if(b.byteLength!==4096*1024*4)throw Error('wrong size');
+  const a=new THREE.DataTexture(b,4096,1024,THREE.RGBAFormat,THREE.UnsignedByteType);
+  a.wrapS=THREE.RepeatWrapping;a.wrapT=THREE.ClampToEdgeWrapping;
+  a.minFilter=THREE.LinearMipmapLinearFilter;a.magFilter=THREE.LinearFilter;
+  a.generateMipmaps=true;a.needsUpdate=true;
+  return a;
+ }catch(e){console.warn('Dusk clouds unavailable',e);return null}
+}
+const eveningClouds=await fetchEveningClouds();
 function momentMaterial(M, scale, below, glow) {
   const C = M.C, N = M.night, sMax = Math.max(...M.sunRGB, 1e-9);
   return new THREE.ShaderMaterial({
     name: 'v2-moment-sky',
     uniforms: {
+      duskField: {value:eveningClouds}, solarAltitude:{value:M.el},
       tab: { value: momentTex }, scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
       sunDir: { value: new THREE.Vector3(...M.sunDir) }, sunXZ: { value: new THREE.Vector2(...M.sunXZ) }, glow: { value: glow },
       sunColor: { value: new THREE.Vector3(...M.sunRGB.map((v) => (sMax > 1e-6 ? v / sMax : 0))) },
@@ -544,11 +730,15 @@ function momentMaterial(M, scale, below, glow) {
       cK2: { value: new THREE.Vector2(C.BASE_DARK, C.OPACITY) }, skyMean: { value: new THREE.Vector3(...M.skyMean) },
       nightK: { value: M.nightK }, nZen: { value: new THREE.Vector3(...N.ZENITH) }, nGlow: { value: new THREE.Vector3(...N.GLOW) }, nGS: { value: N.GLOW_SINE },
     },
-    defines: { NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0 },
+    defines: { DUSK_CLOUDS:eveningClouds?1:0, NPHI: SKY_TABLE.NPHI.toFixed(1), NEL: SKY_TABLE.NEL.toFixed(1), HAS_BELOW: below ? 1 : 0 },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
+      #if DUSK_CLOUDS
+      uniform sampler2D duskField;
+      uniform float solarAltitude;
+      #endif
       uniform sampler2D tab; uniform vec3 scale, below, sunDir, sunColor, cSun, skyMean, nZen, nGlow; uniform vec2 sunXZ, cH, cK2;
       uniform vec4 cA, cB, cK; uniform float glow, nightK, nGS;
       varying vec3 vDir;
@@ -569,6 +759,31 @@ function momentMaterial(M, scale, below, glow) {
           vec3 cc = cSun * (cK.x + cK.y * hg) * (1.0 - cK2.x * den) + cK.w * skyMean;
           c = mix(c, cc, den * cK2.y);
         }
+        #if DUSK_CLOUDS
+        {
+          vec2 dir=d.xz/max(.00001,h);
+          float az=atan(dot(dir,vec2(-sunXZ.y,sunXZ.x)),dot(dir,sunXZ));
+          vec2 tc=vec2(.5+az/(2.*V2PI),asin(clamp(d.y,0.,1.))*(2./V2PI));
+          // Avoid a blurred vertical stripe across the azimuth wrap.
+          vec2 dx=dFdx(tc),dy=dFdy(tc);
+          dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
+          vec4 air=textureGrad(duskField,tc,dx,dy);
+          float hzn=smoothstep(.014,.18,d.y);
+          float direct=smoothstep(-10.,-2.1,solarAltitude);
+          float towards=smoothstep(-.85,.93,cphi);
+          float q=clamp(smoothstep(-15.,-10.,solarAltitude)*(1.-smoothstep(.25,5.,solarAltitude)),0.,1.);
+          float cool=smoothstep(-11.,-7.5,solarAltitude)*(1.-smoothstep(-5.,-.9,solarAltitude));
+          float y=max(0.,dot(c,vec3(.23,.67,.1)));
+          vec3 blue=vec3(.218,.455,1.006);
+          vec3 tint=mix(c,y*blue,cool*(.39+.39*hzn));
+          vec3 bank=y*(vec3(.194,.218,.378)*air.r+vec3(.532,.588,.796)*air.b);
+          vec3 fire=y*mix(vec3(.292,.337,.52),vec3(2.38,.824,.317),direct)*mix(.53,1.4,towards);
+          vec3 clouds=tint*(1.-air.r)+bank+fire*air.g;
+          vec3 veil=mix(vec3(.798,.845,1.172),vec3(1.64,1.022,.911),towards*direct);
+          clouds=mix(clouds,y*veil,air.a*(1.-air.r)*.38);
+          c=mix(c,clouds,q*smoothstep(.005,.119,d.y));
+        }
+        #endif
         c *= scale;
         #if HAS_BELOW
         if (d.y < -0.01) c = below;
@@ -583,6 +798,29 @@ function momentMaterial(M, scale, below, glow) {
   });
 }
 // the sky in direction d, as one of the three uses sees it (JS, for the probe): 'light' | 'mirror'
+// LOOK.MOMENT.NIGHT_SKY_SEEN at a sun elevation (deg): 1 above its first point, log-interpolated between points, its last value below
+function nightSkySeen(el) {
+  const T = LOOK.MOMENT.NIGHT_SKY_SEEN || [];
+  if (!T.length || el >= T[0][0]) return 1;
+  for (let i = 1; i < T.length; i++) if (el >= T[i][0]) { const t = (el - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return Math.exp(Math.log(T[i - 1][1]) * (1 - t) + Math.log(T[i][1]) * t); }
+  return T[T.length - 1][1];
+}
+// The library's clear-afternoon dome has a much darker blue response than
+// the architecture photographs. Fit the visible aerial perspective independently
+// of the irradiance and specular probes. This controls the display only.
+const clearSky = {
+  horizon:[2.82,3.49,4.25], upper:[1.21,2.92,4.48],
+  between:[.025,.252], angle:[12,31], high:[.39,.86], highGain:[1.52,2.48,3.12],
+};
+const daylightAmount = {value:0};
+let daytimeGain=params.get('daylight')==='1'?1:0, daylightGate=0, fogReference;
+function setDaylightBalance(value){
+  if(Number.isFinite(value))daytimeGain=THREE.MathUtils.clamp(value,0,1.1);
+  const k=daytimeGain*daylightGate;
+  daylightAmount.value=k;
+  if(fogReference)scene.fog.color.setRGB(...fogReference.map((x,c)=>x*(1+k*(clearSky.horizon[c]-1))),THREE.LinearSRGBColorSpace);
+  return {ready:!!fogReference,gain:k};
+}
 function applyMoment(spec) {
   const M = buildMoment(spec, LOOK, ORIGIN, lin255);
   momentNow = M;
@@ -611,7 +849,7 @@ function applyMoment(spec) {
   if (R) {
     setAnisotropy(R, renderer);
     const sunAtEl = (el) => { const T = sunTransmittance(el, M.haze); return M.sunB.map((v, c) => (M.ref.T[c] > 0 ? (v * T[c]) / M.ref.T[c] : 0)); };
-    placeRealSky(R, M, sunAtEl, M.ref.LIGHT, levelE(skyVals), M.exposure, LOOK.MOMENT.REAL.FIT_SLOPE_MAX);
+    placeRealSky(R, M, sunAtEl, M.ref.LIGHT * HR.hourSkyCast(R.name), levelE(skyVals), M.exposure, LOOK.MOMENT.REAL.FIT_SLOPE_MAX);
     skyVals = dirs.map((d) => (d[1] >= -0.01 ? realAt(R, [d[0], Math.max(d[1], 0), d[2]]) : null));
   }
   // The LIGHT a real sky casts is the visible sky with Light B's own chroma relation: Light B lights with its sky stops x SKY_GAIN
@@ -627,17 +865,33 @@ function applyMoment(spec) {
   const groundE = M.sunRGB.map((v, c) => v * sinEl + Esky[c]);
   const bounceM = groundE.map((e) => (LOOK.LIGHT_B.ground * e) / Math.PI);
   const groundEB = sunRGB.map((v, c) => v * Math.sin(THREE.MathUtils.degToRad(LOOK.MOMENT.REF.EL)) + Math.PI * 0.5 * (zenithAvg[c] + STOPS[3][1][c] * skyLightScale[c]));
+  // a moment with no exposure of its own exposes like a phone camera (LOOK.MOMENT.AUTO_EXPOSURE; not with a real captured sky, whose
+  // fit above has already used the exposure)
+  if (M.spec.exposure == null && !R && LOOK.MOMENT.AUTO_EXPOSURE > 0) M.exposure = Math.max(1, LOOK.MOMENT.AUTO_EXPOSURE / Math.max(groundE[1], 1e-9));
+  M.exposure = HR.hourExposure(M.exposure, groundE[1], R && R.photo);
   const groundMirror = LOOK.GROUND_MIRROR.map((v, c) => v * groundE[c] / groundEB[c]);
+  waterLight = groundE.map((e, c) => e / groundEB[c]);
+  // the sky as SEEN (the dome and the haze, which is the sky's colour at a distance) darkens after dusk; the light it casts above does
+  // not, nor the mirror image (in three.js the environment also lights a wall's diffuse: dimmed, the walls went dark with the sky)
+  const skyBoost=lens?HR.hourBoost(2.05,skyAtM,.645*OPUS_GRADE.EXPOSURE):1.;
+  const seen = R || params.get('nightsky') === '0' ? 1 : nightSkySeen(M.el);
+  M.skySeen = seen;
   const fog = [0, 0, 0];
   for (let i = 0; i < 64; i++) { const a = (i / 64) * 2 * Math.PI, s = skyAtM([Math.cos(a) * 0.9998, LOOK.MOMENT.REAL.FOG_SINE, Math.sin(a) * 0.9998]); for (let c = 0; c < 3; c++) fog[c] += s[c] / 64; }
-  scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN), THREE.LinearSRGBColorSpace);
+  scene.fog.color.setRGB(...fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), THREE.LinearSRGBColorSpace);
+  fogReference=scene.fog.color.toArray().map(x=>x*(lens?1.34:1));
+  daylightGate=R && !R.photo && R.name==='clear_afternoon' ?
+    THREE.MathUtils.smoothstep(M.el,...clearSky.angle) : 0;
+  setDaylightBalance();
   // the visible dome (its horizon below the level line = the fog), the mirror environment, the diffuse probe
   const old = dome.material;
   const mat = R ? (sc, below, glow) => realMaterial(R, M, sc, below, glow) : (sc, below, glow) => momentMaterial(M, sc, below, glow);
-  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale, fog.map((v) => v * LOOK.SKY_DOME_GAIN), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN);
+  dome.material = SKY_KEY ? skyKeyMaterial() : mat(domeScale.map((v) => v * seen * skyBoost), fog.map((v) => v * LOOK.SKY_DOME_GAIN * seen), (R ? LOOK.MOMENT.REAL.DISC_GLOW : LOOK.MOMENT.SKY_GLOW) * LOOK.SKY_DOME_GAIN);
+  if(R && dome.material.uniforms.v2Day)dome.material.uniforms.v2Day=daylightAmount;
+  HR.hourHaze(THREE, M, skyAtM, domeScale.map((v) => v * seen * skyBoost)); if (HR.HAZE_NUM) renderer.hazeNumbers = HR.hazeNumbers; HR.hourDome(dome.material);
   old.dispose();
   if (scene.environment) scene.environment.dispose();
-  scene.environment = envFrom(mat(mirrorScale, groundMirror, 0));
+  scene.environment = envFrom(HR.hourMirror(mat(mirrorScale, groundMirror, 0), mirrorScale));
   const sh = new THREE.SphericalHarmonics3(), basis = new Array(9).fill(0), v = new THREE.Vector3(), add = new THREE.Vector3();
   dirs.forEach((d, k) => {
     const S = skyVals[k];
@@ -646,10 +900,10 @@ function applyMoment(spec) {
     add.set(Math.max(0, L[0] - Mi[0]), Math.max(0, L[1] - Mi[1]), Math.max(0, L[2] - Mi[2]));
     for (let b = 0; b < 9; b++) sh.coefficients[b].addScaledVector(add, basis[b] * d[3]);
   });
-  diffuseProbe.sh.copy(sh);
-  renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure;
+  diffuseProbe.sh.copy(sh); if (lens && OPUS_LOOK) diffuseProbe.intensity = 1 + (OPUS_GRADE.SKY_FILL - 1) * THREE.MathUtils.smoothstep(M.el, 2, 14);
+  renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure * (lens ? .645 * (OPUS_LOOK ? OPUS_GRADE.EXPOSURE : 1.) : 1.);
   sun.shadow.needsUpdate = true;   // (the caller redraws: at load the frame loop is not set up yet)
-  return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
+  return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, groundEB, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
     real: R ? { name: R.name, calib: R.calib, k: R.k, fit: R.fit, photo: !!R.photo, photoScale: R.photo ? R.photo.scale : null, Esky, lightSat: sB * LOOK.MOMENT.REAL.LIGHT_SAT } : null };
 }
 // Light B's sky -> light chroma relation (see applyMoment): s with grey(E) + s (E - grey(E)) ~ the colour of E x SKY_GAIN, over the stops' irradiance
@@ -677,7 +931,7 @@ function realMaterial(R, M, scale, below, glow) {
   return new THREE.ShaderMaterial({
     name: 'v2-real-sky',
     uniforms: {
-      ...realSkyUniforms(R), scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
+      v2Day: { value: 0 }, ...realSkyUniforms(R), scale: { value: new THREE.Vector3(...scale) }, below: { value: new THREE.Vector3(...(below || [0, 0, 0])) },
       sunDir: { value: new THREE.Vector3(...M.sunDir) }, glow: { value: M.el > 0 ? glow : 0 },
       sunColor: { value: new THREE.Vector3(...M.sunRGB.map((v) => (sMax > 1e-6 ? v / sMax : 0))) },
     },
@@ -688,6 +942,7 @@ function realMaterial(R, M, scale, below, glow) {
     fragmentShader: /* glsl */`
       uniform vec3 scale, below, sunDir, sunColor; uniform float glow;
       varying vec3 vDir;
+      uniform float v2Day;
       ${realSkyGLSL}
       void main() {
         vec3 d = normalize(vDir);
@@ -696,6 +951,16 @@ function realMaterial(R, M, scale, below, glow) {
         if (d.y < -0.01) c = below;
         #endif
         float s = max(dot(d, normalize(sunDir)), 0.0);
+        if(v2Day>0.){
+          vec3 horizon=vec3(${clearSky.horizon.join(',')});
+          vec3 upper=vec3(${clearSky.upper.join(',')});
+          vec3 mult=mix(horizon,upper,smoothstep(${clearSky.between.join(',')},d.y));
+          mult=mix(mult,vec3(${clearSky.highGain.join(',')}),smoothstep(${clearSky.high.join(',')},d.y));
+          float glowK=smoothstep(.51,.983,s)*smoothstep(.025,.38,d.y);
+          // White scattering in the direction of the sun loses chroma first.
+          mult=mix(mult,vec3(2.56,2.73,2.94),glowK);
+          c*=mix(vec3(1.),mult,v2Day);
+        }
         c += sunColor * glow * pow(s, 600.0) * 4.0;
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -704,7 +969,7 @@ function realMaterial(R, M, scale, below, glow) {
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
   });
 }
-if (MOMENT) applyMoment(MOMENT);
+if (MOMENT) { applyMoment(MOMENT); HR.hourFloods(THREE); }
 if (params.get('sun') === '0') sun.intensity = 0;   // diagnosis: the indirect light alone
 
 // The shadow map is drawn again only when it can change (QUALITY.SHADOW_CACHE). three.js's default redraws it on EVERY frame: every
@@ -720,6 +985,7 @@ const shadowStats = { redraws: 0, frames: 0, sigMs: 0, waited: 0 };
 const SHADOW_WAIT_MS = params.has('shadowwait') ? +params.get('shadowwait') : LOOK.SHADOW_MOVING_MIN_MS;
 let shadowWaits = false, shadowMovingNow = false;
 function casterSignature(root) {
+  if (speed.on) return speed.F.signature();   // (opus/speed.js: the same questions)
   let a = 0x811c9dc5, b = 0;
   const mix = (v) => { a = Math.imul(a ^ (v | 0), 0x01000193); b = (b + Math.imul(v | 0, 0x9e3779b1)) | 0; };
   const visit = (o) => {
@@ -751,6 +1017,7 @@ function sortCasters(root, cam) {
   viewPM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   viewFrustum.setFromProjectionMatrix(viewPM, cam.coordinateSystem, cam.reversedDepth);
   const margin = (2 * shadowExtent / SHADOW_SIZE) * LOOK.SHADOW_VIEW_CULL_MARGIN_TEXELS;
+  if (speed.on) return speed.F.casters(viewFrustum, margin, sunDir, inMap, needed, notNeeded);   // (opus/speed.js)
   let missing = false;
   const visit = (o) => {
     if (!o.visible) return;
@@ -776,11 +1043,14 @@ function sortCasters(root, cam) {
   visit(root);
   return missing;
 }
+let shadowHold = false;
 if (SHADOW_CACHE) {
   const drawShadows = renderer.shadowMap.render;
   let lastSig = '', lastShadowDraw = -1e9;
   renderer.shadowMap.render = function (lights, s, cam) {
+    if (shadowHold) return;   // the water's mirror pass (water.js): the main pass's map is current
     if (s !== scene) return drawShadows.call(this, lights, s, cam);
+    if (!sun.castShadow) return drawShadows.call(this, lights, s, cam);
     const t = performance.now();
     const sig = casterSignature(scene);
     if (sig !== lastSig) { lastSig = sig; sun.shadow.needsUpdate = true; }
@@ -817,7 +1087,8 @@ function bakeGroundLit() {
   if (!GROUND_LIT || !sun.shadow.map || !sun.shadow.map.depthTexture) return;
   const K = Math.max(1, LOOK.MOMENT.GROUND_LIT_DOWN | 0), n = Math.max(1, Math.round(SHADOW_SIZE / K));
   if (!groundLit.rt) {
-    groundLit.rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    groundLit.rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: groundRadius?THREE.LinearMipmapLinearFilter:THREE.LinearFilter,
+      magFilter: THREE.LinearFilter, generateMipmaps: groundRadius });
     groundLit.rt.texture.name = 'v2 ground lit';
     const mat = new THREE.ShaderMaterial({
       name: 'v2-ground-lit-bake',
@@ -884,10 +1155,13 @@ function followShadow(moving = false) {
 // ── ground layers: flat, painted in order (no depth write, so nothing on the ground can z-fight) ──
 const ORDER = { GROUND: 0, ROADS: 1, SIDEWALKS: 2, ROUTE: 3 };
 // the ground reaches past the far plane in every direction the camera can look from inside VIEW.BOUNDS: its edge is never seen
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(VIEW.FAR_M * 2 + 6000, VIEW.FAR_M * 2 + 6000).rotateX(-Math.PI / 2),
+const padX = Math.max(3000, -VIEW.BOUNDS.minX, VIEW.BOUNDS.maxX);
+const padZ = Math.max(3000, 1000-VIEW.BOUNDS.minZ, VIEW.BOUNDS.maxZ-1000);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry((VIEW.FAR_M+padX)*2, (VIEW.FAR_M+padZ)*2).rotateX(-Math.PI / 2),
   new THREE.MeshStandardMaterial({ color: LOOK.GROUND, roughness: 1, metalness: 0, depthWrite: false }));
 ground.position.set(0, 0, 1000);
 ground.receiveShadow = true; ground.renderOrder = ORDER.GROUND;
+creekCut(ground.material);
 scene.add(ground);
 
 const flatMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, depthWrite: false });
@@ -902,57 +1176,102 @@ buildingMaterial.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHz = hz;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHz;')
     .replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeC, vHz);\n#endif');
-  if (FACADES) facadeShader(sh);
+  if (FACADES) { facadeShader(sh); towerFar(sh); }   // opus/towers.js: each far box in its own building's colours and windows
 };
 buildingMaterial.customProgramCacheKey = () => 'v2-buildings' + (FACADES ? '-facades' : '');
 // After dusk under a moment (first pass): a share of the windows lit (LOOK.MOMENT.NIGHT), one random choice per window cell, faded to
 // the lit share as the cell nears the pixel's footprint (the facade's own FADE_PX), so far walls glow evenly instead of flickering.
-function nightWindowsGLSL(cell, footprint, cover, f) {
+// The lit/dark choice is BOX FILTERED over the pixel's footprint (LOOK.FACADE.NIGHT_BOX): the share of the footprint that falls in
+// each of the (at most) 2 x 2 cells it touches, times that cell's choice. A pixel's value is then the true mean of what it covers, so
+// the pattern can stay until a cell is about one pixel (NIGHT_BOX_FADE_PX) without sparkling. Point-sampled, as before, it had to fade
+// to the mean share at 2-4 pixels a cell (NIGHT_FADE_PX), and at the Lady Bird Lake camera every tower past ~1.5 km then drew as one
+// even cream block at dusk. ?nightbox=0 = the point-sampled cells and the old fade; ?nightboxfade=a,b overrides the fade.
+const NIGHT_BOX = params.get('nightbox') !== '0' && LOOK.FACADE.NIGHT_BOX;
+// the Blender glass's lit band of each storey takes the plain windows' filter (pulseF, LOOK.FACADE.FADE_PX); ?nightband=box = the old
+// box with its early fade (NIGHT_FADE_PX), under which every far glass tower's lit floors ran together into blocks
+const NIGHT_BAND_TENT = params.get('nightband') !== 'box';
+const NIGHT_BOX_FADE = (() => {
+  const q = (params.get('nightboxfade') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v > 0) && q[0] < q[1] ? q : LOOK.FACADE.NIGHT_BOX_FADE_PX;
+})();
+function nightWindowsGLSL(pos, width, offset, cover, f) {
+  if (HR.HOURS) return HR.hourWindowGLSL(pos, cover, 'vec2(cls * 37., cls * 11.)');
   const N = momentNow && momentNow.nightK > 0 ? momentNow.night : null;
   if (!N) return '';
   const k = momentNow.nightK, W = N.WINDOWS.map((v, c) => v * k * momentNow.wb[c]);
+  // lit or dark is decided per unit of UNIT_BAYS windows (an apartment or an office bay, never one pane), at a share that each
+  // floor shifts by up to +-FLOOR_BIAS over a run of FLOOR_RUN_BAYS (docs/night-reference-package.md, rule 1)
+  const lit = (c) => `step(1.0 - clamp(${f(N.LIT_SHARE)} + ${f(N.FLOOR_BIAS)} * (2.0 * fract(sin(dot(vec2(floor(${c}.x / ${f(N.FLOOR_RUN_BAYS)}), ${c}.y), vec2(39.3468, 11.1351))) * 24634.6345) - 1.0), 0.0, 1.0), fract(sin(dot(vec2(floor(${c}.x / ${f(N.UNIT_BAYS)}), ${c}.y), vec2(12.9898, 78.233))) * 43758.5453))`;
+  const fade = NIGHT_BOX ? NIGHT_BOX_FADE : LOOK.FACADE.NIGHT_FADE_PX;
   return `
   {
-    float v2h = fract(sin(dot(${cell}, vec2(12.9898, 78.233))) * 43758.5453);
-    float v2lit = mix(step(${f(1 - N.LIT_SHARE)}, v2h), ${f(N.LIT_SHARE)}, smoothstep(${f(LOOK.FACADE.NIGHT_FADE_PX[0])}, ${f(LOOK.FACADE.NIGHT_FADE_PX[1])}, ${footprint}));
+    vec2 v2p = ${pos}, v2fw = ${width}, v2o = ${offset};
+    float v2lit;
+    ${NIGHT_BOX ? `// the footprint [p - w/2, p + w/2] per axis (w <= 1: at most two cells), and the share of it in the lower cell
+    vec2 v2bw = clamp(v2fw, 1e-4, 1.0), v2lo = v2p - 0.5 * v2bw, v2i = floor(v2lo);
+    vec2 v2a = clamp((v2i + 1.0 - v2lo) / v2bw, 0.0, 1.0);
+    vec2 v2c00 = v2i + v2o, v2c10 = v2c00 + vec2(1.0, 0.0), v2c01 = v2c00 + vec2(0.0, 1.0), v2c11 = v2c00 + vec2(1.0, 1.0);
+    v2lit = mix(mix(${lit('v2c00')}, ${lit('v2c10')}, 1.0 - v2a.x), mix(${lit('v2c01')}, ${lit('v2c11')}, 1.0 - v2a.x), 1.0 - v2a.y);`
+    : `vec2 v2c00 = floor(v2p) + v2o;
+    v2lit = ${lit('v2c00')};`}
+    v2lit = mix(v2lit, ${f(N.LIT_SHARE)}, smoothstep(${f(fade[0])}, ${f(fade[1])}, max(v2fw.x, v2fw.y)));
     totalEmissiveRadiance += vec3(${W.map((v) => v.toExponential(4)).join(', ')}) * ${cover} * v2lit;
   }`;
 }
 // ...and the Blender tiles' glass (material extras v2_kind "glass"): a cell of NIGHT.CELL_M (storey x bay) on the wall, from the
-// world position (no per-pane ids in the merged tiles yet)
+// world position (no per-pane ids in the merged tiles yet). Only the cell's vision band (NIGHT.GLASS_VISION: sill, height, as shares
+// of the storey) can be lit: a curtain wall is glass over its floor slabs too, and with the whole cell lit every glass tower at dusk
+// drew as one even white block (2026-12-16, The Independent and The Republic at the Lady Bird Lake camera). The band is filtered
+// over the pixel as the plain windows are (pulseF) and fades to its share at about a pixel a storey, so it cannot flicker.
+// ?nightvision=sill,height overrides it (?nightvision=0,1 = the whole cell, as before).
+const GLASS_VISION = (() => {
+  const q = (params.get('nightvision') || '').split(',').map(Number);
+  return q.length === 2 && q.every((v) => isFinite(v) && v >= 0) && q[0] + q[1] <= 1 ? q : LOOK.MOMENT.NIGHT.GLASS_VISION;
+})();
+// The dark window glass (v2_kind "darkpane": panes near-black in the daytime photograph, CLAUDE.md "Light B") has rooms behind it
+// as well: without it every tower glazed in dark glass (The Austonian and its neighbours) stayed black at dusk. ?nightdark=0 = glass only.
+const NIGHT_DARKPANE = params.get('nightdark') !== '0';
 function nightGlass(obj) {
   if (!(momentNow && momentNow.nightK > 0)) return;
   obj.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || ''))) continue;
+      if (!m || m.userData.v2Night || !(m.userData.v2_kind === 'glass' || /^glass/.test(m.name || '') || (NIGHT_DARKPANE && m.userData.v2_kind === 'darkpane'))) continue;
       m.userData.v2Night = true;
+      if (HR.HOURS) { HR.hourGlass(THREE, m, momentNow.night, GLASS_VISION); continue; }
       const prev = m.onBeforeCompile, C = momentNow.night.CELL_M, f = (v) => v.toFixed(5);
+      const [va, vb] = [GLASS_VISION[0], GLASS_VISION[0] + GLASS_VISION[1]], NF = LOOK.FACADE.NIGHT_FADE_PX, WNY = params.get('glasswall') === '0' ? [2, 3] : momentNow.night.GLASS_WALL_NY || [2, 3];   // ?glasswall=0: glass roofs lit too, as before
       m.onBeforeCompile = (sh, r) => {
         prev && prev.call(m, sh, r);
+        if (NIGHT_BAND_TENT) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${pulseGLSL()}`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `
   {
     vec3 v2wp = cameraPosition + ( vec4( -vViewPosition, 0.0 ) * viewMatrix ).xyz;
     vec2 v2c = vec2( ( v2wp.x + v2wp.z ) / ${f(C[1])}, v2wp.y / ${f(C[0])} );
-    vec2 v2w = fwidth( v2c );${nightWindowsGLSL('floor(v2c)', 'max(v2w.x, v2w.y)', '1.0', f)}
+    vec2 v2w = fwidth( v2c );
+    ${NIGHT_BAND_TENT ? `// the vision band [${f(va)}, ${f(vb)}] of each storey, filtered as the plain buildings' windows are (pulseF): it stays until
+    // a storey is about 1.2 pixels, so lit floors far away still read as floors with dark slabs between them
+    float v2vis = pulseF(v2c.y, max(v2w.y, 1e-4), ${f(va)}, ${f(vb)});` : `// the vision band [${f(va)}, ${f(vb)}] of each storey, box filtered over the pixel's height: (I(y + w/2) - I(y - w/2)) / w with
+    // I(x) = floor(x) (b - a) + clamp(fract(x), a, b) - a, faded to its share at 2-4 pixels a storey (?nightband=box, as before)
+    float v2bw = max(v2w.y, 1e-4), v2y0 = v2c.y - 0.5 * v2bw, v2y1 = v2c.y + 0.5 * v2bw;
+    float v2vis = (floor(v2y1) * ${f(vb - va)} + clamp(fract(v2y1), ${f(va)}, ${f(vb)}) - floor(v2y0) * ${f(vb - va)} - clamp(fract(v2y0), ${f(va)}, ${f(vb)})) / v2bw;
+    v2vis = mix(v2vis, ${f(vb - va)}, smoothstep(${f(NF[0])}, ${f(NF[1])}, v2w.y));`}
+    v2vis *= 1.0 - smoothstep(${f(WNY[0])}, ${f(WNY[1])}, abs(inverseTransformDirection(normal, viewMatrix).y));${nightWindowsGLSL('v2c', 'v2w', 'vec2(0.0)', 'v2vis', f)}
   }
 #include <lights_fragment_begin>`);
       };
       const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
-      m.customProgramCacheKey = () => key() + '|v2-night';
+      m.customProgramCacheKey = () => key() + '|v2-night' + GLASS_VISION.join(',') + (NIGHT_BAND_TENT ? 't' : 'b');
       m.needsUpdate = true;
     }
   });
 }
-function facadeShader(sh) {
-  const F = LOOK.FACADE, glass = new THREE.Color(F.GLASS);
-  const f = (v) => v.toFixed(5);
-  {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fac;\nvarying vec2 vFac;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vFac;
-// the share of [x - w/2, x + w/2] that lies inside the pulses [a, b] of a pattern with period 1 (an exact box filter)
+// The facade pattern's filter, shared by the plain buildings' windows and the Blender glass's lit storeys at night:
+// pulseF(x, w, a, b) = the pulses [a, b] of a pattern with period 1, filtered over a footprint w and faded to their share b - a
+// where the pattern nears a pixel (LOOK.FACADE.FADE_PX)
+function pulseGLSL() {
+  const F = LOOK.FACADE, f = (v) => v.toFixed(5);
+  return `// the share of [x - w/2, x + w/2] that lies inside the pulses [a, b] of a pattern with period 1 (an exact box filter)
 float pulseI(float x, float a, float b) { return floor(x) * (b - a) + clamp(fract(x), a, b) - a; }
 ${F.TENT ? `// ...and its integral, for a TENT filter (a box filtered once more): the pattern's fine harmonics, the ones that beat with the
 // pixel grid, are cut far harder than by a box, so the windows can stay until a bay is nearly one pixel (LOOK.FACADE.TENT).
@@ -971,7 +1290,17 @@ float pulseF(float x, float w, float a, float b) {
   w = max(w, 1e-4);
   float k = (pulseI(x + 0.5 * w, a, b) - pulseI(x - 0.5 * w, a, b)) / w;
   return mix(k, b - a, smoothstep(${f(F.FADE_PX[0])}, ${f(F.FADE_PX[1])}, w));
-}`}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+}`}`;
+}
+function facadeShader(sh) {
+  const F = LOOK.FACADE, glass = new THREE.Color(F.GLASS);
+  const f = (v) => v.toFixed(5);
+  {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 fac;\nvarying vec2 vFac;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = fac;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vFac;
+${pulseGLSL()}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 if (vFac.x >= 0.0) {
   float cls = floor(vFac.x / 1000.0);
   vec2 fc = vec2(vFac.x - cls * 1000.0, vFac.y);
@@ -983,21 +1312,52 @@ if (vFac.x >= 0.0) {
   float band = ${F.BAND > 0 ? `pulseF(fc.y, w.y, 0.0, ${f(F.BAND)})` : '0.0'};
   diffuseColor.rgb *= mix(1.0, ${f(F.BAND_SHADE)}, band * (1.0 - win));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${f(glass.r)}, ${f(glass.g)}, ${f(glass.b)}), win);
-  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('floor(fc) + vec2(cls * 7.13, 0.0)', 'max(w.x, w.y)', 'win', f)}
+  roughnessFactor = mix(roughnessFactor, ${f(F.GLASS_ROUGHNESS)}, win);${nightWindowsGLSL('fc', 'w', 'vec2(cls * 7.13, 0.0)', 'win', f)}
 }`);
   }
 }
 
-const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], trees: null, hidden: new Set(), stats: null };
+const city = { buildings: [], byId: new Map(), roads: [], sidewalks: [], bridges: [], trees: null, hidden: new Set(), stats: null };
 const cityGroup = new THREE.Group(); cityGroup.name = 'city';
 scene.add(cityGroup);
 // thin round parts of Blender builds (cables, rails) as coverage-faded ribbons (v2/wires.js); ?wires=0 leaves them out
 const wires = params.get('wires') === '0' ? Promise.resolve(null) : installWires(scene, renderer);
 // street lamps (v2/lamps.js): the campus globe lamp and the cobra-head street light, one instanced draw each; ?lamps=0 leaves them out
+const cycles=(!PHONE && params.get('north')==='1' && params.get('cycles')==='1')
+  ? installCycles(THREE,scene,camera,()=>{dirty=true;sun.shadow.needsUpdate=true;}) : null;
+let vehicles=null;
+if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('vehicles'))){
+  vehicles=installVehicles({THREE,scene,camera,show:params.get('vehicles')==='1',
+    redraw:()=>{dirty=true;sun.shadow.needsUpdate=true;}});
+}
+const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1'
+  ? traffic({T:THREE,camera,scene,params,moment:()=>momentNow}) : null;
+const opusCars=OPUS_LOOK&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
+function setVehicles(value){return vehicles?.set(value);}
+let rapid=null;
+if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('rapid'))) {
+  rapid=installRapid({THREE,scene,camera,show:params.get('rapid')==='1',
+    redraw:()=>{dirty=true;sun.shadow.needsUpdate=true;}});
+}
+function setRapid(value){return rapid?.set(value);}
+let campus=null;
+if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('campus'))) {
+  campus=installCampus({THREE,scene,camera,show:params.get('campus')==='1',
+    redraw:()=>{dirty=true;sun.shadow.needsUpdate=true;}});
+}
+function setCampus(value){return campus?.set(value);}
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
+HR.hourCity({ THREE, scene, camera, renderer, redraw: () => { dirty = true; } }).catch((e) => console.warn('[opus hours]', e.message));
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
   lodHeight: () => Math.floor(innerHeight * DPR) });
+// the water (water.js): Lady Bird Lake and the rest as a moving mirror. OFF unless ?water=1 until the owner accepts it.
+let water = null;
+if (params.get('water') === '1') {
+  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE, light: () => waterLight,
+    holdShadows: (on) => { shadowHold = on; }, redraw: () => { dirty = true; } }))
+    .then((w) => { water = w; }).catch((e) => console.warn('[v2 water]', e.message));
+}
 
 function geometryOf(t, normals) {
   const g = new THREE.BufferGeometry();
@@ -1011,7 +1371,7 @@ function geometryOf(t, normals) {
   return g;
 }
 function addRibbons(list, order, into) {
-  const mat = flatMaterial();
+  const mat = flatMaterial(); creekCut(mat);
   for (const t of list) {
     const m = new THREE.Mesh(geometryOf(t, false), mat);
     m.receiveShadow = true; m.renderOrder = order; m.name = 'ribbon ' + t.key;
@@ -1021,13 +1381,24 @@ function addRibbons(list, order, into) {
     cityGroup.add(m); into.push(m);
   }
 }
+// raised bridge decks (city-worker.js buildBridges, LOOK.BRIDGE): solid, lit by their own normals, cast shadows (the edges take none); not
+// hidden with the flat ribbons when the ground photograph comes in. ?bridges=0 leaves them out.
+if (params.get('bridges') === '0') LOOK.BRIDGE.ON = false;   // before the worker starts: it then draws the bridges as flat strips again
+const bridgeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+function addBridges(list) {
+  for (const t of list) {
+    const m = new THREE.Mesh(geometryOf(t, true), bridgeMaterial);
+    m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key;
+    cityGroup.add(m); city.bridges.push(m);
+  }
+}
 const idKeys = (id) => { id = String(id); return id.length > 8 && /^[0-9a-f]{8}-/.test(id) ? [id, id.slice(0, 8)] : [id]; };
 
 // The plain extrusions arrive as one mesh a map tile (about 145 of them in view from above). On the owner's Mac a draw call costs about
 // as much as 4,000 triangles (measured 2026-11-11: 144 calls for 0.14 M triangles = 6 ms a frame), so the tiles of one CITY_BLOCK_M
 // square are joined into one mesh: the same triangles, about a tenth of the calls. Hiding and fading by map id work as before (each
 // tile's record now points into the joined mesh). ?cityjoin=0: one mesh a tile, as before (an A/B).
-const CITY_BLOCK_M = 900, CITY_JOIN = params.get('cityjoin') !== '0';
+const CITY_BLOCK_M = params.get('opus') === '1' ? +(params.get('cityblock') || 2200) : 900, CITY_JOIN = params.get('cityjoin') !== '0';
 function addBuildings(list) {
   const groups = new Map();
   for (const t of list) {
@@ -1060,6 +1431,7 @@ function addBuildings(list) {
     });
     cityGroup.add(m);
   }
+  if (FACADES) towerSkins(city);   // opus/towers.js
   if (city.hidden.size) setHidden([...city.hidden], true, true);
 }
 
@@ -1136,12 +1508,14 @@ function mergeToSmooth(g) {
 // ── the city worker ────────────────────────────────────────────────────
 const timings = { start: performance.now() };
 const cityReady = new Promise((resolve) => {
-  const w = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' });
+  // the page's query goes to the worker too: v2/look.js reads its switches (?east=0, ?southbank=0) from location.search there
+  const w = new Worker(new URL('./city-worker.js' + location.search, import.meta.url), { type: 'module' });
   w.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'file') { try { window.loaderData?.(m.url, m.phase); } catch (e) {} return; }
     if (m.type === 'roads') { addRibbons(m.tiles, ORDER.ROADS, city.roads); timings.roads = performance.now() - timings.start; status('Roads in, raising buildings…'); }
     else if (m.type === 'sidewalks') { addRibbons(m.tiles, ORDER.SIDEWALKS, city.sidewalks); timings.sidewalks = performance.now() - timings.start; }
+    else if (m.type === 'bridges') addBridges(m.tiles);
     else if (m.type === 'buildings') { addBuildings(m.tiles); timings.buildings = performance.now() - timings.start; status('Buildings in, planting trees…'); }
     else if (m.type === 'collide') { field.setFootprints(m.data); applyBlenderTops(); coverLate(); labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1; }
     else if (m.type === 'trees') { addTrees(m.data); timings.trees = performance.now() - timings.start; }
@@ -1163,12 +1537,12 @@ const tilesReady = (async () => {
     const t = new TileStreamer({ scene, camera, manifestUrl,
       onShow: (ids) => setHidden(ids, true), onHide: (ids) => setHidden(ids, false), onFade: fadeBuildings,
       // the camera's collision tops from the model (#529), and the plain blocks the model stands over (covers.js)
-      prepare: (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); clayPrepare(obj, def, renderer); nightGlass(obj); if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); coverOf(obj, def, s); },
+      prepare: async (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); { const w = breathe(); if (w) await w; } { const c = clayPrepare(obj, def, renderer); if (c) await c; } { const w = breathe(); if (w) await w; } nightGlass(obj); if (def.attachment || def.landscape) return; { const w = breathe(); if (w) await w; } if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); { const w = breathe(); if (w) await w; } if (BAKE.on) await coverAway(obj, def, s); else coverOf(obj, def, s); },
       onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.dirty = true; }, onAnimate: () => { dirty = true; } });
     if (params.get('fade') === '0') t.instant = true;
     // which colours of which campus buildings are clay tile roof (v2/clay.js); before the first tile
     if (LOOK.CLAY.ON) {
-      const rg = await fetch(new URL('./data/roof_glass.json', import.meta.url).href).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const rg = await (globalThis.__soon || fetch)(new URL('./data/roof_glass.json', import.meta.url).href).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (rg) setRoofGlassData(rg);
     }
     const man = await t.load();
@@ -1191,9 +1565,27 @@ const tilesReady = (async () => {
 // Names whose building is hidden this way are lifted onto the model's top (coverTop, labels.js liftOf).
 if (params.get('cover') === '0') COVER.ON = false;
 const coverWait = new Set(), coverStats = { tiles: 0, ids: 0, workerMs: 0, mainMs: 0 }, coverJobs = new Map(), coverTop = new Map();
-let coverWorker = null, coverSeq = 0;
+let coverWorker = null, coverSeq = 0, outlineNo = 0;
+// The same list as covers.js outlinesNear (first name of each outline, same order), from the field's own 32 m squares: that one looked at all 30,000 outlines again for every block.
+function outlinesHere([bx0, bz0, bx1, bz1], near = COVER.NEAR_M) {
+  const B = CollisionField.B, C = field.coords, x0 = bx0 - near, x1 = bx1 + near, z0 = bz0 - near, z1 = bz1 + near, got = new Set(); let fresh = false;
+  for (let i = Math.floor(x0 / B); i <= Math.floor(x1 / B); i++) for (let j = Math.floor(z0 / B); j <= Math.floor(z1 / B); j++) for (const e of field.buckets.get(i * 65536 + j) || []) if (!(e.maxX < x0 || e.minX > x1 || e.maxZ < z0 || e.minZ > z1)) { got.add(e); if (e.coverNo === undefined) fresh = true; }
+  if (fresh) for (const [id, list] of field.byId) for (const e of list) if (e.coverNo === undefined) { e.coverNo = outlineNo++; e.coverId = id; }
+  return [...got].filter((e) => e.coverNo !== undefined).sort((a, b) => a.coverNo - b.coverNo).map((e) => ({ id: e.coverId, rings: e.coverRings ||= e.rings.map(([a, b]) => new Float64Array(C.subarray(a * 2, b * 2))) }));
+}
+// (?bake=1) the same question with the block's own lists, lent to the worker (bake-worker.js cover). Only while the block is being made: nothing draws it yet.
+async function coverAway(obj, def, s) {
+  if (!COVER.ON || def.neighborhood) return; if (!field.ready) { coverWait.add(s); return; }
+  const t0 = performance.now(), meshes = []; obj.updateMatrixWorld(true);
+  obj.traverse((o) => { const a = o.isMesh && o.geometry?.attributes?.position; if (!a) return; const l = listOf(a), S = l.S; meshes.push({ pos: S, offset: l.o, stride: l.w, count: l.n, k: !a.normalized ? 1 : S instanceof Int16Array ? 1 / 32767 : S instanceof Uint16Array ? 1 / 65535 : S instanceof Int8Array ? 1 / 127 : S instanceof Uint8Array ? 1 / 255 : 1, signed: a.normalized && (S instanceof Int16Array || S instanceof Int8Array), m: Float64Array.from(o.matrixWorld.elements), idx: o.geometry.index ? o.geometry.index.array : null }); });
+  const near = VEIL_MS ? outlinesHere(def.bounds) : outlinesNear(field, def.bounds), ids = [], ends = [], at = []; let n = 0;
+  for (const o of near) { ids.push(o.id); for (const r of o.rings) at.push(n += r.length); ends.push(at.length); }
+  const C = new Float64Array(n); { let q = 0; for (const o of near) for (const r of o.rings) { C.set(r, q); q += r.length; } }
+  coverStats.mainMs += performance.now() - t0; const r = await lend(obj, 'cover', { meshes, ids, ends, at, C });
+  if (!r) { coverOf(obj, def, s); return; } const job = ++coverSeq; coverJobs.set(job, { s, obj }); coverDone({ job, ...r });
+}
 function coverOf(obj, def, s) {
-  if (!COVER.ON) return [];
+  if (!COVER.ON || def.neighborhood) return [];
   if (!field.ready) { coverWait.add(s); return []; }
   const t0 = performance.now();
   if (!coverWorker) {
@@ -1202,12 +1594,14 @@ function coverOf(obj, def, s) {
   }
   const job = ++coverSeq, meshes = objectArrays(obj);
   coverJobs.set(job, { s, obj });
-  coverWorker.postMessage({ job, meshes, outlines: outlinesNear(field, def.bounds) }, meshes.flatMap((m) => [m.pos.buffer, ...(m.idx ? [m.idx.buffer] : [])]));
+  coverWorker.postMessage({ job, meshes, outlines: VEIL_MS ? outlinesHere(def.bounds) : outlinesNear(field, def.bounds) }, meshes.flatMap((m) => [m.pos.buffer, ...(m.idx ? [m.idx.buffer] : [])]));
   coverStats.mainMs += performance.now() - t0;
   return [];
 }
-function coverDone({ job, covered, raster, ms, error }) {
-  const J = coverJobs.get(job); coverJobs.delete(job);
+function coverDone(data) {
+  const { job, covered, raster, ms, error } = data, J = coverJobs.get(job);
+  if (J && J.s.obj !== J.obj && Object.values(J.s.jobs || {}).some(Boolean)) { setTimeout(() => coverDone(data), 120); return; }   // (the tile is not in its place yet: until Dec 22 such an answer was lost, and the plain block stayed inside the model)
+  coverJobs.delete(job);
   if (error) console.warn('[v2 covers]', error);
   if (!J || J.s.obj !== J.obj) return;                      // the tile was dropped (or loaded again) meanwhile
   const s = J.s, own = new Set(s.mapIds.flatMap((id) => idKeys(id)));
@@ -1266,13 +1660,36 @@ function coverLift(x, z) {
 }
 
 // the camera bumps into the trunks of v2's trees (trees.js draws them: one instanced mesh, each matrix = position, radius, height)
+async function stemsIn(all) {   // the same list, a few thousand trunks at a time
+  if (BAKE.on) { const r = await away('stems', { all, TB: CollisionField.TB, PAD: FLY.TRUNK_PAD }); if (r && !r.n) return;   // (opus/bake-trees.js stems)
+    if (r) { const { i0, i1, j0, j1, J, K, S, D, size, used } = r; field.trunks = { size, clear() { this.size = 0; S.fill(0); }, get(k) { const i = Math.round(k / 65536), j = k - i * 65536; if (i < i0 || i > i1 || j < j0 || j > j1) return undefined; const c = (i - i0) * J + j - j0; let a = 0, b = used - 1; while (a < b) { const m = a + b >> 1; if (K[m] < c) a = m + 1; else b = m; } return K[a] === c ? D.subarray(S[a] * 4, S[a + 1] * 4) : undefined; } }; return; } }
+  // the same squares as flycam.js setTrunks, in three plain lists (its map of small lists took 86 MB)
+  const TB = CollisionField.TB, PAD = FLY.TRUNK_PAD, n = all.length; let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9;
+  for (let k = 0; k < n; k += 4) { const r = all[k + 2] + PAD; i0 = Math.min(i0, Math.floor((all[k] - r) / TB)); i1 = Math.max(i1, Math.floor((all[k] + r) / TB)); j0 = Math.min(j0, Math.floor((all[k + 1] - r) / TB)); j1 = Math.max(j1, Math.floor((all[k + 1] + r) / TB)); }
+  if (!n) return; const J = j1 - j0 + 1, at = new Uint32Array((i1 - i0 + 1) * J + 1); let D = null, size = 0;
+  for (const count of [true, false]) {
+    for (let k = 0; k < n; k += 4) {
+      if (k % 32000 === 0) { const w = breathe(); if (w) await w; }
+      const x = all[k], z = all[k + 1], r = all[k + 2] + PAD;
+      for (let i = Math.floor((x - r) / TB); i <= Math.floor((x + r) / TB); i++) for (let j = Math.floor((z - r) / TB); j <= Math.floor((z + r) / TB); j++) {
+        const c = (i - i0) * J + j - j0; if (count) { at[c]++; size++; } else { const o = --at[c] * 4; D[o] = x; D[o + 1] = z; D[o + 2] = r; D[o + 3] = all[k + 3]; }
+      }
+    }
+    if (count) { D = new Float32Array(size * 4); let s = 0; for (let c = 0; c < at.length; c++) at[c] = s += at[c]; }
+  }
+  let used = 0; for (let c = 0; c + 1 < at.length; c++) if (at[c] !== at[c + 1]) used++;   // (most squares have no tree: keep the others, in order)
+  let w = breathe(); if (w) await w;
+  const K = new Uint32Array(used), S = new Uint32Array(used + 1); for (let c = 0, o = 0; c + 1 < at.length; c++) if (at[c] !== at[c + 1]) { K[o] = c; S[o++] = at[c]; } S[used] = size;
+  field.trunks = { size, clear() { this.size = 0; S.fill(0); }, get(k) { const i = Math.round(k / 65536), j = k - i * 65536; if (i < i0 || i > i1 || j < j0 || j > j1) return undefined; const c = (i - i0) * J + j - j0; let a = 0, b = used - 1; while (a < b) { const m = a + b >> 1; if (K[m] < c) a = m + 1; else b = m; } return K[a] === c ? D.subarray(S[a] * 4, S[a + 1] * 4) : undefined; } };
+}
 const trunkWait = setInterval(() => {
   const T = window.__v2trees; if (!T) return;
   const st = T.stats(); if (st.error) { clearInterval(trunkWait); return; } if (!st.ready) return;
   clearInterval(trunkWait);
   const m = T.group.children.find((o) => o.name === 'trunks'); if (!m) return;
+  if (m.userData.short) { stemsIn(m.userData.short); return; }
   const e = m.instanceMatrix.array, n = m.count, out = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { const o = i * 16; out.set([e[o + 12], e[o + 14], e[o], e[o + 5]], i * 4); }
+  for (let i = 0; i < n; i++) { const o = i * 16; out.set([e[o + 12], e[o + 14], e[o], e[o + 5]+e[o+13]], i * 4); }
   field.setTrunks(out);
 }, 500);
 
@@ -1283,7 +1700,7 @@ function applyBlenderTops() {
   topsDone = true;
   for (const b of Object.values(tiles.manifest.buildings || {})) if (b.map_ids) field.setTop(b.map_ids, b.top);
   // Tiles may arrive before the worker's footprints. Cover those too, once the field is ready.
-  for (const s of tiles.tiles.values()) if (s.obj) field.addTile(s.obj, s.def, tiles.manifest.buildings || {});
+  for (const s of tiles.tiles.values()) if (s.obj && !s.def.attachment && !s.def.landscape) field.addTile(s.obj, s.def, tiles.manifest.buildings || {});
 }
 
 // ── walking route ──────────────────────────────────────────────────────
@@ -1466,13 +1883,19 @@ const steady = STEADY_ON ? installSteady({ THREE, renderer, scene, camera }) : n
 // The clean still (rest.js): on the multisampled path, when the camera rests, shifted frames are added up into a mean of many
 // samples a pixel. Fast mode only (a phone keeps its memory and its battery). Not under a test driver: the verify scripts read
 // stills at moments of their own (?rest=1 turns it on there, ?rest=0 off everywhere).
-const REST_ON = !STEADY_ON && (params.has('rest') ? params.get('rest') !== '0' : FAST && !navigator.webdriver);
+const lensPass= !PHONE && !STEADY_ON && !GLIDE.ON && params.get('optics')==='1' ?
+  streetLens(THREE,renderer,camera,scene,params,lens) : null;
+// smooth flight (opus/flow.js): the city is drawn in parts, and every picture of the screen shows the last complete one, moved to the camera
+const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
+let inFlow = false; const REST_MS = 1000 / (+(params.get('resthz') ?? 15) || Infinity), REST_ALL_MS = params.has('resthz') ? REST_MS : 1000 / 30;
+const REST_ON = !lensPass && !STEADY_ON && (params.has('rest') ? params.get('rest') !== '0' : FAST && !navigator.webdriver);
 const rest = REST_ON ? installRest({ THREE, renderer, scene, camera }) : null;
 let restFrom = 0;   // when the camera and the content last changed
 // The screen never shows a raw frame (glide.js, ?glide=1): key pictures are drawn off screen in strips, and every display frame
 // shows the last complete one moved to the present camera.
 if (GLIDE.ON) GROUND_LOOK.UPLOADS_PER_FRAME = Math.round(GROUND_LOOK.UPLOADS_PER_FRAME * GLIDE.UPLOADS_X);   // (glide.js UPLOADS_X)
 const glide = GLIDE.ON ? installGlide({ THREE, renderer, scene, camera, atKeyStart: (k) => { followShadow(true); dome.position.copy(k.position); } }) : null;
+if (glide) speed.on = false;   // (it draws in slices and counts the draws: the old way)
 let steadySoft = false;
 function setScale(s) {
   s = THREE.MathUtils.clamp(s, adapt.floor, 1);
@@ -1517,32 +1940,71 @@ function adaptFrame(now, moved) {
 addEventListener('resize', resize);
 resize();
 
+let veilUp = true;
+// (23 Dec) Nobody sees the pictures behind the loading screen, but they took a fifth of the page's time there, and the buildings and the ground waited for it. So there is only
+// one each VEIL_MS; the ground's pictures go on without one (ground.js step). The last few before the screen lifts are whole ones again (veilLast, see the gate), so that the
+// flight starts with everything on the card. ?veilold=1 = as before
+const VEIL_MS = params.get('opus') === '1' && params.get('veilold') !== '1' ? +(params.get('veilms') || 2000) : 0; let veilLast = 0, veilFrom = 0;
+// ?cap=30: at most so many pictures a second while the camera moves (the laptop's power then lasts longer)
+const CAP_MS = +params.get('cap') > 0 ? 1000 / +params.get('cap') : 0; let shownAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (waitless) waitlessStep(now);
+  if (CAP_MS && wasMoving && now - shownAt < CAP_MS - 5) return;
+  shownAt = now;
   const flying = stepFlight(now);
   const easing = map.step(now);
   const turned = controls.update();
   const moved = turned || flying || easing;
   const moving = moved || (frameLog.on && frameLog.orbit);   // the verify scripts' timed orbit is camera motion too
-  adaptFrame(now, moving);
+  inFlow = flow !== null && !veilUp && !filmPlaying && !frameLog.on && flow.wants(now);
+  if (flow === null) adaptFrame(now, moving); else if (frames > 2) flow.warm();
   if (!moving && wasMoving && (steady || SHADOW_MOVE_MULT > 1 || shadowWaits)) { if (steady) steadySoft = true; else dirty = true; }   // the camera stopped: draw the still with the still's shadow box, and with a fresh shadow map
   wasMoving = moving; shadowMovingNow = moving;
+  if (veilUp) veilUp = !!$('veil') && !$('veil').classList.contains('lift');
+  if (VEIL_MS && tiles && !!tiles.veiled !== veilUp && params.get('fade') !== '0') tiles.instant = tiles.veiled = veilUp;   // (behind the loading screen no block fades in)
+  paceFrame(moving, veilUp);   // (opus/pace.js: how long the other jobs may work before the next picture)
   if (moved) { markers.update(); if (!easing) map.fire('move'); }
   if (frameLog.on && frameLog.orbit) { orbitStep(); }
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
-    if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
+    if (tiles.wayOn && !/^(primed|flying)$/.test(introFlight.flight?.state)) tiles.wayOn = false;   // (the opening flight is over or was cut short)
+    if (inFlow) {} else if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
   }
   if (moved || mapLayers.dirty) { mapLayers.dirty = false; mapLayers.update(); }
-  labels.update(now);
+  if (veilUp && VEIL_MS && frames > 2) {
+    if (moved) dirty = true;
+    if (veilLast) dirty = true; else if (!(dirty || steadySoft) || now - adapt.lastDraw < VEIL_MS) { window.__v2ground?.step?.(); return; }
+  }
+  if (!BAKE.on || !veilUp || veilLast) labels.update(now);   // (behind the screen nobody sees the names: only with the last pictures)
+  if (inFlow) {   // (opus/flow.js: what changes in the city changes between two drawn pictures, never inside one)
+    flow.frame(now, () => {
+      if (tiles) tiles.update(now);
+      water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); movingCars?.update(now); opusCars?.update(now); campus?.step(now); rapid?.reflect?.(renderer);
+      dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); });
+    pace.ms = Math.max(1.5, Math.min(pace.ms, 9 - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
+    if (rest) { rest.reset(); restFrom = now; }
+    dirty = true;   // (the first picture of the rest is a whole one)
+    adapt.lastDraw = now; frames++; return;
+  }
+  if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && now - flow.lastMove > 1500 && restWaits(now)) return;
+  // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
+  // on as a running mean instead: a plain frame each time would stop the still for good over any view with the lake in it
+  const waterMoving = !!(water && water.update(now));
+  if (waterMoving && (moving || !rest)) dirty = true;
   // While the film plays (film.js) the canvas is under it. The live city goes on LOADING (tiles.update above) but draws nothing:
   // on the owner's Mac each live frame under the film held the film up (measured 2026-11-12: 234 of 757 film frames dropped,
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
+  campus?.update(); rapid?.update(); vehicles?.update(tiles);cycles?.update();
+  if(movingCars?.update(now)) dirty=true;
+  if(opusCars?.update(now)) dirty=true;
+  if(campus?.step(now)) dirty=true;
+  if(moved || dirty || steadySoft)rapid?.reflect?.(renderer);
   if (glide) {
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
-      if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+      if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
       return;
     }
     if (rest) { rest.reset(); restFrom = now; }
@@ -1557,7 +2019,7 @@ function frame(now) {
   }
   if (!(moved || dirty || steadySoft || frameLog.on)) {
     // nothing changed: one more frame of the clean still, until it is complete
-    if (rest && rest.more() && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
+    if (rest && (rest.more() || waterMoving) && now - restFrom >= REST.WAIT_MS) { rest.render(); frames++; }
     return;
   }
   if (rest) { rest.reset(); restFrom = now; }
@@ -1567,6 +2029,7 @@ function frame(now) {
   dome.position.copy(camera.position);
   const t0 = performance.now();
   if (steady) { steady.render(adapt.scale, moving || adapt.scale < 1, changed); if (steady.more()) steadySoft = true; }
+  else if(lensPass)lensPass.render();
   else renderer.render(scene, camera);
   adapt.lastDraw = now; adapt.movingDraw = moving;
   if (!frames) { try { window.loaderSceneReady?.(); } catch (e) {} }
@@ -1574,6 +2037,27 @@ function frame(now) {
   frames++;
 }
 requestAnimationFrame(frame);
+
+// At rest only cars, people and water move: 15 pictures a second while blocks still come in, 30 when all of them stand (laptop, Sixth Street: card 43 | 79 %, 73 | 78 C).
+// Where one picture takes the card too long for 30 (the longest time between two calls of the browser says it), it stays at 15: more would only be heat. ?resthz=15 = always 15, ?resthz=0 = as many as it can
+let restMs = REST_MS, restAsked = 0, restLong = 0, restNeeds = 0, restDrawn = 0;
+function restWaits(now) {
+  const d = now - restAsked; restAsked = now; if (d < 400) restLong = Math.max(restLong, d);
+  if (now - adapt.lastDraw < restMs - 5) return true;
+  if (adapt.lastDraw !== restDrawn) { restDrawn = adapt.lastDraw; restNeeds += (restLong - restNeeds) * .1; }
+  restLong = 0; const all = !tiles || (tiles.active === 0 && !(tiles.queue && tiles.queue.length));
+  restMs = all && restNeeds < (restMs < REST_MS ? 50 : 36) ? REST_ALL_MS : REST_MS;
+  return false;
+}
+
+// (23 Dec) A first visit: while the card builds the programs the browser asks for no picture for up to 8 s at a time, and the loading, which goes on with
+// each picture, stood still with it. So behind the screen a clock starts the blocks when no picture has come for a while (no work for the card in it).
+if (VEIL_MS && FAST) { const beat = setInterval(() => {
+  if (!veilUp) { clearInterval(beat); return; }
+  const now = performance.now(); if (!tiles || frames < 1 || now - shownAt < 150 || introFlight.flight?.state !== 'primed') return;
+  if (params.get('fade') !== '0') tiles.instant = tiles.veiled = true;
+  tiles.rush = true; tiles.update(now);
+}, 100); }
 
 function orbitStep() {
   // a slow orbit around the target: the motion the frame-time number is taken in
@@ -1585,7 +2069,7 @@ function orbitStep() {
 // ── the loading screen (js/loader.js, the old app's, unchanged) and the opening flight ──────────────────────
 // The loading card reads "the map" through these few names (loader.js readings()): the streets and plain city are in, the
 // Blender buildings in view are standing (counted per building), the light is drawn. Every number is v2's own, measured.
-const inViewTiles = () => tiles ? [...tiles.tiles.values()].filter((s) => s.want && s.inView) : [];
+const inViewTiles = () => tiles ? [...tiles.candidates()].filter((s) => s.want && s.inView) : [];
 const tilesSettled = () => !!tiles && !!tiles.last && inViewTiles().every((s) => s.have);
 let cityDone = false;
 cityReady.then(() => { cityDone = true; });
@@ -1595,9 +2079,17 @@ window.slopesApartments = {
   count: { get names() { return { length: inViewTiles().reduce((n, s) => n + (s.have ? (s.def.buildings || []).length : 0), 0) }; } },
   readyToReveal: () => true,
 };
-window.CityLighting = { get stats() { return { draws: frames > 0 ? 1 : 0, failures: [] }; } };
+window.CityLighting = { get stats() { return { draws: frames > 0 && !warmBusy() ? 1 : 0, failures: [] }; } };
 
 const INTRO_EASE = [(t) => 0.5 - 0.5 * Math.cos(Math.PI * t), (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)];
+// (23 Dec, with opus/flow.js) The second leg turns the camera by 160 degrees around the city. The curve above flies it at 2.5 km a second in the middle: no computer draws that well,
+// the towers and the stadium tore apart. The same way with an even speed: it gathers speed for 30 % of the time, holds it, and slows down for 30 %.
+if (flow !== null && params.get('evenleg') !== '0') { const A = .3, V = 1 / (1 - A), up = (t) => V * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)); INTRO_EASE[1] = (t) => t < A ? up(t) : t > 1 - A ? 1 - up(1 - t) : V * (t - A / 2); INTRO.leg2Ms = +(params.get('leg2') || 9000); }
+// where a flight of the page will be at that time (for the next drawn picture)
+if (flow !== null && params.get('flowahead') !== '0') { const P = new THREE.Vector3(), Q = new THREE.Quaternion(), T = new THREE.Vector3(), lerp = (a, b, e) => a + (b - a) * e;
+  flow.ahead = (time, p, q) => { const E = map.ease; if (!E) return false; const e = E.easing(Math.max(0, Math.min(1, (time - E.t0) / E.ms))); P.copy(camera.position); Q.copy(camera.quaternion); T.copy(controls.target);
+    map.setPose({ center: [lerp(E.from.center.lng, E.to.center.lng, e), lerp(E.from.center.lat, E.to.center.lat, e)], zoom: lerp(E.from.zoom, E.to.zoom, e), pitch: lerp(E.from.pitch, E.to.pitch, e), bearing: lerp(E.from.bearing, E.to.bearing, e) });
+    p.copy(camera.position); q.copy(camera.quaternion); camera.position.copy(P); camera.quaternion.copy(Q); controls.target.copy(T); return true; }; }
 // The flight's pose at a time (ms from its start): the same poses, lengths and easings as the live legs below, worked out
 // the way maplite's easeTo does it (each leg starts from the camera's own reading of the pose before it). The film (film.js)
 // is drawn at these poses, and a person who takes the camera during the film gets the live camera at the film's pose.
@@ -1632,14 +2124,37 @@ function primeIntro() {
   return { fly: () => { if (F.state === 'primed') { F.state = 'flying'; leg(1); } }, cancel };
 }
 let intro = null;
+// The blocks that the opening flight will see, for the loader (tiles.js setWay). ?way=0 = as before, ?waypx= the smallest plain box that counts (at a window 900 high)
+const WAY = { ON: VEIL_MS > 0 && FAST && params.get('way') !== '0', PX: +(params.get('waypx') || 25), LEAD_MS: 1500, LAST_MS: +(params.get('waylast') || 1000), PER_S: +(params.get('wayrate') || (BAKE.on ? 16 : 12)), MAX_MS: +(params.get('waymax') || 45000), FIRST_MS: 4000, MORE_MS: 12000 };
+function askWay() {
+  if (!WAY.ON || !tiles || introFlight.flight?.state !== 'primed') return;
+  const t0 = performance.now(), poseAt = introPoseAt(), views = [], m = new THREE.Matrix4(), tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  for (let ms = 0; ms <= INTRO.leg1Ms + INTRO.leg2Ms; ms += 300) {
+    map.setPose(poseAt(ms)); camera.updateMatrixWorld();
+    views.push({ ms, eye: camera.position.clone(), seen: new THREE.Frustum().setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)) });
+  }
+  map.setPose(INTRO.start);
+  tiles.setWay(views, Math.max(canvas.clientHeight, 900) / 2 / tan, WAY.PX);
+  timings.way = { blocks: tiles.way?.size || 0, ms: Math.round(performance.now() - t0) };
+}
+// may the screen lift? Every block that does not stand yet must have the time to come before the flight sees it (PER_S blocks a second in the flight)
+// (opus/bake.js: a busy or slower computer makes fewer: in the flight it was half of what came behind the screen. So the best five seconds behind the screen say what the flight can count on)
+const waySeen = []; let wayBest = 0;
+function wayRate(ms) { const n = tiles?.stats.loaded || 0, L = waySeen; if (!BAKE.on || !tiles?.wayOn) return; L.push([ms, n]); while (ms - L[0][0] > 5000) L.shift(); const d = ms - L[0][0]; if (d > 4000) wayBest = Math.max(wayBest, (n - L[0][1]) / d * 1000); }
+const wayClear = (soon = 0) => { const per = BAKE.on && wayBest ? Math.min(WAY.PER_S, Math.max(5, wayBest * .6)) : WAY.PER_S; return tiles.wayLeft().every((s, i) => s.way.first + soon >= WAY.LEAD_MS + (i + 1) * 1000 / per); };
+// (a busy or slow computer: when the longest time is over, the screen still waits for the blocks of the flight's first seconds, MORE_MS at most. Without this half of the campus stood there as plain boxes)
+const firstStands = () => !tiles.wayLeft().some((s) => s.way.first < WAY.FIRST_MS);
 function liftVeil(reason) {
   const veil = $('veil');
   if (!veil || veil.classList.contains('lift')) return;
   try { window.loaderDone?.({ reason }); } catch (e) {}
   timings.reveal = performance.now() - timings.start; timings.revealReason = reason;
-  veil.classList.add('lift');
+  veil.classList.add('lift'); if (BAKE.on && tiles) tiles.wayFrom = performance.now();
   setTimeout(() => veil.remove(), INTRO.liftMs + 200);
   if (intro) intro.fly();
+  if (flow !== null && flow.ahead !== null && introFlight.flight?.state === 'flying' && map.ease) try {   // (opus/flow.js: the flight's first drawn picture is ready before it starts)
+    const E = map.ease, p = new THREE.Vector3(), q = new THREE.Quaternion(), LEAD = 350;
+    if (flow.ahead(E.t0 + LEAD, p, q)) { flow.first(p, q, LEAD, () => { followShadow(true); dome.position.copy(camera.position); }); E.t0 = performance.now(); } } catch (e) { console.warn('[v2 flow]', e); }
 }
 function skipIntro() {
   if (intro) intro.cancel('skipped');
@@ -1678,6 +2193,7 @@ function playFilm() {
 }
 if (INTRO.on) {
   intro = primeIntro();
+  tilesReady.then(() => { if (tiles) { tiles.wayEnough = () => wayClear(-(+params.get('wayspare') || 2000)); if (globalThis.__warm) Object.assign(globalThis.__warm, { go: true, free: tiles.wayEnough }); } try { askWay(); } catch (e) { console.warn('[v2 way]', e); } });
   let filmOK = null, filmAsked = FILM.ON && FAST && filmFits();
   if (filmAsked) {
     map.jumpTo(filmPose(INTRO.end));                          // the live city loads for the END of the flight from the first moment
@@ -1686,10 +2202,11 @@ if (INTRO.on) {
   }
   const noFilm = () => { filmAsked = false; if (film) { film.end(0, 'failed'); film = null; } map.jumpTo(INTRO.start); };   // back to the live flight
   const t0 = performance.now();
-  let inViewAt = 0;
+  let inViewAt = 0, forced = -1;
   const gate = setInterval(() => {
-    const ms = performance.now() - t0;
+    const ms = performance.now() - t0; wayRate(ms);
     if (!$('veil')) { clearInterval(gate); return; }
+    if (waitless) mustShow();
     if (filmAsked) {
       // (the film element's own state counts too: on a page that was busy for long, this timer can run before the element's
       // "ready" event has been handed over, and a film that is ready must not be dropped for being late)
@@ -1703,9 +2220,35 @@ if (INTRO.on) {
     // loads under the first second of the flight makes it stutter (52 to 57 ms a frame against 43, measured 2026-11-12)
     const g = window.__v2ground ? window.__v2ground.stats() : null;   // (the aerial photograph's tiles of this view: ground.js)
     const rest = ((!tiles || tiles.active === 0) && (!g || (g.missing === 0 && g.loading === 0 && g.waitingUpload === 0))) || ms - inViewAt >= INTRO.restWaitMs;
-    if ((inView && rest) || ms >= INTRO.maxVeilMs) { clearInterval(gate); liftVeil(ms >= INTRO.maxVeilMs ? 'ceiling' : 'ready'); }
+    const enough = params.get('opus') === '1' && !warmBusy() && tiles && tiles.stats.loaded >= 150 && (!g || (g.missing === 0 && g.loading === 0)) && ms >= 8000;   // (a second visit: the programs are there after 14 s; the first visit shows about 110 blocks when the screen lifts)
+    const way = !!(tiles && tiles.wayOn), clear = way && !warmBusy() && frames > 0 && ms >= 8000 && wayClear(BAKE.on && !veilLast ? WAY.LAST_MS : 0) && (!g || (g.missing === 0 && g.loading === 0)) && (!!window.__v2treesReal || ms >= INTRO.maxVeilMs);   // (the blocks of the flight and the real trees)
+    if (way ? clear || (ms >= WAY.MAX_MS && (firstStands() || ms >= WAY.MAX_MS + WAY.MORE_MS)) : enough || (inView && rest && !warmBusy()) || ms >= (warmBusy() ? 45000 : INTRO.maxVeilMs)) {
+      if (VEIL_MS && !veilLast) { veilLast = ms; veilFrom = frames; timings.last = Math.round(performance.now()); return; }   // (some whole pictures first: every program used once, every ground picture on the card)
+      // (the ground must have been drawn, in five whole pictures, also when the longest time is over. After 20 s more one picture waits for it: waitless.force)
+      if (VEIL_MS && waitless && (frames - veilFrom < 5 || !groundIn() || !skyIn()) && !waitless.force) { if (ms - veilLast < 20000) return; waitless.force = true; forced = frames; skyIn(true); dirty = true; return; }
+      if (forced === frames && ms - veilLast < 60000) return;
+      if (waitless) waitless.force = false;
+      if (VEIL_MS && ms - veilLast < 2500 && (frames - veilFrom < 5 || (waitless && waitless.pending.size))) return;
+      clearInterval(gate); if (way) { timings.wayLeft = tiles.wayLeft().length; timings.wayBest = Math.round(wayBest); } liftVeil(ms >= (way ? WAY.MAX_MS : INTRO.maxVeilMs) ? 'ceiling' : 'ready'); }
   }, 200);
-} else skipIntro();
+} else {
+  skipIntro();
+  // Optional local review bookmarks. Order matches the capture sheet.
+  if (params.get('north') === '1' && params.has('view')) {
+    const v = params.get('view').split(',').map(Number);
+    const [x,z,y,distance,polarDeg,azimuthDeg] = v;
+    if (v.length === 6 && v.every(Number.isFinite) &&
+        Math.max(Math.abs(x),Math.abs(z)) <= 14500 && y >= 0 && y <= 400 &&
+        distance > 1 && distance <= 4000 && polarDeg >= 0 && polarDeg < 104) {
+      placeCamera({ target:[x,y,z], distance, polarDeg, azimuthDeg });
+      if (params.has('views')) {
+        import('./north-views.js').then(({landmarks})=>landmarks(params.get('views'), pose=>{
+          skipIntro();placeCamera(pose);dirty=true;
+        })).catch(e=>console.warn('[views]',e));
+      }
+    }
+  }
+}
 
 Promise.all([cityReady, tilesReady, routeReady]).then(([stats, man]) => {
   timings.ready = performance.now() - timings.start;
@@ -1718,6 +2261,7 @@ Promise.all([cityReady, tilesReady, routeReady]).then(([stats, man]) => {
 const labels = new Labels({ camera, canvas, container: $('markers'), scene, phone: PHONE,
   pickRoots: () => [cityGroup, ...(tiles ? [tiles.group] : [])], onCard: showCard,
   field, obstacles: () => markers.pinRects(), liftOf: coverLift, modelHeightAt, outlineHidden });   // names hide behind buildings, keep off the finder's pins
+labels.protectSkyline = params.get('lake') === '1';
 markers.onPins = () => { labels.dirty = true; };
 Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
   labels.add(blenderItems(man));
@@ -1727,7 +2271,7 @@ Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
 const cardEl = $('card');
 function showCard(it) {
   if (!it) { cardEl.hidden = true; return; }
-  const kind = it.home ? 'Apartment' : it.kind === 'campus' || it.code ? 'UT building' : 'Building';
+  const kind = it.home ? (it.home.kind === 'dorm' ? 'Residence hall' : 'Apartment') : it.kind === 'campus' || it.code ? 'UT building' : 'Building';
   const facts = [];
   if (it.code) facts.push(it.code);
   if (it.home?.addr) facts.push(it.home.addr);
@@ -1740,7 +2284,9 @@ function showCard(it) {
   cardEl.querySelector('.x').onclick = () => labels.close();
   cardEl.querySelector('[data-a="fly"]').onclick = () => {
     const [lng, lat] = toLonLat(it.x, it.z);
-    map.easeTo({ center: [lng, lat], zoom: 17.4, pitch: 62, duration: 1400, essential: true });
+    // (a tall tower: as far away as its top needs to be in the picture)
+    const near = map.distanceFor(17.4, lat), need = it.top > 60 ? (1.12 * it.top + 10) / .345 : 0;
+    map.easeTo({ center: [lng, lat], zoom: 17.4 - Math.max(0, Math.log2(need / near || 0)), pitch: 62, duration: 1400, essential: true });
   };
   const w = cardEl.querySelector('[data-a="walks"]');
   if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => window.finderSelect?.(it.home.id), 50); };
@@ -1762,6 +2308,7 @@ import('./finder-boot.js').catch((e) => console.warn('[v2] finder', e.message));
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : null; };
 window.__v2 = {
+  cycles:()=>cycles?.state,
   THREE, scene, camera, controls, renderer, city, LOOK, VIEW, TILES, FAR, STEADY, steady: () => steady, REST, rest: () => rest, FLY, fly: () => controls.state(), field, COVER, coverStats, tileStreamer: () => tiles,
   ready: Promise.all([cityReady, tilesReady, routeReady, wires, lamps]),
   tiles: () => tiles && tiles.summary(),
@@ -1771,11 +2318,11 @@ window.__v2 = {
     const u = dome.material.uniforms ? dome.material.uniforms.scale.value : new THREE.Vector3(), was = u.clone();   // (?skykey: no uniforms)
     if (LOOK.PROBE_MIRROR_SKY) u.set(...mirrorScale);
     const ms = exactProbe(renderer, scene); u.copy(was); dirty = true; return ms;
-  }, groundLit: () => ({ on: GROUND_LIT, bakes: groundLit.bakes, size: groundLit.rt ? groundLit.rt.width : 0 }), glass: () => ({ ...glassState }), clay: () => ({ ...clayState }), glassReal: (k, fp) => { setGlassReal(k); if (fp) setGlassFootprintScale(fp); dirty = true; }, exact: () => ({ tiles: exactState.tiles.length, glass: exactState.tiles.map((t) => t.glass.length), hidden: exactState.hidden, probeMs: exactState.probeMs, probeYs: exactState.probeYs }),
+  }, flow: () => flow, walkers:t=>campus?.walk(t), twilight:()=>twilight, afterglow:()=>Boolean(eveningClouds), optics:()=>lensPass?.stats(), traffic:(t)=>movingCars?.state(t), setHorizon, setVehicles, setInteriors, setRapid, setCampus, setPavement, setDaylightBalance, setStreetMirror, groundLit: () => ({ on: GROUND_LIT, bakes: groundLit.bakes, size: groundLit.rt ? groundLit.rt.width : 0 }), glass: () => ({ ...glassState }), clay: () => ({ ...clayState }), glassReal: (k, fp) => { setGlassReal(k); if (fp) setGlassFootprintScale(fp); dirty = true; }, exact: () => ({ tiles: exactState.tiles.length, glass: exactState.tiles.map((t) => t.glass.length), hidden: exactState.hidden, probeMs: exactState.probeMs, probeYs: exactState.probeYs }),
   timings: () => ({ ...timings }),
   // the moment (sky.js): its numbers, and a change of its haze / clouds / exposure inside the page (the sun's direction stays)
   moment: () => (momentNow ? { name: MOMENT.name || null, az: momentNow.az, el: momentNow.el, haze: momentNow.haze, cover: momentNow.C.COVER,
-    exposure: momentNow.exposure, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, groundShade: GROUND_SHADE,
+    exposure: momentNow.exposure, skySeen: momentNow.skySeen, wb: momentNow.wb, ms: momentNow.ms, sunRGB: momentNow.sunRGB, nightK: momentNow.nightK, groundShade: GROUND_SHADE,
     real: REAL_SKY ? { name: REAL_SKY.name, calib: REAL_SKY.calib, k: REAL_SKY.k, fit: REAL_SKY.fit, photo: !!REAL_SKY.photo } : null } : null),
   setMoment: (o = {}) => {
     if (!MOMENT) return null;
@@ -1789,7 +2336,7 @@ window.__v2 = {
     REAL_SKY = name && name !== 'param' ? await loadRealSky(name, ph, renderer) : null;
     const r = applyMoment(MOMENT); dirty = true; return r;
   },
-  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, flyTo, map, INTRO, skipIntro,
+  setHidden, placeCamera: (p) => { skipIntro(); placeCamera(p); }, water: () => water, flyTo, map, INTRO, skipIntro,
   intro: () => introFlight.flight && { ...introFlight.flight }, FILM, film: () => film && { ...film.stats, t: film.timeMs() }, introPoseAt, filmPose, GLIDE, glide: () => glide && { ...glide.stats, busy: glide.busy() }, glideBench: (n) => glide && glide.bench(n),
   labels: () => ({ items: labels.items.length, shown: labels.shown, merged: labels.merged || 0, occluded: labels.occludedN || 0, selected: labels.selected?.name || null }),
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },
@@ -1805,3 +2352,7 @@ window.__v2 = {
     return { frames: frameLog.dts.length, medianFrameMs: median(frameLog.dts), p95FrameMs: pct(frameLog.dts, 0.95), medianRenderCallMs: median(frameLog.cpu), medianScale: median(frameLog.scales), ...this.info() };
   },
 };
+
+if (params.get('lake') === '1') {
+  import('./lake.js').then(({installLake}) => installLake(window.__v2));
+}

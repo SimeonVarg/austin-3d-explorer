@@ -36,5 +36,6 @@ a.go:focus-visible,.brand:focus-visible{outline:2px solid var(--gold);outline-of
   <p>That link is old or mistyped. The map is still where you left it.</p>
   <a class="go" href="/">Back to the map</a>
 </main>
+<script>/* a wrong link inside the 3D map leads back to the 3D map */ if (/^\/v2(\/|$)/i.test(location.pathname)) document.querySelectorAll('a[href="/"]').forEach(function (a) { a.href = '/v2/'; });</script>
 </body>
 </html>

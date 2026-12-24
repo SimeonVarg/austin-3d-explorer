@@ -82,11 +82,17 @@ export const STREET_LOOK = {
 export const TREE_LOOK = {
   // v2's own tree look (look.js TREE_*: crown '#33482a', +-12 % lightness, crown = 62 % of the height), kept, with a colour and a shape
   // per species group. radius = x the baked crown radius; minAspect = the crown is at least this x radius tall.
+  // Colours (2026-12-16): the hue and saturation of the leaves measured on the owner's photographs (v2/data/trees-real/manifest.json
+  // leaf.mid: live oak -> oak, cedar elm + pecan -> broadleaf, crape myrtle -> small, Ashe juniper + bald cypress -> conifer;
+  // saturation x 1.5 as trees-real.js LEAF_SAT, at most 0.30, the live oak's 0.13 raised to 0.15), each group's lightness unchanged. Before, the crowns were a
+  // bluer green (hue 99-114 against the photographs' 62-88) and read pale mint beside the aerial's olive canopy at the Lady Bird
+  // Lake camera. Checked against the aerial (not used to fit): crowns hue 87-93 / saturation 0.09-0.10 against the
+  // aerial's green 89-95 / 0.08-0.10 near to far (before 111-117 / 0.14-0.15), lightness unchanged. Old values: oak #33482a, broadleaf #3d5530, small #4a5d34, conifer #2c3d2a.
   GROUPS: {
-    oak:       { shape: 'round', color: '#33482a', radius: 1.15, crownShare: 0.62, minAspect: 1.1 },   // live oaks: broad, dark
-    broadleaf: { shape: 'round', color: '#3d5530', radius: 1.1, crownShare: 0.66, minAspect: 1.3 },    // elms, pecans, ashes
-    small:     { shape: 'round', color: '#4a5d34', radius: 1.0, crownShare: 0.7, minAspect: 1.4 },     // crape myrtle, redbud, yaupon
-    conifer:   { shape: 'cone', color: '#2c3d2a', radius: 1.0, crownShare: 0.85, minAspect: 2.2 },     // cedars, cypress
+    oak:       { shape: 'round', color: '#3c4130', radius: 1.15, crownShare: 0.62, minAspect: 1.1 },   // live oaks: broad, dark
+    broadleaf: { shape: 'round', color: '#4a5530', radius: 1.1, crownShare: 0.66, minAspect: 1.3 },    // elms, pecans, ashes
+    small:     { shape: 'round', color: '#585c35', radius: 1.0, crownShare: 0.7, minAspect: 1.4 },     // crape myrtle, redbud, yaupon
+    conifer:   { shape: 'cone', color: '#424324', radius: 1.0, crownShare: 0.85, minAspect: 2.2 },     // cedars, cypress
     palm:      { shape: 'round', color: '#4f6436', radius: 0.9, crownShare: 0.22, minAspect: 0.6 },
   },
   LIGHTNESS_VARIATION: 0.12,
@@ -101,9 +107,17 @@ export const TREE_LOOK = {
     TRUNK_M: 750,               // trunks nearer than this are drawn
     REFILL_M: 12,               // the near sets are made again when the camera has moved this far
     NEAR_MAX: 3072, TRUNK_MAX: 12288,   // most balls / trunks drawn at once
+    // on a phone as well (2026-12-16): the cards are one quad and the same per-tree numbers as the balls, no texture, so the
+    // memory reason that keeps the far copies off a phone does not apply. Phone size (390 x 844 @2) at the Lady Bird Lake camera,
+    // this Mac: 2.8-5.7 M -> 0.8-1.6 M triangles, median frame 33 -> 17 ms (2 interleaved loads each). ?treecards=0 is the old path.
+    PHONE: true,
   },
   TRUNK: '#3a3027',
   TRUNK_TOP: 0.3,               // the trunk rises to (height - TRUNK_TOP x crown height): up into the lifted canopy below (hidden in a whole crown)
+  // the crowns measured on the 2025 aerial round the first grid (street_trees.py --extend: south bank, west, east): a phone keeps
+  // those of at least this crown radius (m). 0 = all: with CARDS.PHONE all 69,884 trees cost a phone 0.9-1.0 M triangles at the
+  // Lady Bird Lake camera, against 2.8 M for the 24,778 balls before (3.0 kept about half of the extension when a phone drew balls).
+  PHONE_EXTENSION_MIN_R: 0,
   // Standing under a tree (v2/trees.js nearShader). A solid ball's underside sits at eye height right beside the trunk, so a camera
   // under a crown saw a flat green slab across the view. Under a crown, the crown's underside is lifted into a dome (a canopy over the
   // head, the way a live oak's limbs hold it) and opened into leaf clusters; any crown surface right at the camera opens the same way.
@@ -153,6 +167,7 @@ export const TREE_REAL_LOOK = {
   RECEIVE_SHADOW: true,         // the cards and trunks take the sun's shadow (?treeshadow=0 turns it off for a test)
   SHADOW_PROXY: true,           // one 20-triangle crown per tree casts the sun's shadow (the cards and impostors cast none)
   SHADOW_PROXY_SHRINK: 0.8,
+  SHADOW_PROXY_CELL_M: 500,     // the proxy is one mesh per square this size, so a shadow redraw skips the squares outside its box (speed only, no look)
 };
 
 export const NEAR_LOOK = {
@@ -214,11 +229,9 @@ export const NEAR_LOOK = {
   },
 };
 
-// ?sidewalk=0 turns this off (the old cream slab 0.15 m above the buildings' base). Owner photos IMG_0741/0742 (Hogg) and the campus
 // walk photos: sidewalks are mid-grey concrete with darker joints and a darker, dirtier curb, and the walk meets a building's base
 // level with it. v2's ground is flat at y = 0 and every building stands on y = 0, so y = 0 is the sidewalk's grade: the street
 // (asphalt, gutters, paint, arrows) sits one curb height BELOW it, as in the photographs, instead of the walk sitting above the base.
-// Colours: albedo on v2's scale, from the owner's photo IMG_0742 drawn from its solved camera under the matched sky (exposure 9.7,
 // wb 1.11,0.81; scripts/verify/v2-exact.mjs). Under that sky the app's whole frame renders ~1.4-1.6x the photo's linear light
 // (limestone 1.4x, asphalt 1.6x), so the concrete is fitted RELATIVE to the asphalt drawn in the same frame: his concrete apron is
 // 0.85-0.95x the parking lot's luminance, warmer (photo sRGB 126,118,111 vs 128,138,146); his curb is ~0.35x the concrete's light
@@ -227,15 +240,14 @@ export const NEAR_LOOK = {
 export const SIDEWALK_LOOK = {
   ON: true,
   ROAD_DROP_M: 0.15,            // the street below grade = the curb's real height (Austin standard 6 in)
-  WALK: '#3c362f',              // broom-finished concrete: renders 0.85x the lot's light in IMG_0742's frame (photo 0.83x), the photo's warm hue
+  WALK: '#3c362f',              
   WALK_GRAIN: 0.06,             // +- share of brightness, faded below a pixel
   JOINT_M: 1.52,                // 5 ft slabs, joints across the walk's long axis
   JOINT_DARK: 0.4,              // a joint line's darkening at full strength
   JOINT_HALF_M: 0.012,          // the joint's half width (a tooled joint is ~2.5 cm across)
   JOINT_FADE_PX: [16, 6],       // screen pixels per slab where the joints start to fade / are gone (rule 15: no shimmer, not blur)
-  CURB: '#2e2c2a',              // curb top and face: older, dirtier concrete; the face renders ~0.5x the lot in IMG_0742 (photo 0.41x, a dirty face) without going black in sun
+  CURB: '#2e2c2a',              
   // The curb's vertical face (owner ask 10-30: "curbs are flat"): a step lighter than the walk, as the sunlit/skylit face reads in
-  // IMG_0742 and IMG_0926, where the old dark face (CURB) vanished into the asphalt. Rule 15: where the 0.15 m face is under
   // CURB_FACE_PX[0] screen pixels tall it is drawn in CURB (no light/dark sliver flickering at a distance); full at [1].
   CURB_FACE: '#5a554c',
   CURB_FACE_PX: [1.5, 4.0],
@@ -249,9 +261,7 @@ export const SIDEWALK_LOOK = {
 // (v2/data/ground/near.json, scripts/v2/ground_near.py from data/ground.geojson: OSM surfaces + landuse + the City's sidewalk slabs).
 // Ground the inventory does not name takes its surface from the aerial's colour (green = lawn, dark = asphalt, else concrete).
 // Textures: de-lit, tileable patches resampled onto the ground plane through the SOLVED cameras of the owner's photos (Anna Hiss
-// photo-1: pavers, concrete, planting bed; Hogg IMG_0739: lawn); each is stored at linear mean TEX_MEAN, the shader scales it to ALBEDO.
 // Albedos are on v2's scale, anchored on the fitted sidewalk concrete (SIDEWALK_LOOK.WALK) with each surface's ratio to the concrete
-// measured in the same photograph (pavers 0.83x the concrete's light, warmer, then lifted 1.18x on 10-29: at photo-1's camera they rendered 0.84x the photo while the slab rendered 0.97x; lawn 0.39x the walk in IMG_0739; beds 0.17x). Plaza
 // concrete is cleaner than the street sidewalks: drawn from Anna Hiss photo-1's camera under its matched sky the sidewalk tone
 // rendered 0.57x the photo's courtyard slab, so the plaza concrete (and the pavers and beds measured against it) is 1.7-1.8x WALK.
 // Far away the aerial stays (the city must still read from the air); the crossfade is the near street layer's own (NEAR_LOOK.FADE).
