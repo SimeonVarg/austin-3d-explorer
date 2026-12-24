@@ -170,6 +170,7 @@ const FINDER = {
     maxAltM: 760,
     maxZoom: 17.4,
     marginPx: 56,
+    homeMarginPx: [90, 110],      // the selected home stays this far inside the free area (sideways; top and bottom: title, hint)
     busZoom: 16.0,
     busPitch: 58,
     busFaceCampus: [-97.7394, 30.2861], // bus homes look toward the UT Tower
@@ -222,6 +223,7 @@ const FINDER = {
     tripChange: (route, name) => 'Change to ' + route + ' · ' + name.replace(/^\d+-/, ''),
     tripAlight: (name) => 'Get off · ' + name.replace(/^\d+-/, ''),
     liveBusesToggle: 'Show live buses',
+    liveBusesDown: 'Live bus data is not answering right now, so no buses are drawn.',
     liveBusesNone: 'Select a home that is reached by bus to see its buses.',
     liveBusesOn: (routes) => 'Live buses on ' + (routes.length === 1 ? 'route ' : 'routes ') + routes.join(', ') + '. Only these routes are shown.',
     busLeg: (route, name, kind) => kind + ' ' + route + ' · ' + name.replace(/^\d+-/, ''),
@@ -244,7 +246,7 @@ const FINDER = {
     sources: (asOf) => 'Walking: OpenStreetMap paths (' + (asOf || 'snapshot') +
       '), at a brisk to slow pace, with traffic lights and stairs counted, to the bus stop too. Buses: CapMetro timetable. The list counts one ride, no transfers, on class days (weekday mornings), and only where the bus beats walking by 3 minutes; live times appear under a home you select. ' +
       'Majors: the 2026–27 catalog’s first three years, with the rooms those courses used in Fall 2026. ' +
-      'Riverside has no 3D buildings yet, but its pins and colours are accurate.',
+      (/\/v2\//.test(location.pathname) ? '' : 'Riverside has no 3D buildings yet, but its pins and colours are accurate.'),   // (v2 has them)
     pinLabel: (n, name, t) => '#' + n + ' ' + name + ', ' + t + ' minutes',
   },
 };
@@ -367,7 +369,7 @@ function boot() {
   // camera (controls.js ignores INPUT targets, this covers the buttons too).
   for (const n of [root, tray]) {
     n.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); if (S.selected) select(null); else setView('pill', true); }
+      if (e.key === 'Escape') { e.preventDefault(); if (closeImport()) return e.stopPropagation(); if (S.selected) select(null); else setView('pill', true); }
       e.stopPropagation();
     });
     n.addEventListener('keyup', (e) => e.stopPropagation());
@@ -555,6 +557,12 @@ function boot() {
     }
     if (window.wayfindSchedule) useSchedule(window.wayfindSchedule);
   }
+  // Esc with the schedule window open closes that window, not what lies under it.
+  function closeImport() {
+    const imp = document.getElementById('wf-imp'), x = document.getElementById('wf-imp-close');
+    if (!imp || !x || imp.classList.contains('hidden')) return false;
+    x.click(); return true;
+  }
   async function openImport() {
     const ok = await ensureImport();
     if (!ok) { status(q.get('walk') === '0' ? C.importOff : C.importUnavailable, true); return; }
@@ -565,6 +573,7 @@ function boot() {
     if (imp && !imp.__fdWatched) {
       imp.__fdWatched = true;
       const sync = () => document.body.classList.toggle('fd-importing', !imp.classList.contains('hidden'));
+      addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && closeImport()) e.preventDefault(); });
       new MutationObserver(sync).observe(imp, { attributes: true, attributeFilter: ['class'] });
       sync();
     }
@@ -1162,7 +1171,7 @@ function boot() {
       mid = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2];
     }
     zoom = trip ? Math.max(zoom, tf.minZoom) : Math.max(zoom, zAlt);       // the trip view lifts the ceiling (F.tripFit)
-    const scale = 512 * Math.pow(2, zoom);
+    let scale = 512 * Math.pow(2, zoom);
     // ...and when the ceiling makes that impossible (a phone is narrow), the
     // HOME stays in frame and the routes run off toward campus. Measured: the
     // phone's first fit put The Standard 28 px off the left edge (phase 2).
@@ -1172,11 +1181,42 @@ function boot() {
     // Done on the centre, not with MapLibre padding: the flight controller
     // derives its eye from an unpadded viewport (live-here.js).
     const kDown = 1 / Math.max(0.35, Math.cos(pitch * Math.PI / 180));
-    const c = unrot([mid[0] - fa.dx / scale, mid[1] - fa.dy / scale * kDown]);
+    let q = [mid[0] - fa.dx / scale, mid[1] - fa.dy / scale * kDown];
+    // The fit above is flat, but a pitched camera spreads what is near it: homes north of 25th Street and the Riverside homes at
+    // the end of a bus trip landed outside the window. So once more as the camera sees it: D = its distance to the centre, in pixels.
+    const D = m.transform.cameraToCenterDistance, sin = Math.sin(pitch * Math.PI / 180), cos = Math.cos(pitch * Math.PI / 180);
+    const hw = Math.max(0, fa.w / 2 - F.homeMarginPx[0]), hh = Math.max(0, fa.h / 2 - F.homeMarginPx[1]);
+    if (trip) {                                            // the box around the trip on the screen: middle it, and back off until it fits
+      const pr = tripPts.map(p => rot(maplibregl.MercatorCoordinate.fromLngLat(p))).concat([home]);
+      for (;; zoom = Math.max(tf.minZoom, zoom - 0.1)) {
+        scale = 512 * Math.pow(2, zoom);
+        let x0, x1, y0, y1;
+        for (let i = 0; i < 8; i++) {
+          x0 = y0 = Infinity; x1 = y1 = -Infinity;
+          for (const p of pr) {
+            const Y = (p[1] - q[1]) * scale, k = D / Math.max(D * 0.15, D - Y * sin), x = (p[0] - q[0]) * scale * k, y = Y * cos * k;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+          }
+          q = [q[0] + ((x0 + x1) / 2 - fa.dx) / scale, q[1] + ((y0 + y1) / 2 - fa.dy) / (scale * cos)];
+        }
+        if ((x1 - x0 <= 2 * hw && y1 - y0 <= 2 * hh) || zoom <= tf.minZoom) break;
+      }
+    } else if (walk) {
+      const lim = (v, mid, half) => Math.min(mid + half, Math.max(mid - half, v));
+      let X = (home[0] - q[0]) * scale, Y = (home[1] - q[1]) * scale;
+      const sy = lim(Y * cos * D / Math.max(D * 0.15, D - Y * sin), fa.dy, hh);
+      Y = sy * D / (D * cos + sy * sin);
+      const k = D / (D - Y * sin); X = lim(X * k, fa.dx, hw) / k;
+      q = [home[0] - X / scale, home[1] - Y / scale];
+    }
+    const c = unrot(q);
     const target = { center: new maplibregl.MercatorCoordinate(c[0], c[1]).toLngLat(), zoom, pitch, bearing,
       padding: { left: 0, right: 0, top: 0, bottom: 0 } };
     m.stop();
-    if (trip) glide(m, target, reduce ? 0 : tf.ms);
+    // v2's camera (v2/maplite.js) has no ceiling that stops an ease, and it moves the number pins only in an ease: after the glide
+    // they stood where the last home had been. One frame (1 ms) when the visitor asked for less motion.
+    if (typeof m.setPose === 'function') m.easeTo({ ...target, duration: reduce ? 1 : trip ? tf.ms : F.durationMs, essential: true });
+    else if (trip) glide(m, target, reduce ? 0 : tf.ms);
     else if (reduce) m.jumpTo(target);
     else m.easeTo({ ...target, duration: F.durationMs, essential: true });
   }
@@ -1228,7 +1268,9 @@ function boot() {
     const n = $('.fd-livebuses-note'), on = S.liveOn && FINDER.liveBuses.available;
     n.hidden = !on;
     if (!on) { n.textContent = ''; return; }
-    n.textContent = routes.length ? C.liveBusesOn(routes) + ' ' + (S.credit || '') : C.liveBusesNone;
+    const T = window.TransitLive;
+    if (T && !S.liveHeard) { S.liveHeard = true; T.on(() => { if (S.liveOn) renderLiveNote(liveRoutes()); }); }
+    n.textContent = !routes.length ? C.liveBusesNone : T && T.state().error ? C.liveBusesDown : C.liveBusesOn(routes) + ' ' + (S.credit || '');
   }
   function syncLiveBuses() {
     if (!S.liveOn || !FINDER.liveBuses.available || S.view === 'pill' || !S.loaded) { stopLiveBuses(); return; }
@@ -1353,7 +1395,8 @@ function boot() {
     };
   };
   window.finderOpen = (v) => setView(v || (isPhone() ? 'peek' : 'open'));
-  window.finderSelect = (id) => select(id);
+  // (v2's building card opens the finder and selects at once: on the first click the homes are still loading, and the flight was lost)
+  window.finderSelect = (id) => { if (S.loaded) select(id); else ensureLoaded().then(() => { if (S.loaded && S.view !== 'pill') select(id); }); };
   window.finderChooseMajor = (id) => { if (S.loaded) chooseMajor(id); };
 
   // ── start: last, so every const above exists before anything runs ──

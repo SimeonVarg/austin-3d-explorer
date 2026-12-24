@@ -13,6 +13,7 @@
 // Every taste value is in LOOK.CLAY (rule 11). ?clay=0 turns it off.
 import * as THREE from 'three';
 import { LOOK } from './look.js';
+import { BAKE, lend, listOf } from './opus/bake.js';   // (?bake=1: the loop runs in a worker)
 
 const C = LOOK.CLAY;
 export const clayState = { tiles: 0, vertices: 0, ms: 0 };
@@ -81,6 +82,25 @@ function patch(material, map) {
   material.needsUpdate = true;
 }
 
+// (the hook alone: without marks it draws no clay, opus/onetile.js)
+export function clayOn(m, renderer) { patch(m, clayTexture(renderer)); }
+
+// (?bake=1) the same marks, looked for in a worker: opus/bake-lists.js clayMarks
+async function clayAway(obj, renderer, want) {
+  const t0 = performance.now(), L = [];
+  obj.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    const m = o.material, map = m.map, g = o.geometry, uv = g.attributes.uv, b = g.attributes._building;
+    if (!map || !map.image || !/^Palette/.test(m.name || '') || m.userData.v2_kind === 'glass' || !uv || !b) return;
+    map.updateMatrix(); L.push({ g, m, job: { uv: listOf(uv), bld: listOf(b), px: pixels(map.image), e: [...map.matrix.elements], want } });
+  });
+  const R = L.length ? await lend(obj, 'clay', { list: L.map((x) => x.job) }) : []; if (!R) return;
+  let marked = 0;
+  L.forEach(({ g, m }, i) => { if (!R[i].mark) return; g.setAttribute('v2clay', new THREE.BufferAttribute(R[i].mark, 1, true)); patch(m, clayTexture(renderer)); marked += R[i].any; });
+  if (marked) { clayState.tiles++; clayState.vertices += marked; }
+  clayState.ms += performance.now() - t0;
+}
+
 // a loaded tile: mark its clay roof vertices (255: rows; 128: the colour only, data.meanOnly) and patch their material
 export function clayPrepare(obj, def, renderer) {
   if (!C.ON || !data || !def) return;
@@ -90,6 +110,7 @@ export function clayPrepare(obj, def, renderer) {
   const meanOnly = new Set(data.meanOnly || []), level = new Map();
   (def.buildings || []).forEach((s, i) => { const cs = data.clay && data.clay[s]; if (cs && cs.length) { want.set(i, cs); level.set(i, meanOnly.has(s) ? 128 : 255); } });
   if (!want.size) return;
+  if (BAKE.on) return clayAway(obj, renderer, [...want].map(([i, cs]) => [i, cs, level.get(i)]));
   let marked = 0;
   obj.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return;

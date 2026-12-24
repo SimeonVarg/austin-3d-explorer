@@ -1,62 +1,105 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Credits · Austin 3D Explorer</title>
-  <meta name="description" content="Where the map's data comes from, and the licences it is used under.">
-  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <style>
-    :root { --ink: #17202b; --soft: #4a5562; --paper: #f6f8fa; --line: rgba(23, 32, 43, 0.14); --link: #1f5fb8; }
-    @media (prefers-color-scheme: dark) { :root { --ink: #eef2f6; --soft: #aab4bf; --paper: #141a21; --line: rgba(255, 255, 255, 0.14); --link: #8ab8ff; } }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
-    h1 { font-size: 26px; margin: 0 0 4px; }
-    h2 { font-size: 17px; margin: 28px 0 6px; padding-top: 18px; border-top: 1px solid var(--line); }
-    p, li { color: var(--ink); }
-    .soft { color: var(--soft); font-size: 14px; }
-    a { color: var(--link); }
-    ul { padding-left: 20px; }
-    code { font-size: 13px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Credits · Austin 3D Explorer</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<style>
+:root { --ink: #17202b; --soft: #4a5562; --paper: #f6f8fa; --line: #d5dae0; --link: #1f5fb8; }
+@media (prefers-color-scheme: dark) { :root { --ink: #eef2f6; --soft: #aab4bf; --paper: #141a21; --line: #333c46; --link: #8ab8ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 720px; margin: 0 auto; padding: 24px 16px 56px; }
+h1 { font-size: 26px; margin: 16px 0 4px; }
+h2 { font-size: 19px; margin: 32px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+h3 { font-size: 16px; margin: 18px 0 2px; }
+p { margin: 0 0 6px; }
+.soft { color: var(--soft); font-size: 14px; }
+a { color: var(--link); }
+</style>
 </head>
 <body>
 <main>
-  <p class="soft"><a href="./">&larr; Back to the map</a></p>
-  <h1>Credits</h1>
-  <p class="soft">The 3D map is made from open data. Each source is listed with the licence it is used under.</p>
-
-  <h2>OpenStreetMap</h2>
-  <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, data available under the
-    <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>
-  <p class="soft">Used for: roads, walking paths, building outlines outside campus, street lamps, some trees. The data files this map
-    downloads that are made from OpenStreetMap are themselves offered under the Open Database License (ODbL 1.0); each one says so in
-    its own header and is kept separate from the City's data.</p>
-
-  <h2>City of Austin</h2>
-  <p>Aerial imagery (January 2025) and street data: City of Austin, Texas. Data retrieved from Data.AustinTexas.gov
-    (<a href="https://data.austintexas.gov">https://data.austintexas.gov</a>) and the City of Austin GIS Data
-    (<a href="https://geohub.austintexas.gov">https://geohub.austintexas.gov</a>). Not endorsed by the City of Austin.</p>
-  <p class="soft">Used for: the ground photograph (the City's 2025 6-inch aerial), sidewalks, curb ramps, crosswalks and stop lines,
-    traffic signals, and the trees (the City's tree inventories, and where they have none, crowns placed on the canopy the City's
-    aerial shows). The City offers this data "free and without restriction" under its Open
-    Data Terms of Use and asks for credit; it "cannot vouch for their quality and timeliness". The near ground tiles are loaded from the
-    City's own map server.</p>
-
-  <h2>Texas Geographic Information Office</h2>
-  <p>Terrain and 2021 aerial fallback: Texas Geographic Information Office (TxGIO) StratMap, CC0.</p>
-  <p class="soft">Used for: building heights from the 2021 Travis County lidar (public domain, CC0 1.0).</p>
-
-  <h2>The University of Texas at Austin</h2>
-  <p>Campus building data © The University of Texas at Austin.</p>
-
-  <h2>Poly Haven</h2>
-  <p>Captured skies: <a href="https://polyhaven.com">Poly Haven</a> HDRIs (pure-sky versions), CC0 (public domain). Qwantani Afternoon, Qwantani Late Afternoon, Qwantani Dusk 2, Kloofendal 48d Partly Cloudy, Rocky Ridge and Kloppenheim 07 by Greg Zaal; Belfast Sunset by Dimitrios Savva and Greg Zaal; Evening Road 01 by Sergej Majboroda; sky edits by Jarod Guest.</p>
-  <p class="soft">Used for: the sky, its reflections and its light when a time of day or a sky is chosen (the sky is turned so its sun stands where the sun stood at that time).</p>
-
-  <h2>Software</h2>
-  <p class="soft">Drawn with <a href="https://threejs.org">three.js</a> (MIT licence). The 3D buildings are modelled for this project.</p>
+<p><a href="./">Back to the map</a></p>
+<h1>Credits</h1>
+<p>This map stands on the work of others. Each source keeps its own licence.</p>
+<h2>Map</h2>
+<h3><a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a></h3>
+<p>Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0.</p>
+<p>The data files of this map that are made from OpenStreetMap are offered under the same licence (ODbL 1.0). They are listed in <a href="./credits.json">credits.json</a>.</p>
+<p class="soft">Used for: roads, paths, building outlines and names, shop names, street lamps, some trees, pools, piers, the lake and the creeks.<br>Licence: <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noopener">ODbL 1.0</a></p>
+<h3><a href="https://docs.overturemaps.org/attribution/" rel="noopener">Overture Maps Foundation, Buildings</a></h3>
+<p>Building outlines and heights: Overture Maps Foundation, overturemaps.org. Includes OpenStreetMap data (ODbL) and Microsoft ML Buildings (CDLA-Permissive-2.0).</p>
+<p class="soft">Used for: building outlines, heights and floor counts away from campus.<br>Licence: <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noopener">ODbL 1.0</a></p>
+<h2>City, state and campus data</h2>
+<h3><a href="https://maps.austintexas.gov/image/rest/services/AerialMosaics/Aerials2025/ImageServer" rel="noopener">City of Austin, aerial photograph 2025</a></h3>
+<p>Aerial photograph 2025: City of Austin, Texas.</p>
+<p class="soft">Used for: the photograph on the ground, the colours of roofs, tree crowns.<br>Licence: <a href="https://data.austintexas.gov/stories/s/ranj-cccq" rel="noopener">City of Austin Open Data Terms of Use</a></p>
+<h3><a href="https://services.arcgis.com/0L95CJ0VTaxqcmED/arcgis/rest/services/PLANNINGCADASTRE_impervious_cover_2025/FeatureServer/0" rel="noopener">City of Austin, paved ground map 2025</a></h3>
+<p>Impervious cover 2025 (roads, kerbs, walks, drives, car parks, roof outlines with heights): City of Austin, Texas, drawn from the City&#x27;s 2023 and 2025 aerial photographs.</p>
+<p>The City gives no warranty for this data and does not endorse this site.</p>
+<p class="soft">Used for: every road, walk, drive and car park on the ground, squares and plazas, outlines and heights of buildings.<br>Licence: <a href="https://data.austintexas.gov/stories/s/ranj-cccq" rel="noopener">City of Austin Open Data Terms of Use</a></p>
+<h3><a href="https://data.austintexas.gov" rel="noopener">City of Austin, tree canopy map 2022</a></h3>
+<p>Tree canopy 2022: City of Austin, Texas, Watershed Protection, by Alan Halter with data from Ecopia AI and PlanIT Geo, made from Maxar and USDA NAIP pictures.</p>
+<p>The City gives no warranty for this data and does not endorse this site.</p>
+<p class="soft">Used for: where trees and shrubs stand and how wide their crowns are, all over the city.<br>Licence: <a href="https://data.austintexas.gov/stories/s/ranj-cccq" rel="noopener">City of Austin Open Data Terms of Use</a></p>
+<h3><a href="https://data.austintexas.gov" rel="noopener">City of Austin, other open data</a></h3>
+<p>City of Austin, Texas: Transportation and Public Works (road markings, street signs, crosswalks, sidewalks, curb ramps, signals), building outlines 2017, tree inventories, public art, bike parking. Retrieved from data.austintexas.gov and geohub.austintexas.gov.</p>
+<p>The City gives no warranty for this data and does not endorse this site.</p>
+<p class="soft">Used for: markings, signs, trees, block shapes.<br>Licence: <a href="https://data.austintexas.gov/stories/s/ranj-cccq" rel="noopener">City of Austin Open Data Terms of Use</a></p>
+<h3><a href="https://data.geographic.texas.gov" rel="noopener">Texas Geographic Information Office (TxGIO)</a></h3>
+<p>StratMap 2021 lidar (Travis County) and StratMap 2021 aerial photograph: Texas Geographic Information Office.</p>
+<p class="soft">Used for: heights of buildings, roofs, trees and ground; spare aerial photograph.<br>Licence: <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="noopener">CC0 1.0</a></p>
+<h3><a href="https://www.usgs.gov/3d-elevation-program" rel="noopener">U.S. Geological Survey, USDA and MRLC</a></h3>
+<p>Laser scan 2017 (3DEP, Texas Central) and ground heights: Map services and data available from U.S. Geological Survey, National Geospatial Program. NAIP aerial photographs 2022: USDA. Land cover 2021 (NLCD): USGS and MRLC. Tree cover 2021: USDA Forest Service and MRLC.</p>
+<p class="soft">Used for: heights and roof shapes of buildings; the hills, fields and woods round the city.<br>Licence: <a href="https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map" rel="noopener">U.S. public domain</a></p>
+<h3><a href="https://utdirect.utexas.edu/apps/campus/buildings/nlogon/maps/UTM/" rel="noopener">The University of Texas at Austin</a></h3>
+<p>Campus building names, codes and years © The University of Texas at Austin. This site is not affiliated with UT Austin.</p>
+<p class="soft">Used for: names and years of campus buildings.<br>Licence: facts from a public register, no open licence</p>
+<h3><a href="https://capmetro.org/metrolabs" rel="noopener">CapMetro</a></h3>
+<p>Transit data: Capital Metropolitan Transportation Authority (CapMetro), via data.texas.gov. This site is not affiliated with CapMetro.</p>
+<p class="soft">Used for: bus stops, lines and times.<br>Licence: <a href="https://capmetro.org/metrolabs" rel="noopener">CapMetro Open Data License Agreement</a></p>
+<h3><a href="https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Austin,_Texas" rel="noopener">Wikipedia</a></h3>
+<p>Heights of the tallest buildings: &quot;List of tallest buildings in Austin, Texas&quot;, Wikipedia contributors, CC BY-SA 4.0.</p>
+<p class="soft">Used for: heights of towers.<br>Licence: <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener">CC BY-SA 4.0</a></p>
+<h3><a href="https://commons.wikimedia.org/wiki/Category:Austin,_Texas" rel="noopener">Photographs that were looked at</a></h3>
+<p>To see how buildings look: Wikimedia Commons (many authors, among them the Mapillary street pictures of 2019 by oscartx512), Panoramax (street panoramas of April 2025), KartaView (street pictures, CC BY-SA 4.0), Flickr, the City&#x27;s historic building surveys of 2020 and 2025, the Historic American Buildings Survey and Carol M. Highsmith (Library of Congress), The University of Texas at Austin, and pages of architects and owners.</p>
+<p>None of these photographs is shown on this site.</p>
+<p class="soft">Used for: shapes, colours and signs of buildings, seen and measured.<br>Licence: each photograph keeps its own licence</p>
+<h2>Pictures and plants</h2>
+<h3><a href="https://polyhaven.com/hdris" rel="noopener">Poly Haven, skies</a></h3>
+<p>Skies from Poly Haven: Qwantani Afternoon, Qwantani Late Afternoon, Qwantani Dusk 2, Kloofendal 48d Partly Cloudy, Rocky Ridge, Kloppenheim 07 (Greg Zaal); Belfast Sunset (Dimitrios Savva, Greg Zaal); Evening Road 01 (Sergej Majboroda); sky edits by Jarod Guest.</p>
+<p class="soft">Used for: sky, light, reflections, cloud shapes.<br>Licence: <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="noopener">CC0 1.0</a></p>
+<h3><a href="https://polyhaven.com/a/jolcham_oak_bark_01" rel="noopener">Poly Haven, oak bark</a></h3>
+<p>Jolcham Oak Bark 01 by Charlotte Baglioni, Poly Haven.</p>
+<p class="soft">Used for: bark of the near trees.<br>Licence: <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="noopener">CC0 1.0</a></p>
+<h3><a href="https://github.com/dgreenheck/ez-tree" rel="noopener">EZ-Tree</a></h3>
+<p>Tree shapes grown with EZ-Tree 1.1.0, © 2024 Daniel Greenheck.</p>
+<p class="soft">Used for: trunks, branches and leaves.<br>Licence: <a href="./licences.txt">MIT</a></p>
+<h3><a href="../terms.html?3d">Made for this map</a></h3>
+<p>The buildings are modelled for this map. Some brick, stone, roof and paving surfaces are cut from the author’s own photographs.</p>
+<p>Shop signs and murals show what stands in the street. Names, marks and artworks belong to their owners; see the terms for removal.</p>
+<p class="soft">Used for: models of buildings and surfaces.<br>Licence: <a href="../terms.html?3d">© Simeon Varghese</a></p>
+<h2>Software and type</h2>
+<h3><a href="https://threejs.org" rel="noopener">three.js</a></h3>
+<p>three.js, © 2010-2026 three.js authors.</p>
+<p class="soft">Used for: drawing in 3D.<br>Licence: <a href="./licences.txt">MIT</a></p>
+<h3><a href="https://github.com/zeux/meshoptimizer" rel="noopener">meshoptimizer</a></h3>
+<p>meshoptimizer, © 2016-2026 Arseny Kapoulkine.</p>
+<p class="soft">Used for: unpacking models.<br>Licence: <a href="./licences.txt">MIT</a></p>
+<h3><a href="https://github.com/googlefonts/roboto-classic" rel="noopener">Roboto</a></h3>
+<p>Roboto, © 2011 The Roboto Project Authors.</p>
+<p class="soft">Used for: letters on street signs.<br>Licence: <a href="./licences.txt">SIL Open Font License 1.1</a></p>
+<h3><a href="https://github.com/naptha/tesseract.js" rel="noopener">Tesseract.js</a></h3>
+<p>Tesseract.js 7, its core and its English model (Tesseract OCR); includes Leptonica, © 2001-2020 Leptonica.</p>
+<p class="soft">Used for: reading a schedule picture on the visitor’s device.<br>Licence: <a href="./licences.txt">Apache License 2.0; Leptonica: BSD style</a></p>
+<h3><a href="https://openfreemap.org" rel="noopener">The flat map</a></h3>
+<p>MapLibre GL JS and PMTiles (BSD 3-Clause); OpenFreeMap tiles, © OpenMapTiles, data from OpenStreetMap; Noto Sans (SIL OFL 1.1).</p>
+<p class="soft">Used for: the older flat map on the front page.<br>Licence: <a href="../terms.html?3d">as named</a></p>
+<h2>More</h2>
+<p><a href="./licences.txt">Full licence texts</a> · <a href="../terms.html?3d">Terms</a> · <a href="./credits.json">This list as data</a></p>
 </main>
 </body>
 </html>

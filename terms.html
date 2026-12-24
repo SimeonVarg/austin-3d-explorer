@@ -108,7 +108,7 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
     <li>Your graphics settings are saved in your browser so the site remembers them.</li>
     <li>The recommendations box opens your own email app. Nothing is sent from the page itself.</li>
     <li>If you import your schedule from a calendar link, your browser reads that link straight from the calendar's own server.</li>
-    <li>Like every website, the servers that deliver the page see your IP address: the host (Vercel), the map tile server (OpenFreeMap) and the code library server (unpkg).</li>
+    <li>Like every website, the servers that deliver the page see your IP address: the host (Vercel), GitHub Pages (parts of the 3D map), the map tile server (OpenFreeMap) and the code library server (unpkg).</li>
     <li>There are no accounts and no sign-in.</li>
   </ul>
 
@@ -141,6 +141,7 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
   <p>You must be 13 or older to use the site.</p>
 
   <h1 id="credits">Credits</h1>
+    <p>The 3D map has its own list, with every file and licence: <a href="./v2/credits.html">credits of the 3D map</a>.</p>
   <p class="note">The site stands on this open work. Each item keeps its own licence.</p>
   <div class="credits">
     <h3>Map data</h3>
@@ -156,7 +157,7 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
     <h3>Heights and aerial measurements</h3>
     <ul>
       <li>StratMap 2021 Bexar and Travis Counties Lidar, Texas Geographic Information Office. Measured building heights, and beyond campus the roof shapes of houses, the buildings no map outline has, and where the trees are and how tall. <span class="lic">CC0 1.0, public domain.</span></li>
-      <li>City of Austin 2025 aerial photographs (the City's public image service). One roof colour for each building beyond campus. <span class="lic">&copy; City of Austin. No aerial picture is shown on this site.</span></li>
+      <li>City of Austin 2025 aerial photographs (the City's public image service). One roof colour for each building beyond campus. <span class="lic">&copy; City of Austin. Shown on the ground of the 3D map, and measured for roof colours.</span></li>
       <li>USGS and USDA NAIP aerial photographs, The National Map. Checks of which plazas and paths can be walked. <span class="lic">Public domain.</span></li>
       <li>Esri World Imagery (Esri, Maxar, Earthstar Geographics). Measurements of roof colour, roof shape and tree cover. <span class="lic">No aerial picture is shown on this site.</span></li>
     </ul>
@@ -178,6 +179,10 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
 
   <footer>Austin 3D Explorer &middot; Copyright 2026 Simeon Varghese &middot; <a href="./">Back to the map</a></footer>
 </main>
+<script>
+// Opened from the 3D map (terms.html?3d): "back" leads there, not to the older flat map.
+if (/[?&]3d(&|$)/.test(location.search)) document.querySelectorAll('a[href="./"]').forEach(function (a) { a.href = './v2/'; });
+</script>
 <script>
 // The contact address is put together here, at run time, so the page source never holds it in the
 // user@domain form that address harvesters search for (the same rule as js/feedback.js).

@@ -3,9 +3,26 @@
 <head>
   <meta charset="utf-8">
   <script>/* every path here is relative to /v2/: make sure the address ends in a slash */ if (!location.pathname.endsWith("/") && !/\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+  <script src="./opus/best.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Austin 3D Explorer</title>
   <meta name="description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; West Campus, UT and downtown Austin in 3D.">
+  <!-- Link previews (iMessage, WhatsApp, LinkedIn, Slack, X): the same words as above. The picture must be an absolute https address.
+       Chat apps keep a preview by the picture's address: give the file a new name when the picture changes. -->
+  <meta property="og:title" content="Austin 3D Explorer">
+  <meta property="og:description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; West Campus, UT and downtown Austin in 3D.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flyover-utx.vercel.app/v2/">
+  <meta property="og:site_name" content="Austin 3D Explorer">
+  <meta property="og:image" content="https://flyover-utx.vercel.app/v2/share-city.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Downtown Austin from the air in the 3D map: Congress Avenue between the towers, with trees along the streets.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Austin 3D Explorer">
+  <meta name="twitter:description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; West Campus, UT and downtown Austin in 3D.">
+  <meta name="twitter:image" content="https://flyover-utx.vercel.app/v2/share-city.jpg">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <script>/* The old app's modules (the finder, its schedule importer, live buses) fetch "data/..." and "js/..." relative to the old app's
@@ -70,7 +87,7 @@
   </div>
 
   <div id="status" aria-live="polite">Loading the city…</div>
-  <footer id="credits"><a href="../terms.html" target="_blank" rel="noopener">Terms</a> | <a href="./credits.html" target="_blank" rel="noopener">Credits</a> | Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="wide">, <a href="./credits.html" target="_blank" rel="noopener">City of Austin</a> open data</span></footer>
+  <footer id="credits"><a href="../terms.html?3d" target="_blank" rel="noopener">Terms</a> | <a href="./credits.html" target="_blank" rel="noopener">Credits</a> | Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="wide">, <a href="./credits.html" target="_blank" rel="noopener">City of Austin</a> open data</span></footer>
   <noscript>This 3D map needs JavaScript and WebGL 2.</noscript>
 
   <!-- the loading screen: the old app's own file, driven by v2's real load (main.js, "loading screen") -->
@@ -81,6 +98,9 @@
   <script type="text/plain" src="../js/wayfind.js"></script>
   <!-- not run either: js/finder-live.js finds transit-live.js next to this tag's address -->
   <script type="text/plain" src="../js/finder.js"></script>
+  <script type="module" src="./opus/northpack.js"></script>
   <script type="module" src="./main.js"></script>
+  <!-- counts one page view per visit, nothing else (terms.html says so); silent on this computer -->
+  <script src="../js/analytics.js" defer></script>
 </body>
 </html>

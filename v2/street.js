@@ -6,28 +6,38 @@
 // pixel and flicker; beyond that the aerial photograph shows the same paint, mipmapped.
 import { STREET_LOOK as S, SIDEWALK_LOOK as SWL } from './street-look.js';
 import { loadSafeStreet } from './street-data.js';
+import { STREET, streetMarksNear, paintRange } from './opus/street-base.js';   // ?opus=1 only
+import { hour, hourPaint } from './opus/hours.js';
+import { pavementSky } from './open-sky.js';
 
 const params = new URLSearchParams(location.search);
 const ROAD_DROP = SWL.ON && params.get('sidewalk') !== '0' ? SWL.ROAD_DROP_M : 0;   // the street sits one curb below the walk (street_near.js)
 const DATA = new URL('./data/street/', import.meta.url).href;
 
-export function installStreet({ THREE, scene, redraw, phone = false }) {
+export function installStreet({ THREE, scene, redraw, phone = false, renderer = null, camera = null }) {
   if (params.get('street') === '0') return null;
   const group = new THREE.Group(); group.name = 'street furniture';
   scene.add(group);
   const fade = phone ? S.FADE_PHONE : S.FADE;
   const stats = { ready: false };
+  const WARM = !!renderer && params.get('streetwarm') !== '0';   // build this layer's shader programs at load (build() below)
+  // DRAW WARM: compile() (build() below) links the programs, but on a Mac (ANGLE over Metal) the GPU's own pipeline for a program and a
+  // vertex layout is made at its FIRST DRAW: 150-210 ms frames at ~10 s and ~11 s of the opening flight, when the furniture first came
+  // near. So for this many frames after build every mesh holds one empty instance (a zero matrix: drawn, nothing on screen).
+  const DRAW_WARM = WARM ? +(params.get('drawwarm') ?? 45) : 0;
+  const warmDrawn = new Set();   // (the meshes drawn while warming: v2-street-warm.mjs reads it)
 
   // flat things: alpha fades between fade.flat[0] and fade.flat[1] metres from the camera
-  function flatMaterial(color) {
+  function flatMaterial(color, shared = false) {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.onBeforeCompile = (sh) => {
+      if (shared) { sh.uniforms.uPaintR = paintRange; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uPaintR;'); }
       sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>',
-        `#include <alphatest_fragment>\n diffuseColor.a *= 1.0 - smoothstep(${fade.flat[0].toFixed(1)}, ${fade.flat[1].toFixed(1)}, length(vViewPosition));`);
+        `#include <alphatest_fragment>\n diffuseColor.a *= 1.0 - smoothstep(${shared ? 'uPaintR.x, uPaintR.y' : `${fade.flat[0].toFixed(1)}, ${fade.flat[1].toFixed(1)}`}, length(vViewPosition));`);
     };
-    m.customProgramCacheKey = () => 'v2-street-flat-' + fade.flat.join(',');
-    return m;
+    m.customProgramCacheKey = () => 'v2-street-flat-' + fade.flat.join(',') + (shared ? '-shared' : '');
+    if (hour.night > .01) pavementSky(hourPaint(m)); return m;
   }
   // upright things: every part of a model shrinks toward the model's foot (aBase) between fade.up[0] and fade.up[1] metres
   function uprightMaterial(color, roughness = 0.6, metalness = 0.2) {
@@ -56,6 +66,7 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
   // S.REFILL_M. From the air, past every fade distance, nothing is sent at all. Same picture.
   const NEAR = [], CELL = 120, cellKey = (x, z) => Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
   const lastFill = new THREE.Vector3(1e9, 0, 0);
+  let drawWarm = 0;   // frames left in which every mesh holds one empty instance (DRAW WARM, build() below)
   function fillNear(k, p) {
     const R = k.gone + S.REFILL_M, R2 = R * R - p.y * p.y, im = k.im, dm = im.instanceMatrix.array, ab = k.up ? im.geometry.attributes.aBase : null;
     let n = 0;
@@ -72,6 +83,8 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
         }
       }
     }
+    // the one kept mesh (WARM below) is never empty: a zero matrix draws nothing, but it is drawn, so its shadow program is built
+    if (!n && (k.keep || drawWarm > 0)) { dm.fill(0, 0, 16); n = 1; }
     im.count = n; im.visible = n > 0;
     if (n) {
       im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n * 16); im.instanceMatrix.needsUpdate = true;
@@ -85,6 +98,7 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
     prevBefore.call(this, r, sc, cam, target);
     if (target || !cam.isPerspectiveCamera || !NEAR.length) return;
     const p = cam.position;
+    if (drawWarm > 0 && --drawWarm === 0) lastFill.x = 1e9;   // the warm frames are over: fill again without the empty instances
     if (p.distanceToSquared(lastFill) < S.REFILL_M * S.REFILL_M) return;
     lastFill.copy(p);
     let n = 0; for (const k of NEAR) n += fillNear(k, p);
@@ -106,10 +120,14 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
     const up = !!(mat.customProgramCacheKey && mat.customProgramCacheKey().startsWith('v2-street-up'));
     if (up) geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base.slice(), 3));
     im.castShadow = shadow; im.receiveShadow = true; im.name = name;
+    if (DRAW_WARM) im.onAfterRender = () => { if (drawWarm > 0) warmDrawn.add(im); };
     // Only the instances that can be seen are drawn (NEAR below): the mesh starts empty and is filled round the camera.
     const grid = new Map();
     for (let i = 0; i < rows.length; i++) { const k = cellKey(base[i * 3], base[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-    NEAR.push({ im, all: im.instanceMatrix.array.slice(), base, grid, up, gone: up ? fade.up[1] : fade.flat[1] });
+    // WARM: the shadow map draws every instanced caster with one program of its own, built the first time such a mesh is drawn into
+    // the map. The first shadow-casting mesh here keeps one empty instance (fillNear), so that program is built in the first frames.
+    const keep = WARM && shadow && !NEAR.some((k) => k.keep);
+    NEAR.push({ im, all: im.instanceMatrix.array.slice(), base, grid, up, keep, gone: up ? fade.up[1] : fade.flat[1] });
     im.count = 0; im.visible = false; im.frustumCulled = false; im.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
     lastFill.x = 1e9;
     group.add(im);
@@ -131,15 +149,18 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
     if (marks) city.bars = marks.bars;
 
     // ── paint: crosswalk bars, stop lines, yield teeth (one draw) ──
-    const bars = unflat(city.bars, 5).map(([x, z, a, L, w]) => [x, z, a, L, 1, w, S.PAINT_LIFT_M - ROAD_DROP]);   // on the street, one curb below the walk (SIDEWALK_LOOK)
-    const paint = instanced('paint', flatQuad(), flatMaterial(S.PAINT), bars);
+    const own = STREET ? await streetMarksNear() : null;   // ?opus=1: the street's own list, the same one the ground paints far away
+    if (own && phone) { own.white = own.white.filter((r) => r[4] > .3); own.yellow = []; }   // a phone draws only the bars and stop lines near, at its own distance; the ground has the rest
+    const bars = (own ? own.white : unflat(city.bars, 5)).map(([x, z, a, L, w]) => [x, z, a, L, 1, w, S.PAINT_LIFT_M - ROAD_DROP]);   // on the street, one curb below the walk (SIDEWALK_LOOK)
+    const paint = instanced('paint', flatQuad(), flatMaterial(S.PAINT, !!own && !phone), bars);
     if (paint) paint.renderOrder = 0.96;   // over street_near.js's asphalt (0.9), with its lane lines
+    if (own?.yellow.length) { const y = instanced('yellow paint', flatQuad(), flatMaterial('#a8892e', true), own.yellow.map(([x, z, a, L, w]) => [x, z, a, L, 1, w, S.PAINT_LIFT_M - ROAD_DROP])); if (y) y.renderOrder = 0.96; }
 
     // (curbs: street_near.js draws kerbs, gutters and sidewalks near the camera, where a 15 cm step can be seen at all; the snapped
     //  curbs in city.json are kept for the record and its counts.)
 
     // ── curb ramps with a warning pad ──
-    const pads = marks ? unflat(marks.pads, 3).map(([x,z,a]) => [x,z,a,S.PAD_M[0],1,S.PAD_M[1],S.CURB_HEIGHT_M - ROAD_DROP + S.PAINT_LIFT_M])
+    const pads = STREET ? [] : marks ? unflat(marks.pads, 3).map(([x,z,a]) => [x,z,a,S.PAD_M[0],1,S.PAD_M[1],S.CURB_HEIGHT_M - ROAD_DROP + S.PAINT_LIFT_M])
       : [];  // raw curb-ramp points aren't validated slab positions
     const padMesh = instanced('ramp pads', flatQuad(), flatMaterial(S.PAD), pads);
     if (padMesh) padMesh.renderOrder = 0.99;
@@ -193,11 +214,21 @@ export function installStreet({ THREE, scene, redraw, phone = false }) {
       // The near batch draws the supported BUS face with its legend; a missing atlas leaves no blank flag.
     }
     Object.assign(stats, { ready: true, ...(city.counts || {}), signal_poles: sig.length, draws: group.children.length });
+    // Every mesh here starts empty and is filled only when the camera comes near (NEAR above), so its shader program would be built
+    // the first time the camera is close: in the opening flight that is about 10 s in, on the way down, and it cost one frame of
+    // one of the descent's frames (three programs + one shadow program). Build them now, while nothing is near; compile() also prepares the
+    // hidden meshes, for this scene's lights and shadows.
+    if (WARM && camera) {
+      const t = performance.now();
+      try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 street] warm', e.message); }
+      stats.warmMs = +(performance.now() - t).toFixed(1);
+      if (DRAW_WARM) { drawWarm = DRAW_WARM; lastFill.x = 1e9; }
+    }
     redraw();
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 street]', e.message); });
 
-  const api = { stats: () => ({ ...stats }), group };
+  const api = { stats: () => ({ ...stats, warm: { frames: DRAW_WARM, left: drawWarm, drawn: warmDrawn.size, meshes: NEAR.length } }), group };
   window.__v2street = api;
   return api;
 }

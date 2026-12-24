@@ -1,0 +1,3137 @@
+{
+ "about": "Torn down, still in the survey. Read by opus/shapes-gone.js, made by lanes/shapes/tools/gone.mjs.",
+ "buildings": {
+  "new-w516276237": {
+   "map_ids": [
+    "w516276237"
+   ],
+   "foot": [
+    [
+     -723.3,
+     2088.9
+    ],
+    [
+     -711.3,
+     2052
+    ],
+    [
+     -709.7,
+     2051.2
+    ],
+    [
+     -691.1,
+     2057.2
+    ],
+    [
+     -692.2,
+     2064.9
+    ],
+    [
+     -693.1,
+     2067.8
+    ],
+    [
+     -701.2,
+     2092.7
+    ],
+    [
+     -702.2,
+     2095.7
+    ],
+    [
+     -703.8,
+     2096.6
+    ],
+    [
+     -722.5,
+     2090.5
+    ]
+   ],
+   "why": "the same building as Hotel ZaZa: 91 % of it stands inside the new ZaZa model",
+   "proof": [
+    "outline of w516276237 against the foot of hotel-zaza (houses checker, Dec 22)"
+   ],
+   "lot": "part of the ZaZa model"
+  },
+  "new-c655736": {
+   "map_ids": [
+    "c655736"
+   ],
+   "foot": [
+    [
+     -153.5,
+     2612.6
+    ],
+    [
+     -144,
+     2565
+    ],
+    [
+     -137,
+     2541.7
+    ],
+    [
+     -75.8,
+     2353.3
+    ],
+    [
+     -54.8,
+     2331.5
+    ],
+    [
+     -52,
+     2330.9
+    ],
+    [
+     11.4,
+     2349
+    ],
+    [
+     20.2,
+     2351.7
+    ],
+    [
+     61.3,
+     2367.3
+    ],
+    [
+     97.3,
+     2381.7
+    ],
+    [
+     119.6,
+     2392
+    ],
+    [
+     124.2,
+     2402.2
+    ],
+    [
+     108.9,
+     2450.4
+    ],
+    [
+     103.2,
+     2467.4
+    ],
+    [
+     63.6,
+     2580.6
+    ],
+    [
+     -13.3,
+     2636.6
+    ],
+    [
+     -17.6,
+     2639
+    ],
+    [
+     -27.4,
+     2643.5
+    ],
+    [
+     -49,
+     2650.8
+    ],
+    [
+     -56.7,
+     2649.7
+    ],
+    [
+     -152.7,
+     2614.2
+    ]
+   ],
+   "why": "old Austin Convention Center",
+   "proof": [
+    "Project page of the City (unconventionalatx.com/site-progress), October 2026: demolition complete, excavation 99.7 %, three tower cranes, steel going up since September",
+    "City notice: structural demolition finished September 2025",
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025) still shows the old roof, so the lot is covered by its own model"
+   ],
+   "lot": "the building site (shape convention-center-site)"
+  },
+  "far-c715869": {
+   "map_ids": [
+    "c715869"
+   ],
+   "foot": [
+    [
+     67.5,
+     2511.2
+    ],
+    [
+     70.3,
+     2503
+    ],
+    [
+     78.8,
+     2505.5
+    ],
+    [
+     81.3,
+     2506.4
+    ],
+    [
+     79.3,
+     2515.2
+    ],
+    [
+     75.9,
+     2514.6
+    ],
+    [
+     70.5,
+     2512.8
+    ],
+    [
+     68.1,
+     2511.8
+    ]
+   ],
+   "why": "service building in the yard of the old Convention Center",
+   "proof": [
+    "inside the same building site as new-c655736"
+   ],
+   "lot": "the building site (shape convention-center-site)"
+  },
+  "ext-city718615": {
+   "map_ids": [
+    "city718615"
+   ],
+   "foot": [
+    [
+     -142.6,
+     373.1
+    ],
+    [
+     -142.3,
+     369.9
+    ],
+    [
+     -140.1,
+     344.3
+    ],
+    [
+     -135,
+     289.3
+    ],
+    [
+     -133.9,
+     286.2
+    ],
+    [
+     -133.3,
+     285
+    ],
+    [
+     -130.1,
+     285.3
+    ],
+    [
+     -104.2,
+     287.6
+    ],
+    [
+     -101,
+     287.9
+    ],
+    [
+     -94.6,
+     289.4
+    ],
+    [
+     -93.4,
+     289.9
+    ],
+    [
+     -93.7,
+     293.1
+    ],
+    [
+     -95.8,
+     319
+    ],
+    [
+     -101.1,
+     373.7
+    ],
+    [
+     -102.3,
+     376.9
+    ],
+    [
+     -102.8,
+     378.1
+    ],
+    [
+     -141.5,
+     374.6
+    ]
+   ],
+   "why": "Dobie Garage",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth and excavators",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "McCombs School news: Dobie demolished, ground broken for Mulva Hall in April 2025, 42 ft deep hole in October 2025, opens in fall 2028",
+    "Photo page of the school (mulvahall.mccombs.utexas.edu/gallery): concrete frame at the eighth floor slab on July 14, 2026"
+   ],
+   "lot": "the building site (shape mulva-hall-site)"
+  },
+  "atx-40046b06": {
+   "map_ids": [
+    "40046b06"
+   ],
+   "foot": [
+    [
+     -137.6,
+     -507.6
+    ],
+    [
+     -136.6,
+     -521.8
+    ],
+    [
+     -131.6,
+     -577.3
+    ],
+    [
+     -93.9,
+     -574.6
+    ],
+    [
+     -97.2,
+     -512.3
+    ],
+    [
+     -97.7,
+     -506.9
+    ],
+    [
+     -99.3,
+     -504.3
+    ],
+    [
+     -137.2,
+     -507.1
+    ]
+   ],
+   "why": "one of the six old Whitis Court halls (1953); demolished from June 2024",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth, machines, only the oaks left",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Tindall (precast maker), page of January 2026: erection of the new hall on this lot from May 2025, with photos",
+    "UT construction advisory CP1003754"
+   ],
+   "lot": "the new Whitis Hall (shape whitis-hall)",
+   "names": {
+    "Whitis Court Residence Hall": null,
+    "Whitis Court Residence Hall (4 buildings: LLA, LLD, LLE, LLF)": null
+   }
+  },
+  "atx-4ce93215": {
+   "map_ids": [
+    "4ce93215"
+   ],
+   "foot": [
+    [
+     -175.5,
+     -531.6
+    ],
+    [
+     -175.4,
+     -544.1
+    ],
+    [
+     -175.3,
+     -547.1
+    ],
+    [
+     -173.9,
+     -559.5
+    ],
+    [
+     -172.9,
+     -560.6
+    ],
+    [
+     -157.3,
+     -559.6
+    ],
+    [
+     -156.5,
+     -558.7
+    ],
+    [
+     -158.1,
+     -530.5
+    ],
+    [
+     -159,
+     -529.7
+    ],
+    [
+     -174.5,
+     -530.5
+    ],
+    [
+     -175.4,
+     -531.4
+    ]
+   ],
+   "why": "one of the six old Whitis Court halls (1953); demolished from June 2024",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth, machines, only the oaks left",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Tindall (precast maker), page of January 2026: erection of the new hall on this lot from May 2025, with photos",
+    "UT construction advisory CP1003754"
+   ],
+   "lot": "the new Whitis Hall (shape whitis-hall)"
+  },
+  "atx-72e0136f": {
+   "map_ids": [
+    "72e0136f"
+   ],
+   "foot": [
+    [
+     -171.1,
+     -511.8
+    ],
+    [
+     -170.7,
+     -521.8
+    ],
+    [
+     -168.6,
+     -524.6
+    ],
+    [
+     -140.2,
+     -523.6
+    ],
+    [
+     -140.6,
+     -507.8
+    ],
+    [
+     -169,
+     -508.5
+    ]
+   ],
+   "why": "one of the six old Whitis Court halls (1953); demolished from June 2024",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth, machines, only the oaks left",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Tindall (precast maker), page of January 2026: erection of the new hall on this lot from May 2025, with photos",
+    "UT construction advisory CP1003754"
+   ],
+   "lot": "the new Whitis Hall (shape whitis-hall)"
+  },
+  "atx-3889d5d7": {
+   "map_ids": [
+    "3889d5d7"
+   ],
+   "foot": [
+    [
+     -165.8,
+     -571.6
+    ],
+    [
+     -165.4,
+     -577.6
+    ],
+    [
+     -164,
+     -580.4
+    ],
+    [
+     -135.5,
+     -579.3
+    ],
+    [
+     -135.8,
+     -563.5
+    ],
+    [
+     -164.3,
+     -564.3
+    ]
+   ],
+   "why": "one of the six old Whitis Court halls (1953); demolished from June 2024",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth, machines, only the oaks left",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Tindall (precast maker), page of January 2026: erection of the new hall on this lot from May 2025, with photos",
+    "UT construction advisory CP1003754"
+   ],
+   "lot": "the new Whitis Hall (shape whitis-hall)"
+  },
+  "atx-a7cf0b4a": {
+   "map_ids": [
+    "a7cf0b4a"
+   ],
+   "foot": [
+    [
+     -257,
+     -549.8
+    ],
+    [
+     -254.8,
+     -576.6
+    ],
+    [
+     -240.7,
+     -575.9
+    ],
+    [
+     -238.8,
+     -575.4
+    ],
+    [
+     -238.3,
+     -571.7
+    ],
+    [
+     -241.2,
+     -549.6
+    ],
+    [
+     -249.7,
+     -548.8
+    ],
+    [
+     -256.7,
+     -549.5
+    ]
+   ],
+   "why": "small building at 2610 Hume Place",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth, digger and fence (the 2023 aerial still shows the roof)",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "City site plan for 2610 Hume Place, a housing block, approved January 2024"
+   ],
+   "lot": "bare earth in the ground picture"
+  },
+  "west-campus-4fb09ed3": {
+   "map_ids": [
+    "4fb09ed3"
+   ],
+   "foot": [
+    [
+     -1027.2,
+     -197.1
+    ],
+    [
+     -1026.8,
+     -202.8
+    ],
+    [
+     -1026.2,
+     -210.5
+    ],
+    [
+     -1024.5,
+     -228.8
+    ],
+    [
+     -1023.8,
+     -235
+    ],
+    [
+     -1009.5,
+     -234
+    ],
+    [
+     -981.7,
+     -231
+    ],
+    [
+     -985.1,
+     -193.3
+    ],
+    [
+     -1012.9,
+     -195.4
+    ],
+    [
+     -1027.1,
+     -196.8
+    ]
+   ],
+   "why": "apartments on the south side of West 24th Street",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare graded earth, fenced (the 2023 aerial still shows the buildings)",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot"
+   ],
+   "lot": "bare earth in the ground picture"
+  },
+  "atx-3ca4ee27": {
+   "map_ids": [
+    "3ca4ee27"
+   ],
+   "foot": [
+    [
+     -1072.1,
+     -137.7
+    ],
+    [
+     -1071.6,
+     -142.5
+    ],
+    [
+     -1067.5,
+     -145.6
+    ],
+    [
+     -1062.4,
+     -145.4
+    ],
+    [
+     -1056.4,
+     -142.2
+    ],
+    [
+     -1056.4,
+     -137
+    ],
+    [
+     -1061.5,
+     -131.6
+    ],
+    [
+     -1068.6,
+     -131.9
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): parked cars on grass"
+   ],
+   "lot": "parked cars on grass"
+  },
+  "new-e418874": {
+   "map_ids": [
+    "e418874"
+   ],
+   "foot": [
+    [
+     -1268.4,
+     167.6
+    ],
+    [
+     -1261.4,
+     160.1
+    ],
+    [
+     -1259.6,
+     160
+    ],
+    [
+     -1240.4,
+     165.8
+    ],
+    [
+     -1232.9,
+     173.2
+    ],
+    [
+     -1233.7,
+     174.2
+    ],
+    [
+     -1235.8,
+     176.7
+    ],
+    [
+     -1245.7,
+     187.3
+    ],
+    [
+     -1247.4,
+     189
+    ],
+    [
+     -1248.2,
+     189.8
+    ],
+    [
+     -1268,
+     172.4
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare lot"
+   ],
+   "lot": "bare lot"
+  },
+  "atx-c42835b4": {
+   "map_ids": [
+    "c42835b4"
+   ],
+   "foot": [
+    [
+     -629.5,
+     -626.1
+    ],
+    [
+     -629,
+     -633.7
+    ],
+    [
+     -627.5,
+     -634.1
+    ],
+    [
+     -618.6,
+     -633.8
+    ],
+    [
+     -614.9,
+     -630.1
+    ],
+    [
+     -615.2,
+     -621.1
+    ],
+    [
+     -618.9,
+     -619.3
+    ],
+    [
+     -626.9,
+     -619.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): cleared lot"
+   ],
+   "lot": "cleared lot"
+  },
+  "atx-37047c0a": {
+   "map_ids": [
+    "37047c0a"
+   ],
+   "foot": [
+    [
+     -774.3,
+     11.2
+    ],
+    [
+     -773,
+     -15.3
+    ],
+    [
+     -772.3,
+     -21.3
+    ],
+    [
+     -768.4,
+     -24.6
+    ],
+    [
+     -761.3,
+     -24
+    ],
+    [
+     -761,
+     -22.5
+    ],
+    [
+     -760.3,
+     -15.6
+    ],
+    [
+     -760.6,
+     -10
+    ],
+    [
+     -762.3,
+     -2.7
+    ],
+    [
+     -766.2,
+     7.1
+    ],
+    [
+     -768.1,
+     11.8
+    ],
+    [
+     -774.1,
+     11.5
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass with parked cars"
+   ],
+   "lot": "grass with parked cars"
+  },
+  "atx-79c8bad9": {
+   "map_ids": [
+    "79c8bad9"
+   ],
+   "foot": [
+    [
+     -986.1,
+     376.3
+    ],
+    [
+     -978.2,
+     354.1
+    ],
+    [
+     -973.3,
+     349.9
+    ],
+    [
+     -966.2,
+     353.8
+    ],
+    [
+     -958.5,
+     364.4
+    ],
+    [
+     -956.6,
+     368
+    ],
+    [
+     -958.8,
+     371.6
+    ],
+    [
+     -961.1,
+     373.7
+    ],
+    [
+     -978.5,
+     384.7
+    ],
+    [
+     -981.9,
+     382.8
+    ],
+    [
+     -983.9,
+     380.7
+    ],
+    [
+     -985.7,
+     377.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass and trees"
+   ],
+   "lot": "grass and trees"
+  },
+  "atx-432382cf": {
+   "map_ids": [
+    "432382cf"
+   ],
+   "foot": [
+    [
+     -951.5,
+     116.1
+    ],
+    [
+     -950.9,
+     109.3
+    ],
+    [
+     -945.6,
+     108
+    ],
+    [
+     -935.3,
+     108.9
+    ],
+    [
+     -930.5,
+     110.7
+    ],
+    [
+     -931.1,
+     121.4
+    ],
+    [
+     -937.7,
+     121.4
+    ],
+    [
+     -949.8,
+     120.3
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass"
+   ],
+   "lot": "grass"
+  },
+  "atx-3550e044": {
+   "map_ids": [
+    "3550e044"
+   ],
+   "foot": [
+    [
+     -954.3,
+     144.8
+    ],
+    [
+     -954.2,
+     142.9
+    ],
+    [
+     -953.1,
+     139.4
+    ],
+    [
+     -949.8,
+     138
+    ],
+    [
+     -939.5,
+     139.1
+    ],
+    [
+     -936.8,
+     140.7
+    ],
+    [
+     -937.5,
+     151.5
+    ],
+    [
+     -953.7,
+     150.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass"
+   ],
+   "lot": "grass"
+  },
+  "atx-1263d8f4": {
+   "map_ids": [
+    "1263d8f4"
+   ],
+   "foot": [
+    [
+     -923.3,
+     83.2
+    ],
+    [
+     -922.7,
+     72.2
+    ],
+    [
+     -919,
+     70.8
+    ],
+    [
+     -911.7,
+     71.3
+    ],
+    [
+     -910.3,
+     73.4
+    ],
+    [
+     -911.2,
+     83.7
+    ],
+    [
+     -912.7,
+     85.3
+    ],
+    [
+     -919.2,
+     85.2
+    ],
+    [
+     -923.1,
+     83.4
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass"
+   ],
+   "lot": "grass"
+  },
+  "atx-2686cbe1": {
+   "map_ids": [
+    "2686cbe1"
+   ],
+   "foot": [
+    [
+     -879.6,
+     1012.1
+    ],
+    [
+     -878.9,
+     1009.8
+    ],
+    [
+     -875.9,
+     1002.6
+    ],
+    [
+     -871,
+     1003
+    ],
+    [
+     -868.7,
+     1003.6
+    ],
+    [
+     -861.3,
+     1006.3
+    ],
+    [
+     -857,
+     1008.1
+    ],
+    [
+     -857.3,
+     1012.8
+    ],
+    [
+     -858.2,
+     1015.2
+    ],
+    [
+     -860.8,
+     1018.9
+    ],
+    [
+     -869.2,
+     1021.8
+    ],
+    [
+     -871.5,
+     1021.1
+    ],
+    [
+     -876.4,
+     1019
+    ],
+    [
+     -879.4,
+     1012.3
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): garden"
+   ],
+   "lot": "garden"
+  },
+  "atx-b723fbaa": {
+   "map_ids": [
+    "b723fbaa"
+   ],
+   "foot": [
+    [
+     -893.1,
+     545.1
+    ],
+    [
+     -890.8,
+     536.8
+    ],
+    [
+     -884.2,
+     537.9
+    ],
+    [
+     -879.6,
+     539.4
+    ],
+    [
+     -882,
+     548.4
+    ],
+    [
+     -883.1,
+     549.8
+    ],
+    [
+     -893,
+     546.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): lawn"
+   ],
+   "lot": "lawn"
+  },
+  "new-w342005786": {
+   "map_ids": [
+    "w342005786"
+   ],
+   "foot": [
+    [
+     -545.6,
+     1188.1
+    ],
+    [
+     -541.8,
+     1175
+    ],
+    [
+     -533.6,
+     1150.4
+    ],
+    [
+     -532.2,
+     1150.5
+    ],
+    [
+     -511.4,
+     1156.9
+    ],
+    [
+     -523.7,
+     1197.7
+    ],
+    [
+     -524.4,
+     1198.8
+    ],
+    [
+     -540.8,
+     1193.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): only the slab is left"
+   ],
+   "lot": "only the slab is left"
+  },
+  "new-c653152": {
+   "map_ids": [
+    "c653152"
+   ],
+   "foot": [
+    [
+     -944.6,
+     1077.4
+    ],
+    [
+     -944.2,
+     1074.9
+    ],
+    [
+     -940.2,
+     1063.7
+    ],
+    [
+     -937.9,
+     1058.3
+    ],
+    [
+     -922.6,
+     1062.9
+    ],
+    [
+     -921.5,
+     1063.7
+    ],
+    [
+     -927.2,
+     1081.5
+    ],
+    [
+     -928.8,
+     1082.3
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty lot"
+   ],
+   "lot": "empty lot"
+  },
+  "new-c732493": {
+   "map_ids": [
+    "c732493"
+   ],
+   "foot": [
+    [
+     -1008.5,
+     1231.3
+    ],
+    [
+     -1007.6,
+     1227.7
+    ],
+    [
+     -1004.8,
+     1219.4
+    ],
+    [
+     -996.8,
+     1220.8
+    ],
+    [
+     -992.9,
+     1222.2
+    ],
+    [
+     -992.9,
+     1228.3
+    ],
+    [
+     -993.4,
+     1230.1
+    ],
+    [
+     -996.4,
+     1235.3
+    ],
+    [
+     -998.8,
+     1237.2
+    ],
+    [
+     -1006.9,
+     1234.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass"
+   ],
+   "lot": "grass"
+  },
+  "atx-c5da59d4": {
+   "map_ids": [
+    "c5da59d4"
+   ],
+   "foot": [
+    [
+     -507,
+     -125.8
+    ],
+    [
+     -506.2,
+     -136
+    ],
+    [
+     -504.7,
+     -137.9
+    ],
+    [
+     -490,
+     -136.8
+    ],
+    [
+     -491,
+     -122.6
+    ],
+    [
+     -505.7,
+     -123.4
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): gravel car park"
+   ],
+   "lot": "gravel car park"
+  },
+  "atx-3cd12f52": {
+   "map_ids": [
+    "3cd12f52"
+   ],
+   "foot": [
+    [
+     -243.6,
+     363.6
+    ],
+    [
+     -242.7,
+     342.3
+    ],
+    [
+     -226.8,
+     342.7
+    ],
+    [
+     -227.2,
+     364.2
+    ],
+    [
+     -230.4,
+     366.3
+    ],
+    [
+     -240.5,
+     366
+    ],
+    [
+     -243.3,
+     363.9
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park"
+   ],
+   "lot": "car park"
+  },
+  "atx-1058edf8": {
+   "map_ids": [
+    "1058edf8"
+   ],
+   "foot": [
+    [
+     -282,
+     582.2
+    ],
+    [
+     -272.9,
+     554
+    ],
+    [
+     -259.7,
+     557.9
+    ],
+    [
+     -260.5,
+     568.1
+    ],
+    [
+     -263.6,
+     577.9
+    ],
+    [
+     -268.6,
+     586.5
+    ],
+    [
+     -281.8,
+     582.5
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty lot"
+   ],
+   "lot": "empty lot"
+  },
+  "new-c528667": {
+   "map_ids": [
+    "c528667"
+   ],
+   "foot": [
+    [
+     -227.7,
+     895.1
+    ],
+    [
+     -223.4,
+     882.7
+    ],
+    [
+     -221.8,
+     881.8
+    ],
+    [
+     -196.5,
+     890.2
+    ],
+    [
+     -196.8,
+     891.5
+    ],
+    [
+     -198,
+     895.6
+    ],
+    [
+     -199,
+     899
+    ],
+    [
+     -203.2,
+     911.6
+    ],
+    [
+     -206.5,
+     911.5
+    ],
+    [
+     -210.1,
+     910.4
+    ],
+    [
+     -211.6,
+     909.9
+    ],
+    [
+     -217.3,
+     907.9
+    ],
+    [
+     -226.9,
+     896.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): building site; a new building was going up there in 2025, its shape is still to do"
+   ],
+   "lot": "building site; a new building was going up there in 2025, its shape is still to do"
+  },
+  "new-ed939c6d": {
+   "map_ids": [
+    "ed939c6d"
+   ],
+   "foot": [
+    [
+     -472.5,
+     668.5
+    ],
+    [
+     -472,
+     666.9
+    ],
+    [
+     -467.8,
+     656.3
+    ],
+    [
+     -467.3,
+     655.4
+    ],
+    [
+     -461.4,
+     656.2
+    ],
+    [
+     -459.8,
+     656.7
+    ],
+    [
+     -458.2,
+     657.4
+    ],
+    [
+     -456.7,
+     658.1
+    ],
+    [
+     -455.7,
+     660.8
+    ],
+    [
+     -456.4,
+     663.3
+    ],
+    [
+     -458.2,
+     668.3
+    ],
+    [
+     -458.8,
+     669.9
+    ],
+    [
+     -467.4,
+     671.6
+    ],
+    [
+     -469,
+     671
+    ],
+    [
+     -470.6,
+     670.5
+    ],
+    [
+     -472.1,
+     669.8
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare lot"
+   ],
+   "lot": "bare lot"
+  },
+  "new-c16ae031": {
+   "map_ids": [
+    "c16ae031"
+   ],
+   "foot": [
+    [
+     -283.5,
+     550.3
+    ],
+    [
+     -282.6,
+     542.8
+    ],
+    [
+     -281.9,
+     539.5
+    ],
+    [
+     -281.5,
+     537.9
+    ],
+    [
+     -278.7,
+     537.3
+    ],
+    [
+     -275.5,
+     537.9
+    ],
+    [
+     -274.2,
+     539.1
+    ],
+    [
+     -274.4,
+     540.8
+    ],
+    [
+     -276.7,
+     550.6
+    ],
+    [
+     -279.5,
+     551.2
+    ],
+    [
+     -282.7,
+     550.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty lot"
+   ],
+   "lot": "empty lot"
+  },
+  "atx-84496572": {
+   "map_ids": [
+    "84496572"
+   ],
+   "foot": [
+    [
+     -214,
+     860.6
+    ],
+    [
+     -213.4,
+     858.3
+    ],
+    [
+     -211.1,
+     851
+    ],
+    [
+     -210,
+     848.5
+    ],
+    [
+     -207.7,
+     848.8
+    ],
+    [
+     -196,
+     851.4
+    ],
+    [
+     -193.4,
+     852.2
+    ],
+    [
+     -182.8,
+     857.1
+    ],
+    [
+     -183.2,
+     859.7
+    ],
+    [
+     -185.5,
+     866.9
+    ],
+    [
+     -186.6,
+     869.4
+    ],
+    [
+     -188.9,
+     869.1
+    ],
+    [
+     -203,
+     864.9
+    ],
+    [
+     -209.4,
+     862.6
+    ],
+    [
+     -213.8,
+     860.9
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): building site; a new building was going up there in 2025, its shape is still to do"
+   ],
+   "lot": "building site; a new building was going up there in 2025, its shape is still to do"
+  },
+  "plain-w381834118": {
+   "map_ids": [
+    "w381834118"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty slab"
+   ],
+   "lot": "empty slab"
+  },
+  "plain-w967757079": {
+   "map_ids": [
+    "w967757079"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): building pit; a new building was going up there in 2025, its shape is still to do"
+   ],
+   "lot": "building pit; a new building was going up there in 2025, its shape is still to do"
+  },
+  "plain-c512851": {
+   "map_ids": [
+    "c512851"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park"
+   ],
+   "lot": "car park"
+  },
+  "plain-c575846": {
+   "map_ids": [
+    "c575846"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park"
+   ],
+   "lot": "car park"
+  },
+  "new-w92945469": {
+   "map_ids": [
+    "w92945469"
+   ],
+   "foot": [
+    [
+     457,
+     1442.5
+    ],
+    [
+     463.2,
+     1421.9
+    ],
+    [
+     489.5,
+     1420.7
+    ],
+    [
+     513.8,
+     1428.3
+    ],
+    [
+     521.2,
+     1430.8
+    ],
+    [
+     541.4,
+     1446.5
+    ],
+    [
+     535.4,
+     1467.9
+    ],
+    [
+     499.2,
+     1472.6
+    ],
+    [
+     483.4,
+     1467.3
+    ],
+    [
+     457.2,
+     1443
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): only the floor slab is left"
+   ],
+   "lot": "only the floor slab is left"
+  },
+  "new-w381834216": {
+   "map_ids": [
+    "w381834216"
+   ],
+   "foot": [
+    [
+     464.8,
+     1518.6
+    ],
+    [
+     479.1,
+     1474.3
+    ],
+    [
+     481.5,
+     1473.8
+    ],
+    [
+     497.8,
+     1479
+    ],
+    [
+     500.6,
+     1480
+    ],
+    [
+     506.6,
+     1482.9
+    ],
+    [
+     492.4,
+     1527.5
+    ],
+    [
+     490,
+     1528.1
+    ],
+    [
+     487.1,
+     1527.2
+    ],
+    [
+     471,
+     1521.9
+    ],
+    [
+     465.1,
+     1519
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty slab"
+   ],
+   "lot": "empty slab"
+  },
+  "new-c677618": {
+   "map_ids": [
+    "c677618"
+   ],
+   "foot": [
+    [
+     430.4,
+     1500
+    ],
+    [
+     436.7,
+     1476.5
+    ],
+    [
+     439.6,
+     1467.9
+    ],
+    [
+     442,
+     1467.4
+    ],
+    [
+     447.5,
+     1469.2
+    ],
+    [
+     461.3,
+     1474.7
+    ],
+    [
+     451.6,
+     1505.4
+    ],
+    [
+     440.5,
+     1504.4
+    ],
+    [
+     431.3,
+     1501.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): empty lot"
+   ],
+   "lot": "empty lot"
+  },
+  "new-c506528": {
+   "map_ids": [
+    "c506528"
+   ],
+   "foot": [
+    [
+     -19.9,
+     2199.4
+    ],
+    [
+     -14.2,
+     2182.3
+    ],
+    [
+     -12.5,
+     2181.4
+    ],
+    [
+     16.2,
+     2186
+    ],
+    [
+     33.1,
+     2189.9
+    ],
+    [
+     40,
+     2192.4
+    ],
+    [
+     43.8,
+     2193.7
+    ],
+    [
+     56.4,
+     2200.5
+    ],
+    [
+     56.1,
+     2201.7
+    ],
+    [
+     55.1,
+     2204.9
+    ],
+    [
+     49.8,
+     2216
+    ],
+    [
+     49.2,
+     2217.1
+    ],
+    [
+     17.9,
+     2214.6
+    ],
+    [
+     -19.1,
+     2201
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass lot"
+   ],
+   "lot": "grass lot"
+  },
+  "new-c623201": {
+   "map_ids": [
+    "c623201"
+   ],
+   "foot": [
+    [
+     34.8,
+     2183.5
+    ],
+    [
+     36.2,
+     2179.2
+    ],
+    [
+     43.4,
+     2180
+    ],
+    [
+     59.5,
+     2184
+    ],
+    [
+     73.8,
+     2189
+    ],
+    [
+     69.9,
+     2202.4
+    ],
+    [
+     62.7,
+     2200.6
+    ],
+    [
+     35.1,
+     2184
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass lot"
+   ],
+   "lot": "grass lot"
+  },
+  "plain-c526980": {
+   "map_ids": [
+    "c526980"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass lot"
+   ],
+   "lot": "grass lot"
+  },
+  "new-c611429": {
+   "map_ids": [
+    "c611429"
+   ],
+   "foot": [
+    [
+     161.5,
+     2483.6
+    ],
+    [
+     162.2,
+     2481.3
+    ],
+    [
+     164.9,
+     2474.9
+    ],
+    [
+     173.6,
+     2477
+    ],
+    [
+     175.4,
+     2478.5
+    ],
+    [
+     172.6,
+     2489.6
+    ],
+    [
+     168.7,
+     2491.4
+    ],
+    [
+     164.2,
+     2490
+    ],
+    [
+     162,
+     2487.4
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare lot"
+   ],
+   "lot": "bare lot"
+  },
+  "far-c720406": {
+   "map_ids": [
+    "c720406"
+   ],
+   "foot": [
+    [
+     53.2,
+     2209.2
+    ],
+    [
+     55.9,
+     2200.9
+    ],
+    [
+     56.9,
+     2199.9
+    ],
+    [
+     68.8,
+     2203.9
+    ],
+    [
+     68.9,
+     2205.3
+    ],
+    [
+     66,
+     2213.6
+    ],
+    [
+     65.1,
+     2214.6
+    ],
+    [
+     53.3,
+     2210.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass lot"
+   ],
+   "lot": "grass lot"
+  },
+  "plain-c624564": {
+   "map_ids": [
+    "c624564"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare lot"
+   ],
+   "lot": "bare lot"
+  },
+  "plain-c550711": {
+   "map_ids": [
+    "c550711"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): building pit; a new building was going up there in 2025, its shape is still to do"
+   ],
+   "lot": "building pit; a new building was going up there in 2025, its shape is still to do"
+  },
+  "atx-1a6cea2b": {
+   "map_ids": [
+    "1a6cea2b"
+   ],
+   "foot": [
+    [
+     821.1,
+     748.3
+    ],
+    [
+     821.5,
+     746.1
+    ],
+    [
+     828.1,
+     724.6
+    ],
+    [
+     830.6,
+     717.6
+    ],
+    [
+     832.9,
+     717.9
+    ],
+    [
+     839.6,
+     719.9
+    ],
+    [
+     846.5,
+     722.1
+    ],
+    [
+     848.5,
+     722.9
+    ],
+    [
+     848.2,
+     725.3
+    ],
+    [
+     845.6,
+     737.6
+    ],
+    [
+     844.7,
+     740.2
+    ],
+    [
+     839.1,
+     753.8
+    ],
+    [
+     836.8,
+     753.5
+    ],
+    [
+     823.5,
+     749.4
+    ],
+    [
+     821.2,
+     748.5
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): grass"
+   ],
+   "lot": "grass"
+  },
+  "plain-w970724028": {
+   "map_ids": [
+    "w970724028"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape the-independent, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape the-independent, which shows this part itself"
+  },
+  "plain-w1028746722": {
+   "map_ids": [
+    "w1028746722"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+  },
+  "plain-w1518986963": {
+   "map_ids": [
+    "w1518986963"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+  },
+  "plain-w1518798265": {
+   "map_ids": [
+    "w1518798265"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape four-seasons-hotel-austin, which shows this part itself"
+  },
+  "plain-w328605809": {
+   "map_ids": [
+    "w328605809"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-north, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-north, which shows this part itself"
+  },
+  "plain-w328605867": {
+   "map_ids": [
+    "w328605867"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-north, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-north, which shows this part itself"
+  },
+  "plain-w328605813": {
+   "map_ids": [
+    "w328605813"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-north, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-north, which shows this part itself"
+  },
+  "plain-w328723689": {
+   "map_ids": [
+    "w328723689"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-south, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-south, which shows this part itself"
+  },
+  "plain-w328607271": {
+   "map_ids": [
+    "w328607271"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-south, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-south, which shows this part itself"
+  },
+  "plain-w328607279": {
+   "map_ids": [
+    "w328607279"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): old block left inside the finished shape e-6th-500-south, which shows this part itself"
+   ],
+   "lot": "old block left inside the finished shape e-6th-500-south, which shows this part itself"
+  },
+  "plain-12c6fff6": {
+   "map_ids": [
+    "12c6fff6"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): nothing stands here beside the stadium: open road in the shade"
+   ],
+   "lot": "nothing stands here beside the stadium: open road in the shade"
+  },
+  "plain-45cd29ad": {
+   "map_ids": [
+    "45cd29ad"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): flat paved square"
+   ],
+   "lot": "flat paved square"
+  },
+  "plain-d51aba3f": {
+   "map_ids": [
+    "d51aba3f"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): open link between the two halls of the Engineering Discovery Building, still being built; its own shape stands there"
+   ],
+   "lot": "open link between the two halls of the Engineering Discovery Building, still being built; its own shape stands there"
+  },
+  "plain-c01e40b3": {
+   "map_ids": [
+    "c01e40b3"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): temporary building yard, nothing that stays"
+   ],
+   "lot": "temporary building yard, nothing that stays"
+  },
+  "plain-8c6d0bef": {
+   "map_ids": [
+    "8c6d0bef"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): temporary building yard, nothing that stays"
+   ],
+   "lot": "temporary building yard, nothing that stays"
+  },
+  "plain-c22df2e7": {
+   "map_ids": [
+    "c22df2e7"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving and planting"
+   ],
+   "lot": "paving and planting"
+  },
+  "plain-b89c4f89": {
+   "map_ids": [
+    "b89c4f89"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): tree in every air photo since 2017"
+   ],
+   "lot": "tree in every air photo since 2017"
+  },
+  "plain-72ffbc03": {
+   "map_ids": [
+    "72ffbc03"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
+   ],
+   "lot": "paving"
+  },
+  "plain-e88b0390": {
+   "map_ids": [
+    "e88b0390"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
+   ],
+   "lot": "paving"
+  },
+  "plain-57649bbb": {
+   "map_ids": [
+    "57649bbb"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
+   ],
+   "lot": "paving"
+  },
+  "plain-2eb08e5f": {
+   "map_ids": [
+    "2eb08e5f"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): lawn"
+   ],
+   "lot": "lawn"
+  },
+  "plain-25740516": {
+   "map_ids": [
+    "25740516"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
+   ],
+   "lot": "paving"
+  },
+  "plain-e5d3a632": {
+   "map_ids": [
+    "e5d3a632"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): lawn"
+   ],
+   "lot": "lawn"
+  },
+  "plain-f3a1664b": {
+   "map_ids": [
+    "f3a1664b"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bike share docks, no roof"
+   ],
+   "lot": "bike share docks, no roof"
+  },
+  "plain-ca8bac41": {
+   "map_ids": [
+    "ca8bac41"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-bd47b0ac": {
+   "map_ids": [
+    "bd47b0ac"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-a311a210": {
+   "map_ids": [
+    "a311a210"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-5397a129": {
+   "map_ids": [
+    "5397a129"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-a47db45a": {
+   "map_ids": [
+    "a47db45a"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-165d253d": {
+   "map_ids": [
+    "165d253d"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare ground and leaves in a garden"
+   ],
+   "lot": "bare ground and leaves in a garden"
+  },
+  "plain-2d7191f1": {
+   "map_ids": [
+    "2d7191f1"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-d5049d72": {
+   "map_ids": [
+    "d5049d72"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-a26edec0": {
+   "map_ids": [
+    "a26edec0"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-879bb064": {
+   "map_ids": [
+    "879bb064"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare ground beside a parked truck"
+   ],
+   "lot": "bare ground beside a parked truck"
+  },
+  "plain-3402af24": {
+   "map_ids": [
+    "3402af24"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-8cfb8a83": {
+   "map_ids": [
+    "8cfb8a83"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): basketball court"
+   ],
+   "lot": "basketball court"
+  },
+  "plain-d0eec9b3": {
+   "map_ids": [
+    "d0eec9b3"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): the roof of 2017 is gone, a low open deck is left"
+   ],
+   "lot": "the roof of 2017 is gone, a low open deck is left"
+  },
+  "plain-cbb0287b": {
+   "map_ids": [
+    "cbb0287b"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-35421644": {
+   "map_ids": [
+    "35421644"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-8cbc82fa": {
+   "map_ids": [
+    "8cbc82fa"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): parked cars"
+   ],
+   "lot": "parked cars"
+  },
+  "plain-bcc3ecab": {
+   "map_ids": [
+    "bcc3ecab"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-2a36f9ee": {
+   "map_ids": [
+    "2a36f9ee"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-a464eb2e": {
+   "map_ids": [
+    "a464eb2e"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park since 2021"
+   ],
+   "lot": "car park since 2021"
+  },
+  "plain-fe4fe790": {
+   "map_ids": [
+    "fe4fe790"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): the roof of 2017 is gone, only a slab is left"
+   ],
+   "lot": "the roof of 2017 is gone, only a slab is left"
+  },
+  "plain-3ccaecaa": {
+   "map_ids": [
+    "3ccaecaa"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-a6ee8abe": {
+   "map_ids": [
+    "a6ee8abe"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-w1317139651": {
+   "map_ids": [
+    "w1317139651"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-192d7e80": {
+   "map_ids": [
+    "192d7e80"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-e2e494b7": {
+   "map_ids": [
+    "e2e494b7"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-0d37a7e6": {
+   "map_ids": [
+    "0d37a7e6"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): low walled planting bed"
+   ],
+   "lot": "low walled planting bed"
+  },
+  "plain-aa233d9e": {
+   "map_ids": [
+    "aa233d9e"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): edge of the roof next door"
+   ],
+   "lot": "edge of the roof next door"
+  },
+  "plain-a7354529": {
+   "map_ids": [
+    "a7354529"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-3977d43f": {
+   "map_ids": [
+    "3977d43f"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-02e62356": {
+   "map_ids": [
+    "02e62356"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-f3549d21": {
+   "map_ids": [
+    "f3549d21"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-0e999ea9": {
+   "map_ids": [
+    "0e999ea9"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): gone since 2021"
+   ],
+   "lot": "gone since 2021"
+  },
+  "plain-53c7c9d2": {
+   "map_ids": [
+    "53c7c9d2"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): garden path between low walls"
+   ],
+   "lot": "garden path between low walls"
+  },
+  "plain-e04e354f": {
+   "map_ids": [
+    "e04e354f"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "new-22c17ca8": {
+   "map_ids": [
+    "22c17ca8"
+   ],
+   "foot": [
+    [
+     -648.7,
+     536.5
+    ],
+    [
+     -646.7,
+     530.2
+    ],
+    [
+     -643.1,
+     531.1
+    ],
+    [
+     -645.1,
+     537.6
+    ],
+    [
+     -648.6,
+     536.6
+    ]
+   ],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): trees, highest thing 1.6 m"
+   ],
+   "lot": "trees, highest thing 1.6 m"
+  },
+  "plain-w379166216": {
+   "map_ids": [
+    "w379166216"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): patio since 2021"
+   ],
+   "lot": "patio since 2021"
+  },
+  "plain-9686aabe": {
+   "map_ids": [
+    "9686aabe"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): parked cars and a hedge"
+   ],
+   "lot": "parked cars and a hedge"
+  },
+  "new-f0553043": {
+   "map_ids": [
+    "f0553043"
+   ],
+   "foot": [
+    [
+     -467.8,
+     680.8
+    ],
+    [
+     -467.3,
+     678.3
+    ],
+    [
+     -466.4,
+     675.1
+    ],
+    [
+     -465,
+     673.8
+    ],
+    [
+     -463.2,
+     674.2
+    ],
+    [
+     -456.8,
+     676.6
+    ],
+    [
+     -457,
+     681.1
+    ],
+    [
+     -457.5,
+     682.8
+    ],
+    [
+     -460.4,
+     683.2
+    ],
+    [
+     -467,
+     681.2
+    ]
+   ],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park and hedge"
+   ],
+   "lot": "car park and hedge"
+  },
+  "plain-65467464": {
+   "map_ids": [
+    "65467464"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): sunk planting square beside the shade sails"
+   ],
+   "lot": "sunk planting square beside the shade sails"
+  },
+  "plain-6a7ee2c2": {
+   "map_ids": [
+    "6a7ee2c2"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): sunlit sidewalk between two buildings"
+   ],
+   "lot": "sunlit sidewalk between two buildings"
+  },
+  "plain-82ebdf50": {
+   "map_ids": [
+    "82ebdf50"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): roof edge of the new building next to it"
+   ],
+   "lot": "roof edge of the new building next to it"
+  },
+  "plain-c639844": {
+   "map_ids": [
+    "c639844"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-w1056138767": {
+   "map_ids": [
+    "w1056138767"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
+   ],
+   "lot": "paving"
+  },
+  "plain-2f8710ab": {
+   "map_ids": [
+    "2f8710ab"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): parked trailers"
+   ],
+   "lot": "parked trailers"
+  },
+  "plain-c573687": {
+   "map_ids": [
+    "c573687"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-w379166195": {
+   "map_ids": [
+    "w379166195"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): trees"
+   ],
+   "lot": "trees"
+  },
+  "plain-w379166187": {
+   "map_ids": [
+    "w379166187"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park"
+   ],
+   "lot": "car park"
+  },
+  "plain-w379166196": {
+   "map_ids": [
+    "w379166196"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-w328605838": {
+   "map_ids": [
+    "w328605838"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): patio tables"
+   ],
+   "lot": "patio tables"
+  },
+  "plain-w379221735": {
+   "map_ids": [
+    "w379221735"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground between the new buildings"
+   ],
+   "lot": "ground between the new buildings"
+  },
+  "plain-w312335019": {
+   "map_ids": [
+    "w312335019"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): the house of 2021 is gone, open ground in the shade of the towers"
+   ],
+   "lot": "the house of 2021 is gone, open ground in the shade of the towers"
+  },
+  "plain-c573683": {
+   "map_ids": [
+    "c573683"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-c485196": {
+   "map_ids": [
+    "c485196"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-c594572": {
+   "map_ids": [
+    "c594572"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): car park"
+   ],
+   "lot": "car park"
+  },
+  "plain-8c1d3b9c": {
+   "map_ids": [
+    "8c1d3b9c"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  },
+  "plain-99136b3b": {
+   "map_ids": [
+    "99136b3b"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): ground"
+   ],
+   "lot": "ground"
+  }
+ }
+}

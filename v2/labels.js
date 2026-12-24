@@ -11,6 +11,7 @@
 // Every look is a token here or in v2.css (.v2-label, #card).
 import * as THREE from 'three';
 import { toLocal } from './geo.js';
+import { nameGone } from './opus/shapes-gone.js';
 
 export const LABELS = {
   MAX: 26, MAX_PHONE: 12,              // names on screen at once
@@ -20,6 +21,8 @@ export const LABELS = {
   PAD_PX: 6,                           // free space kept round each name
   CHAR_PX: 7.2, LINE_PX: 16,           // size estimate of a name, before it is measured
   LAYOUT_MS: 120,                      // which names show is decided again at most this often while the camera moves
+  LAYOUT_FAST_MS: 340,                 // ... and at most this often while it flies fast (22 Dec: it was a tenth of each picture)
+  LIFT_KEEP_MS: 1500,                  // how long the answer "how high is the model here" is kept for a name
   FADE_MS: 220,                        // a name fades in or out over this (v2.css .v2-label transition: keep them equal)
   EDGE_PX: 2,                          // a shown name whose point leaves the screen by more than this is hidden at once (no fade)
   PICK_RADIUS_M: 45,                   // a click picks the nearest named building within this of the point hit
@@ -60,7 +63,9 @@ export const LABELS = {
 };
 
 // words of a name, for "is this the same building": lower case, & = and, abbreviations spelt out, initials joined ("T. S." = "ts")
-function words(name) {
+const known = new Map();   // (a name is asked for hundreds of times while the lists are joined)
+function words(name) { let w = known.get(name); if (!w) known.set(name, w = split(name)); return w; }
+function split(name) {
   const w = String(name).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
   const out = [];
   for (let i = 0; i < w.length; i++) {
@@ -76,7 +81,7 @@ function words(name) {
 const GENERIC = ['hall', 'building', 'center', 'house', 'home', 'residence', 'dormitory', 'university'];
 function sharesWord(a, b) { const B = words(b); return words(a).some((x) => x.length >= 3 && !GENERIC.includes(x) && B.includes(x)); }
 export function sameBuilding(a, b) {
-  if (Math.hypot(a.x - b.x, a.z - b.z) > LABELS.SAME_M) return false;
+  const dx = a.x - b.x, dz = a.z - b.z; if (dx * dx + dz * dz > LABELS.SAME_M * LABELS.SAME_M) return false;
   let A = words(a.name), B = words(b.name);
   if (A.join(' ') === B.join(' ')) return true;
   if (A.length > B.length) [A, B] = [B, A];
@@ -91,7 +96,7 @@ function absorb(o, it) { o.home ||= it.home; o.code ||= it.code; o.sub ||= it.su
 export function mergeNames(items, list) {
   let n = 0;
   for (const it of list) {
-    const o = items.find((i) => i.name.toLowerCase() === it.name.toLowerCase() || sameBuilding(i, it));
+    const low = it.name.toLowerCase(), o = items.find((i) => (i.name.length === it.name.length && i.name.toLowerCase() === low) || sameBuilding(i, it));
     if (o) { absorb(o, it); n++; continue; }
     items.push(it);
   }
@@ -133,16 +138,18 @@ export function nearestOutline(F, x, z) {
 // Which pairs of names are one building by footprint. `twins` = [[kept, dropped]] (the model-owned name is kept, the UT building's
 // code and address go to it); `complexes` = pairs a model and a UT building share most of but that cannot be told apart 1 to 1
 // (a model several UT buildings land on: kept as two names). Pure: reads `items` and the CollisionField, changes nothing.
+// (23 Dec: an outline knows its owners, and what a name stands on is remembered: 140 ms -> a few, the same pairs in the same order)
+const footOf = new WeakMap();
+function remembered(it, F, key, make) { let r = footOf.get(it); const v = F.polys.length + ' ' + key; if (!r || r.F !== F || r.v !== v) footOf.set(it, (r = { F, v, x: make() })); return r.x; }
 export function footprintTwins(items, F) {
-  const owners = items.filter((i) => i.kind !== 'campus' && i.ids?.length).map((it) => ({ it, own: ownOutlines(it, F) })).filter((o) => o.own.size);
+  const owners = items.filter((i) => i.kind !== 'campus' && i.ids?.length).map((it) => ({ it, own: remembered(it, F, 'o' + it.ids.join(), () => ownOutlines(it, F)) })).filter((o) => o.own.size);
+  const who = new Map(); owners.forEach((o, i) => { for (const e of o.own) { const l = who.get(e); if (l) l.push(i); else who.set(e, [i]); } });
   const camp = items.filter((i) => i.kind === 'campus' && i.doors?.length);
   const hits = [];                                           // [owner, campus item, share of its doors on the owner's outlines]
   for (const c of camp) {
-    const near = c.doors.map((d) => nearestOutline(F, d[0], d[1]));
-    for (const o of owners) {
-      const n = near.filter((e) => e && o.own.has(e)).length;
-      if (n) hits.push([o, c, n / c.doors.length]);
-    }
+    const near = remembered(c, F, 'd' + c.doors.join(), () => c.doors.map((d) => nearestOutline(F, d[0], d[1]))), n = new Map();
+    for (const e of near) if (e) for (const i of who.get(e) || []) n.set(i, (n.get(i) || 0) + 1);
+    for (const i of [...n.keys()].sort((a, b) => a - b)) hits.push([owners[i], c, n.get(i) / c.doors.length]);
   }
   const strong = hits.filter((h) => h[2] >= LABELS.FOOT_SHARE);
   const count = (key, v) => strong.filter((h) => h[key] === v).length;
@@ -156,13 +163,14 @@ export function footprintTwins(items, F) {
     else complexes.push([m, c]);
   }
   // a model and an apartment on the same model (a home's ids ARE the model's): one building, the model's name stays
-  for (let a = 0; a < owners.length; a++) for (let b = a + 1; b < owners.length; b++) {
+  for (let a = 0; a < owners.length; a++) { const both = new Map(); for (const e of owners[a].own) for (const b of who.get(e)) if (b > a) both.set(b, (both.get(b) || 0) + 1);
+   for (const b of [...both.keys()].sort((x, y) => x - y)) {
     const A = owners[a], B = owners[b];
     if (A.it.kind === 'blender' && B.it.kind === 'blender') continue;
     if (A.it.kind !== 'blender' && B.it.kind !== 'blender') continue;
-    const shared = [...A.own].filter((e) => B.own.has(e)).length;
+    const shared = both.get(b);
     if (shared / Math.min(A.own.size, B.own.size) >= LABELS.FOOT_SHARE) { const [keep, drop] = A.it.kind === 'blender' ? [A.it, B.it] : [B.it, A.it]; if (!twins.some((t) => t[1] === drop)) twins.push([keep, drop]); }
-  }
+   } }
   return { twins, complexes };
 }
 
@@ -186,6 +194,7 @@ export class Labels {
   }
   // [{ id, name, sub, kind, x, z, y, top, home, code }]
   add(list) {
+    list = nameGone(list);
     this.merged ||= 0;
     this.merged += mergeNames(this.items, list);
     this.dirty = true;
@@ -213,7 +222,9 @@ export class Labels {
     const key = cam.matrixWorld.elements.join(',') + cam.projectionMatrix.elements[0] + W + 'x' + H;
     const moved = key !== this.key;
     this.key = key;
-    if (force || this.dirty || (moved && now - this.last >= LABELS.LAYOUT_MS) || (this.pendingLayout && now - this.last >= LABELS.LAYOUT_MS)) {
+    const at = cam.matrixWorld.elements, was = this.wasAt ||= [at[12], at[13], at[14], now]; let rest = LABELS.LAYOUT_MS;
+    if (moved) { const s = Math.hypot(at[12] - was[0], at[13] - was[1], at[14] - was[2]) / Math.max(1, now - was[3]) * 1000; if (s > 25) rest = LABELS.LAYOUT_FAST_MS; was[0] = at[12]; was[1] = at[13]; was[2] = at[14]; was[3] = now; }   // (metres in a second)
+    if (force || this.dirty || (moved && now - this.last >= rest) || (this.pendingLayout && now - this.last >= rest)) {
       this.layout(now, W, H);
       this.pendingLayout = false;
     } else if (moved) this.pendingLayout = true;     // the last move before a stop gets its layout too
@@ -240,11 +251,12 @@ export class Labels {
     const low = cam.y < LABELS.LOW_CAMERA_M;
     const lowFar = Math.max(LABELS.LOW_FAR_MIN_M, cam.y * LABELS.LOW_FAR_PER_M);
     this.fwd = this.camera.getWorldDirection(this.fwd || (this.fwd = new THREE.Vector3()));
-    const cand = [];
+    const cand = [], most = Math.max(LABELS.FAR_M, LABELS.FAR_LANDMARK_M), fx = this.fwd.x, fy = this.fwd.y, fz = this.fwd.z;
     for (const it of this.items) {
+      { const X = it.x - cam.x, Z = it.z - cam.z; if (X * X + Z * Z > most * most || X * fx + Z * fz + Math.max((0 - cam.y) * fy, (600 - cam.y) * fy) <= 0) continue; }   // (too far, or behind the eye at any height: nothing more to ask)
       // a building a Blender model stands over (main.js coverLift: Bellmont Hall under the DKR stands) has its name on the model's top
       it.y0 ??= it.y;
-      if (this.liftOf) { const t = this.liftOf(it.x, it.z); it.y = t ? Math.max(it.y0, t + LABELS.LIFT_ABOVE_M) : it.y0; } else it.y = it.y0;
+      if (this.liftOf) { if (!(now - it.liftAt < LABELS.LIFT_KEEP_MS)) { it.lift = this.liftOf(it.x, it.z); it.liftAt = now; } const t = it.lift; it.y = t ? Math.max(it.y0, t + LABELS.LIFT_ABOVE_M) : it.y0; } else it.y = it.y0;
       // a tall landmark seen close (the Tower from 150 m): its point over the roof is above the screen, so the name slides down
       // the building to just under the top edge, never lower than LANDMARK_SLIDE_MIN of its height
       if ((it.top || 0) >= LABELS.LANDMARK_TOP_M) this.slideDown(it, W, H);
@@ -262,6 +274,7 @@ export class Labels {
       cand.push({ it, d, x: p.x, y: p.y, score: d / (1 + (it.top || 0) / 80) - (it === this.selected ? 1e9 : 0) });
     }
     cand.sort((a, b) => a.score - b.score);
+    { const L = cand.filter((c) => !c.it.w).slice(0, 80); if (L.length) this.measureAll(L.map((c) => c.it)); }
     const placed = [], P = LABELS.PAD_PX;
     const max = low ? (this.phone ? LABELS.LOW_MAX_PHONE : LABELS.LOW_MAX) : (this.phone ? LABELS.MAX_PHONE : LABELS.MAX);
     // a name already showing keeps its place against a newcomer of nearly the same rank (no flicker between two names)
@@ -269,9 +282,23 @@ export class Labels {
     cand.forEach((c) => { if (showing.has(c.it)) c.score -= Math.abs(c.score) * 0.15 + 1; });
     cand.sort((a, b) => a.score - b.score);
     const obst = this.obstacles ? this.obstacles() : [];
+    // (23 Dec) the page's own buttons, the line of controls and the credits: no name lies half under them (their places are read once a second at most)
+    if (!(now - this.barsAt < 1000)) { this.barsAt = now; this.bars = ['explore-toggle', 'fd-pill', 'controls-hint', 'credits'].map((id) => document.getElementById(id)?.getBoundingClientRect()).filter((b) => b && b.width > 0).map((b) => [b.left - 2, b.top - 2, b.right + 2, b.bottom + 2]); }
     const hits = (r, list) => list.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
     const placedR = [];
     this.occludedN = 0; this.occGen ||= 0;
+    // A clear ray to the anchor alone does not keep the ends of a long
+    // name off a foreground tower. Reserve its central strip in lake mode.
+    const strips = [];
+    if (this.protectSkyline && !low) {
+      for (const {it,d,x,y} of cand) {
+        if (it.kind !== 'blender' || it.top < 150) continue;
+        const base = this.screenOf({...it,y:0}, W, H);
+        if (!base || base.y-y < H*.16) continue;
+        const half = (base.y-y)*.085;
+        strips.push({d, rect:[Math.min(x,base.x)-half,y,Math.max(x,base.x)+half,base.y]});
+      }
+    }
     const budgetEnd = performance.now() + LABELS.OCCLUDE.BUDGET_MS;
     for (const c of cand) {
       if (placed.length >= max) break;
@@ -281,7 +308,7 @@ export class Labels {
       const w = c.it.w + P * 2, h = c.it.h + P * 2;
       let r = [c.x - w / 2, c.y - h, c.x + w / 2, c.y], dy = 0;
       if (r[0] < 0 || r[2] > W || r[1] < 56) continue;            // keep clear of the edges and the title bar
-      if (hits(r, placedR)) continue;
+      if (hits(r, placedR) || hits(r, this.bars)) continue;
       if (obst.length && hits(r, obst)) {
         // a pin is on it: up above the pins it touches, if that place is free; else not shown
         const top = Math.min(...obst.filter((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]).map((q) => q[1]));
@@ -289,6 +316,7 @@ export class Labels {
         r = [r[0], r[1] + dy, r[2], r[3] + dy];
         if (r[1] < 56 || hits(r, obst) || hits(r, placedR)) continue;
       }
+      if (c.it !== this.selected && strips.some(s => c.d > s.d*1.05 && hits(r,[s.rect]))) continue;
       if (this.hidden(c.it, budgetEnd)) { this.occludedN++; continue; }
       placed.push({ ...c, r, dy }); placedR.push(r);
     }
@@ -323,6 +351,19 @@ export class Labels {
     if (!q || q.y < minY || q.y > H || q.x < 0 || q.x > W) return;   // even its lower part is off screen: leave it
     for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2, r = at(m); if (r && r.y >= minY) lo = m; else hi = m; }
     it.y = lo;
+  }
+
+  // many names at once: all are written first and read after, so the page is laid out once and not once for each name
+  measureAll(list) {
+    const box = document.createElement('div'), E = []; box.style.visibility = 'hidden'; box.setAttribute('aria-hidden', 'true');
+    for (const it of list) {
+      const el = document.createElement('div'); el.className = 'v2-label'; el.textContent = it.name; el.dataset.kind = it.home ? 'home' : it.kind;
+      if (it.sub) { const s = document.createElement('small'); s.textContent = it.sub; el.append(s); }
+      box.append(el); E.push(el);
+    }
+    this.layer.append(box);
+    const R = E.map((el) => el.getBoundingClientRect()); box.remove();
+    list.forEach((it, i) => { it.w = R[i].width || it.name.length * LABELS.CHAR_PX; it.h = R[i].height || LABELS.LINE_PX; });
   }
 
   // a name's size on screen, once (a hidden copy of the name element; the size is kept on the item)
@@ -389,7 +430,15 @@ export class Labels {
 
   makeEl() {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'v2-label'; el.tabIndex = -1;
-    el.addEventListener('click', (e) => { e.stopPropagation(); if (el._it) this.open(el._it); });
+    // A name is a button over the city. A click opens the building; a drag or a wheel that starts on a name is for the camera, so the canvas gets it.
+    let down = null, dragged = false; el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', (e) => { down = e; dragged = false; try { el.setPointerCapture(e.pointerId); } catch (err) {} });
+    el.addEventListener('pointermove', (e) => { if (!down || e.pointerId !== down.pointerId || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
+      const d = down; down = null; dragged = true; try { el.releasePointerCapture(e.pointerId); } catch (err) {} this.canvas.dispatchEvent(new PointerEvent('pointerdown', d)); });
+    for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => { down = null; });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.canvas.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (dragged) { dragged = false; return; } if (el._it) this.open(el._it); });
     this.layer.append(el);
     return el;
   }
@@ -407,8 +456,9 @@ export class Labels {
       el.style.transform = `translate(${p.x.toFixed(1)}px,${(p.y + (el._dy || 0)).toFixed(1)}px) translate(-50%,-100%)`;
       el.classList.toggle('far', (el._d || 0) > LABELS.FAR_M * 0.6);
       if (el._fresh) {
-        // first placement: the element starts transparent where it belongs, then fades in on the next style pass
-        el._fresh = false; void el.offsetWidth;
+        // first placement: the element starts transparent where it belongs, then fades in with the next picture (to ask the page for
+        // its size here made it lay everything out at once, for each new name)
+        el._fresh = false; const mine = it; requestAnimationFrame(() => { if (el._it === mine && el._on) el.classList.add('on'); }); continue;
       }
       if (el._on) el.classList.add('on');
     }
@@ -445,9 +495,20 @@ export class Labels {
 export function blenderItems(manifest) {
   // A name that ends in the map outline's id, "Gabled walk-up (07ebbe8f)", is the builders' description of a building nobody has
   // named: it is not a name, so it gets no label.
-  const working = (n) => /\(?\b[0-9a-f]{8}\b\)?\s*$/i.test(String(n)) && /[0-9]/.test(String(n).slice(-8));
-  return Object.entries(manifest?.buildings || {}).filter(([, b]) => b.name && !working(b.name))
-    .map(([slug, b]) => ({ id: slug, name: b.name, kind: 'blender', x: b.x, z: b.z, y: (b.top || 20) + 4, top: b.top || 0, ids: (b.map_ids || []).map(String) }));
+  // (23 Dec: the code may stand anywhere in the name: "West Campus house a435f080 (1802)" is a code and a house number)
+  const working = (n) => (String(n).match(/\b[0-9a-f]{8}\b/gi) || []).some((w) => /[0-9]/.test(w));
+  // "Campus-area building 4ec95561 (Kola Dentistry)", "West Campus building aa286e15 (Rio House Apartments)": the name is the part between the brackets
+  // (23 Dec, before the launch: misspellings of the open map, a list of shops in brackets after a street block, names that are only a house number or a joke)
+  const SPELL = { 'Texas Workforce Comission': 'Texas Workforce Commission', 'Historic US Fedral Courthouse': 'Historic US Federal Courthouse', 'Lakeside Apartmments': 'Lakeside Apartments', 'Municpal Building': 'Municipal Building',
+    'Texas Public Policy Foundtation': 'Texas Public Policy Foundation', 'Scarbough Building': 'Scarbrough Building', 'Millenium Rainey': 'Millennium Rainey', 'Stubs BBQ': "Stubb's BBQ", 'Saint Elias Antiochan Orthodox Church - Downtown Campus': 'Saint Elias Antiochian Orthodox Church',
+    'The Contemporary Austin - Jones Center on Congress Avenue;The Contemporary Austin - Jones Center': 'The Contemporary Austin - Jones Center', "former Torchy's Tacos, 2801 Guadalupe": "Former Torchy's Tacos, 2801 Guadalupe" };
+  const NO_NAME = /^(?:\d{1,3}|The Asscastle|Rear wing|Phase 2|Single Family Residential - Historic Home|university yard building near .*|car shelter, .*)$/;
+  const real = (n) => (/^(?:Campus-area|West Campus) (?:building|house) [0-9a-f]{8} \((.*[a-z].*)\)$/i.exec(n)?.[1] || SPELL[n] || n).replace(/ \((?:\d+ to \d+: .*|.* on the map)\)$/, '');
+  return Object.entries(manifest?.buildings || {}).filter(([, b]) => b.name && !NO_NAME.test(b.name) && !working(real(b.name)) &&
+      // The survey tiles carry a nearby street plus a source key when
+      // there is no public name. Keep those out of the label matcher.
+      !(b.model === 'survey' && b.name.includes(' · ')))
+    .map(([slug, b]) => ({ id: slug, name: real(b.name), kind: 'blender', x: b.x, z: b.z, y: (b.top || 20) + 4, top: b.top || 0, ids: (b.map_ids || []).map(String) }));
 }
 export function homeItems(homes, manifest) {
   return homes.map((h) => {
@@ -460,6 +521,6 @@ export function campusItems(buildings, doors) {
   return buildings.filter((b) => b.doors.length).map((b) => {
     let x = 0, z = 0; for (const d of b.doors) { x += doors[d][0]; z += doors[d][1]; }
     x /= b.doors.length; z /= b.doors.length;
-    return { id: b.code, name: b.name, sub: b.code, kind: 'campus', code: b.code, x, z, y: LABELS.CAMPUS_LABEL_Y_M, top: 0, doors: b.doors.map((d) => doors[d]) };
+    return { id: b.code, name: b.name.replace(/^Utm /, ''), sub: b.code, kind: 'campus', code: b.code, x, z, y: LABELS.CAMPUS_LABEL_Y_M, top: 0, doors: b.doors.map((d) => doors[d]) };
   });
 }

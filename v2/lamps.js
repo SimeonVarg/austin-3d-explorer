@@ -9,6 +9,7 @@
 // average exactly the share of each pixel it really covers and fades smoothly with distance. Not a blur: close up nothing changes.
 // Phone: the CPU keeps only the lamps within reach of the camera in each mesh (count), so the GPU never draws the whole city's lamps.
 import * as THREE from 'three';
+import { HOURS, hourLampGlow, hourPosts } from './opus/hours.js';
 
 // ── PARAMETERS (taste values: one-line edits) ───────────────────────────
 export const LAMP_LOOK = {
@@ -22,8 +23,8 @@ export const LAMP_LOOK = {
   GLOW_DAY: 0,                   // the globes are off by day
   // per part, the radius (m) the coverage is computed from, and the axis it is widened about: 0 = vertical (posts, globes),
   // 1 = horizontal along the arm (the cobra's arm and head, at ARM_Y)
-  THICK: [{ post: 0.08, glass: 0.2, fitting: 0.08 }, { post: 0.11, glass: 0.06, fitting: 0.05 }],
-  AXIS: [{ post: 0, glass: 0, fitting: 0 }, { post: 0, glass: 1, fitting: 1 }],
+  THICK: [{ post: 0.08, glass: 0.2, fitting: 0.08 }, { post: 0.11, glass: 0.06, fitting: 0.05 }, { post: 0.09, glass: 1, fitting: 1 }],      // the third: its lamp hangs beside the post, so it is never widened about it
+  AXIS: [{ post: 0, glass: 0, fitting: 0 }, { post: 0, glass: 1, fitting: 1 }, { post: 0, glass: 0, fitting: 0 }],
   ARM_Y: 8.87,
 };
 
@@ -70,10 +71,10 @@ varying float vCov; varying float vGlass; varying float vPost; varying float vVa
 
 function geometry(model, ti, L, palette) {
   const n = model.part.length, col = new Float32Array(n * 3), lamp = new Float32Array(n * 4), c = new THREE.Color();
-  const partColor = ti === 0 ? ['post_dark', 'glass', 'fitting_dark'] : ['mast', 'glass', 'head'];
+  const partColor = model.colors || (ti === 0 ? ['post_dark', 'glass', 'fitting_dark'] : ['mast', 'glass', 'head']);
   for (let i = 0; i < n; i++) {
     const p = model.part[i], name = PARTS[p];
-    c.set(palette[partColor[p]]).convertSRGBToLinear(); col.set([c.r, c.g, c.b], i * 3);
+    c.set(palette[partColor[p]] || partColor[p]).convertSRGBToLinear(); col.set([c.r, c.g, c.b], i * 3);
     lamp.set([p, L.AXIS[ti][name], L.THICK[ti][name], L.ROUGHNESS[name]], i * 4);
   }
   const g = new THREE.BufferGeometry();
@@ -91,8 +92,15 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
   try {
     [models, data] = await Promise.all([fetch(DATA + 'lamp_models.json').then((r) => r.json()), fetch(DATA + 'lamps.json').then((r) => r.json())]);
   } catch (e) { console.warn('[v2 lamps]', e.message); return null; }
+  if (HOURS) await hourPosts(models, data);     // East 6th Street's own posts (opus/posts.json): one more type
   const S = data.stride || 6, rows = [];
-  for (let i = 0; i + S <= data.lamps.length; i += S) rows.push(data.lamps.slice(i, i + S));
+  for (let i = 0; i + S <= data.lamps.length; i += S) {
+    // Trail-scale fixtures on the surveyed grade replace the road fixtures.
+    if (params.get('library')==='1' && params.get('north')==='1' && params.get('bank')!=='0' &&
+        [-1162.70,-1155.10,-1150.55,-1150.35,-1143.55,-1126.26].includes(data.lamps[i]) &&
+        data.lamps[i+2]>2217 && data.lamps[i+2]<2260) continue;
+    rows.push(data.lamps.slice(i,i+S));
+  }
   const group = new THREE.Group(); group.name = 'street lamps';
   const uRes = { value: new THREE.Vector2(1, 1) }, uGlow = { value: new THREE.Vector3() };
   const pale = new THREE.Color(models.palette.post_pale).convertSRGBToLinear(), uPale = { value: new THREE.Vector3(pale.r, pale.g, pale.b) };
@@ -137,7 +145,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
     if (rt) uRes.value.set(rt.width, rt.height); else { r.getDrawingBufferSize(size); uRes.value.copy(size); }
     recull(cam);
     const M = night(), k = M && M.nightK > 0 ? M.nightK : 0, wb = (M && M.wb) || [1, 1, 1];
-    for (let c = 0; c < 3; c++) uGlow.value.setComponent(c, L.GLOW[c] * wb[c] * (k + L.GLOW_DAY));
+    for (let c = 0; c < 3; c++) uGlow.value.setComponent(c, (HOURS ? hourLampGlow(c) : L.GLOW[c] * wb[c] * (k + L.GLOW_DAY)));
   };
   const api = {
     group, set(on) { group.visible = !!on; last.set(Infinity, 0, 0); redraw(); },

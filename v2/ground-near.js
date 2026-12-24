@@ -10,6 +10,7 @@
 //
 // Rule 15: every texture is mipmapped and anisotropic and sampled with the true ground-space gradients (textureGrad), so the paver
 // pattern goes to its mean colour before it is smaller than a pixel; the class edges are the coverage's own antialiasing.
+import { frontYards } from './north-yards.js';
 import { GROUND_NEAR_LOOK as GN } from './street-look.js';
 
 const params = new URLSearchParams(location.search);
@@ -161,11 +162,14 @@ export function installGroundNear({ THREE, scene, camera, renderer, redraw, phon
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = NPX;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   let lastC = null; const stats = { features: 0, rasters: 0, lastMs: 0, window: null, fetches: 0, cells: 0 };
+  const yards=params.get('north')==='1' && params.get('lawns')!=='0' ?
+    frontYards(THREE,scene,()=>{dirty=true;redraw();}) : null;
   function raster(cx, cz) {
     const t0 = performance.now();
     const x0 = cx - SIZE / 2, z0 = cz - SIZE / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, NPX, NPX);
     ctx.setTransform(1 / RES, 0, 0, 1 / RES, -x0 / RES, -z0 / RES);
+    if (vegOn && yards) yards.draw(ctx,x0,z0,SIZE);
     const seen = new Set(), list = [];
     const add = (f) => { if (seen.has(f.i) || f.x1 < x0 || f.x0 > x0 + SIZE || f.z1 < z0 || f.z0 > z0 + SIZE) return;
       if (!vegOn && f.i >= index.veg[0] && f.i < index.veg[1]) return; seen.add(f.i); list.push(f); };
@@ -187,6 +191,7 @@ export function installGroundNear({ THREE, scene, camera, renderer, redraw, phon
     prev.call(this, r, s, c, t);
     if (t || c !== camera) return;
     const low = c.position.y < GN.MAX_CAMERA_Y_M;
+    yards?.visible(low && vegOn);
     U.gnOn.value = low && index && lastC && !pending ? 1 : 0;
     if (!low || !index || pending) return;
     if (!lastC || dirty || Math.hypot(c.position.x - lastC[0], c.position.z - lastC[1]) > SLACK) {
@@ -196,7 +201,7 @@ export function installGroundNear({ THREE, scene, camera, renderer, redraw, phon
       U.gnOn.value = 1;
     }
   };
-  const api = { uniforms: U, stats: () => ({ ...stats, on: U.gnOn.value, slack: SLACK, veg: vegOn }),
+  const api = { uniforms: U, stats: () => ({ ...stats, on: U.gnOn.value, slack: SLACK, veg: vegOn, yards: yards?.stats() }),
     setVeg: (on) => { vegOn = !!on; if (lastC) raster(lastC[0], lastC[1]); redraw(); } };
   window.__v2groundNear = api;
   return api;
