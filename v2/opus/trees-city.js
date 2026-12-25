@@ -16,6 +16,8 @@ const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.g
 const X0 = -12000, Z0 = -14000, STEP = .25, SQ = 1024, GRID = 64;
 const D1 = pair('cnear', [52, 8]), D2 = pair('cfar', [150, 20]), PX = pair('cpix', [.42, .95]);
 // how far a tree of crown radius r keeps its near / mid copy, as a share of D1 / D2 (a shrub changes early, a grove late)
+// a flat picture was 20 to 30 % brighter than the model that takes its place, so a tree got dark when one came near: FG = its share of light where they change, the distance up to which that holds, where its own light is back, and that light
+const FG = q.has('cfargain') ? q.get('cfargain').split(',').map(Number) : [.68, 170, 1100, .96];
 const kNear = (r) => Math.min(1, Math.max(.3, .22 + .17 * r)), kFar = (r) => Math.min(1.4, Math.max(.34, .30 + .14 * r));
 const HASH = (a) => { let h = Math.imul(a | 0, 0x9E3779B1); h ^= h >>> 15; h = Math.imul(h, 0x85EBCA6B); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -269,7 +271,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
         vec2 s; cardOf(d, t, vCr, vCu, s); vCd = d; vCc = cc; vCv = viewOf(d, t); vCf = t.form; vQ = c; vCs = vec4(s, fo.w, t.h);
         { float a0 = floor(vCv.x) / AZN * 6.28318531, a1 = a0 + 6.28318531 / AZN, av = vCv.x / AZN * 6.28318531, e0 = min(floor(vCv.y), 2.), ev; vec3 f = normalize(vec3(d.x / t.kx, d.y, d.z / t.kx)); ev = asin(clamp(f.y, -1., 1.));
           float r0 = radians(EL0 + ELD * e0), r1 = r0 + radians(ELD); vCa4 = vec4(sin(a0), cos(a0), sin(a1), cos(a1)); vCe4 = vec4(sin(r0), cos(r0), sin(r1), cos(r1)); vCb = vec2(av, ev); }
-        vCt = uFormTint[t.form] * (1. + (t.shade - .5) * ${(2 * look.SHADE_JITTER).toFixed(3)}); vec2 treeRoot = t.at.xz;
+        vCt = uFormTint[t.form] * (1. + (t.shade - .5) * ${(2 * look.SHADE_JITTER).toFixed(3)}) * mix(${FG[0].toFixed(3)}, ${FG[3].toFixed(3)}, smoothstep(${FG[1].toFixed(1)}, ${FG[2].toFixed(1)}, dl)); vec2 treeRoot = t.at.xz;
         vec3 transformed = cc + vCr * (c.x * s.x) + vCu * (c.y * s.y);
         /*leaf*/`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n if (vCa <= .004) gl_Position = vec4(2., 2., 2., 1.);');

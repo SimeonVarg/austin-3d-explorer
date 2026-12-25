@@ -12,7 +12,7 @@ import { FOLLOW, missingFace, pose, copy, mix, same, whole, clear, off, apart, t
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) && isFinite(+Q.get(k)) ? +Q.get(k) : d)
 export const FLOW = { ON: Q.get('opus') === '1' && Q.get('flow') !== '0' && Q.get('optics') === '1', FORCE: Q.get('flow') === '1',
   CARD: num('flowcard', .6),     // the share of a picture's time that a part may use on the card
-  LEAP_MS: num('flowleap', 100), ROOM_MS: 170, ROOM_LEFT: num('flowroomleft', 3), ROOM_FAR: num('flowroom', 30), ROOM_LOW: num('flowroomlow', .7), ROOM_NONE: num('flowroomnone', .68), WORK_MS: num('flowwork', 6), OLD_MS: num('flowold', 140), HASTE: num('flowhaste', 3.5), RUSH: num('flowrush', 4), TEAR_PX: num('flowtear', 60),   // ...and the page's own work for it
+  LEAP_MS: num('flowleap', 100), NOBACK: num('flownoback', 1), ROOM_MS: 170, ROOM_LEFT: num('flowroomleft', 3), ROOM_FAR: num('flowroom', 30), ROOM_LOW: num('flowroomlow', .7), ROOM_NONE: num('flowroomnone', .68), WORK_MS: num('flowwork', 6), OLD_MS: num('flowold', 140), HASTE: num('flowhaste', 3.5), RUSH: num('flowrush', 4), TEAR_PX: num('flowtear', 60),   // ...and the page's own work for it
   OVER_X: num('flowx', .06), OVER_Y: num('flowy', .05), LOW: num('flowlow', .8),   // the drawn picture is wider and higher than the screen: what a turn brings in is there already
   SCALE: num('flowscale', .8), LEAD_MS: num('flowlead', 700), LEAD_MOST_MS: 200,   // (a picture that is taken ahead of the camera gets old later, but no more than so much later: with a slow card the long way ahead made the parts small, the picture took longer, and the next way ahead was longer still: 5 s for one)
   PATH_MS: num('flowpath', 90),   // the dots of the drawn picture for each dot of the screen, one way, in flight (never under one for each point of the page)
@@ -25,7 +25,8 @@ export const FLOW = { ON: Q.get('opus') === '1' && Q.get('flow') !== '0' && Q.ge
   CLIMB_MS: num('flowclimb', 240), CLIMB_LEAST: .6, CLIMB_FROM: .0012,   // the wheel: up and down one picture shows only a small part of the way (follow.js HIGH), so there the pictures are cheap ones: ready in so many ms, with at least so many dots for each point of the page. From this speed on (parts of the height in a ms: Q and E are slower, and need none of it)
   LAND_MS: num('flowland', 5000), LAND_WAIT_MS: 1000, LAND_FADE_MS: 350, LAND_GLIDE_MS: 1400, LAND_LEAST_MS: 600, LAND_DROPS: 12,   // a flight of the page (Explore, Finder) that would take longer than this here is cut short: a picture close before its goal, a fade, and the rest as a flight (0 = never)
   QUICK_MS: 120,   // a card that draws the whole city in less (measured behind the loading screen, without the pauses between the parts) always draws all dots, and a side of the picture of all around in one go
-  TRI_MS: 3e-6, PX_MS: 4e-6, COVER: .3, GROUP_MS: .35 }
+  TRI_MS: 3e-6, PX_MS: 4e-6, COVER: .3, GROUP_MS: .35,
+  MORE: num('flowmore', 1), MORE_WORK: 9, MORE_CARD: .9, MORE_OLD: -60, MORE_DROP: .15, CRISP: num('flowcrisp', 1) }   // while every picture of the screen comes in time, the next complete picture gets more of the time, step by step up to these (?flowmore=0: never)
 const KEY = 'v2-flow-slow'
 export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, waterOf = () => null, main = null, content = () => 0 }) {
   const gl = renderer.getContext(), reversed = !!renderer.capabilities.reversedDepthBuffer, F = () => renderer.__fast, size = new THREE.Vector2(), real = renderer.getDrawingBufferSize
@@ -52,7 +53,7 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
   }
   // ── the size of the drawn picture
   const S = { W: 0, H: 0, SW: 0, SH: 0 }
-  function sizes() { real.call(renderer, size); const k = Math.min(1, Math.max(FLOW.SCALE, 1 / dpr())), SW = Math.round(size.x * k), SH = Math.round(size.y * k); if (S.SW !== SW || S.SH !== SH) { S.SW = SW; S.SH = SH; S.W = Math.round(SW * (1 + 2 * FLOW.OVER_X)); S.H = Math.round(SH * (1 + 2 * FLOW.OVER_Y)); if (key.have && past(key.pic, view.V, view.sx, view.sy, view.half, null, 1e8) > FOLLOW.EDGE_PX) key.have = false; drop() } stats.size = [S.W, S.H] }
+  function sizes() { real.call(renderer, size); const k = Math.min(1, Math.max(crisp ? 1 : FLOW.SCALE, 1 / dpr())), SW = Math.round(size.x * k), SH = Math.round(size.y * k); if (S.SW !== SW || S.SH !== SH) { S.SW = SW; S.SH = SH; S.W = Math.round(SW * (1 + 2 * FLOW.OVER_X)); S.H = Math.round(SH * (1 + 2 * FLOW.OVER_Y)); if (key.have && past(key.pic, view.V, view.sx, view.sy, view.half, null, 1e8) > FOLLOW.EDGE_PX) key.have = false; drop() } stats.size = [S.W, S.H] }
   // what is being drawn: the next picture of the city (all of S, `wide` times more than the screen sees), or one side of the picture of all around
   const J = { land: false, face: -1, W: 0, H: 0, SW: 0, SH: 0, x: 0, y: 0, fov: 40, aspect: 1, lens: null, q: 1, wide: 1, near: 1, far: 1 }
   // Two lenses. A picture of the same size as the one on the screen is drawn into the same lens (the old picture stays whole until the last step); one of another size into the other lens, and the first one is emptied after the change.
@@ -72,7 +73,7 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
   }
   // what the next thing costs on the card (a guess from its triangles and its size on the screen, made better by what the parts really took)
   function cost(n) { let px = J.W * J.H * .5; if (n.i >= 0 && !n.all) { const r = F().girth(n.i), a = r / Math.max(n.far, r) * (J.SH / 2) / tan; px = Math.min(px, Math.PI * a * a * FLOW.COVER) } else if (n.i < 0) px = 0; if (n.x === null) return 0; return ((n.i < 0 ? FLOW.GROUP_MS : .004) + n.tris * FLOW.TRI_MS + px * FLOW.PX_MS) * (T === null ? unit : n.x.lc || 1) }
-  let tan = 1, unit = 1, guessed = 0, budget = 8, frameMs = 16.7, calm = 500, hasteSum = 0, hasteN = 0
+  let tan = 1, unit = 1, guessed = 0, budget = 8, frameMs = 16.7, calm = 500, hasteSum = 0, hasteN = 0, boost = 0, boostTop = 1, crisp = false, crispN = 0, crispEnds = 0
   // A picture that is moved too far tears at the edges of near towers. So a fast camera gets its next picture sooner, up to all of it in one go: `calm` = the time that one takes without haste
   function hurry() { if (!mo.have || !(mo.dt > 0)) return 1; const px = mo.vel.length() * (S.SH / 2) / tan / Math.max(40, camera.position.y * .7); return Math.min(FLOW.RUSH, px * calm / (2 * FLOW.TEAR_PX)) }
   const T = gl.getExtension('EXT_disjoint_timer_query_webgl2'), asked = []
@@ -85,6 +86,13 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
   function took(q, ms) { if (times.length > 1) ms = Math.min(ms, 3 * takes(q)); times.push([q * q, ms]); if (times.length > 8) times.shift(); const n = times.length; let x = 0, y = 0, xx = 0, xy = 0; for (const [a, b] of times) { x += a / n; y += b / n } for (const [a, b] of times) { xx += (a - x) * (a - x); xy += (a - x) * (b - y) }
     const k = xx > .04 ? Math.max(.1 * y, Math.min(y / x * .9, xy / xx)) : .6 * y / Math.max(.2, x); still = Math.max(20, y - k * x); full = still + k; stats.full = full; stats.still = still }
   // So a picture for a fast move gets as many dots as this card can draw in KEY_MS; one for a slow move, or for a camera at rest, all of them. (.45 for each point of the page, one way, is the least)
+  // Dec 25: on a strong card a complete picture came only 3 to 7 times a second while something moved, though it can be drawn 20 times: every part was as small as a weak card needs it, and until the picture on the
+  // screen was 140 ms old nothing hurried. What slides in between is what one sees: light on glass that lags, slices behind a near house, cars in jumps. Now the share grows while the screen's own pictures come in
+  // time (all of it after 1.5 s) and falls at once when one is late; a level that was too much is tried again only slowly. A weak card stays where it was
+  const workMs = () => FLOW.WORK_MS + (FLOW.MORE_WORK - FLOW.WORK_MS) * boost, oldMs = () => FLOW.OLD_MS + (FLOW.MORE_OLD - FLOW.OLD_MS) * boost, cardOf = () => FLOW.CARD + (FLOW.MORE_CARD - FLOW.CARD) * boost
+  function boosted(dt) { if (!(FLOW.MORE > 0)) { boost = 0; return } if (dt >= 200) return; if (dt > frameMs * 1.5) { boostTop = Math.max(0, Math.min(boostTop, boost - .03)); boost = Math.max(0, boost - FLOW.MORE_DROP) } else { boostTop = Math.min(FLOW.MORE, boostTop + .003); boost = Math.min(boostTop, boost + .016) } stats.more = boost
+    // with all of the share for 3 s the moving picture gets all its dots too (fine lines are calmer); it goes back when the share stays low, and after two times back it stays so
+    crispN = crisp ? (boost < .3 ? crispN + 1 : 0) : (boost > .95 && crispEnds < 2 && FLOW.CRISP ? crispN + 1 : 0); if (crispN > (crisp ? 60 : 180)) { if (crisp) crispEnds++; crisp = !crisp; crispN = 0 } stats.crisp = crisp }
   const heavyCard = () => !quick() && full > 250   // here one part a picture of the screen would take too many of them: the page may work longer for it when the picture gets old
   let busy = false   // (other programs use this card too, or the processors: for that time it is no quick one)
   const quick = () => !busy && !!stats.first && stats.first[stats.first.length - 1] < FLOW.QUICK_MS
@@ -141,7 +149,7 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
       const c = cost(r.value); if (!all && FLOW.ADMIT_MS > 0 && r.value.x === null && performance.now() - c0 > admit) return
       if ((sent += c) > 60) { sent = 0; gl.flush() }   // (a whole picture in one go: some smaller jobs for the card, so that the computer can do something between them)
       if (n >= atMost) return
-      if (!all && (n >= least || n > 60 && performance.now() - c0 > (flies ? FLOW.FLY_STOP_MS : FLOW.STOP_MS) && performance.now() - t0 < 3 * endMs()) && g.ms > 0 && (g.ms + c > budget * haste || performance.now() - c0 > FLOW.WORK_MS * (haste > FLOW.HASTE || heavyCard() ? haste : Math.min(haste, 2)))) return
+      if (!all && (n >= least || n > 60 && performance.now() - c0 > (flies ? FLOW.FLY_STOP_MS : FLOW.STOP_MS) && performance.now() - t0 < 3 * endMs()) && g.ms > 0 && (g.ms + c > budget * haste || performance.now() - c0 > workMs() * (haste > FLOW.HASTE || heavyCard() ? haste : Math.min(haste, 2)))) return
       n++; if (count[stage] !== undefined) count[stage]++; g.ms += c; if (r.value.x) L.push(r.value.x) } })
     lastN += all ? 0 : n; if (all) guessed += g.ms; else part += g.ms; return end }
   let part = 0, sent = 0, most = 12, sumG = 0, sumT = 0, sumN = 0, learned = 0
@@ -190,7 +198,12 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
     if (!flies && view.behind && whole(all, V) && (view.stand > 0 || off(V, view.W) > V.y * .08) && share(next, V) > .35 && off(next.at, V) < off(key.pic.at, V)) return true
     const now = performance.now(); if (waits === 0) waits = now; stats.waited++   // (a flight comes there for certain: it goes at full speed now)
     // (the second one in a row is taken; is its place too far off, the shown camera goes there, so that it stands where its picture was made)
-    if ((all !== null || !reaches) && !flies) { if (given > 0) { if (!reaches) { leap = copy(P4w, next.at); stats.leaps = (stats.leaps || 0) + 1 } return true } away1(reaches ? 'shows less' : 'elsewhere') } else if (now - waits > (!flies ? 60 : stood > 150 ? 0 : 400)) { misses++; away1('not there') } return false }
+    if ((all !== null || !reaches) && !flies) { if (given > 0) { const plain = FLOW.NOBACK && apart(V, view.W) < .06; if (!reaches && !(plain && off(next.at, V) <= off(key.pic.at, V) * 1.05 + .5)) {
+      // (25 Dec: made at nearly the same place as the old one, it was "too far off" by a hair, and the shown camera went back 39 m for one picture, at the beginning of a climb with the wheel. Such a one is taken where the camera stands.
+      // One that lies behind the camera, seen from where the hand goes, or past the place where the hand wants to be (a climb to 900 m stood at 1125 m for a moment), is thrown away up to three times: the next one is made on the way. Only while the view does not turn: a turn needs each picture, on a slow card the whole screen was soft without it)
+      if (plain && given < 4 && now - key.t0 < 1500) { const W = view.W, wx = W.x - V.x, wy = W.y - V.y, wz = W.z - V.z, w2 = wx * wx + wy * wy + wz * wz, k = w2 > .01 ? ((next.at.x - V.x) * wx + (next.at.y - V.y) * wy + (next.at.z - V.z) * wz) / w2 : 0
+        if (k <= 0 || k > 1.05) { stats.noback = (stats.noback || 0) + 1; away1(k <= 0 ? 'behind' : 'past'); return false } }
+      leap = copy(P4w, next.at); stats.leaps = (stats.leaps || 0) + 1 } return true } away1(reaches ? 'shows less' : 'elsewhere') } else if (now - waits > (!flies ? 60 : stood > 150 ? 0 : 400)) { misses++; away1('not there') } return false }
   const edgeOf = (K, V) => { const g = K.grid, n = K.near; K.near = nearOf(K); K.grid = null; const r = past(K, V, view.sx, view.sy, view.half, null, 1e8); K.grid = g; K.near = n; return r }
   const away1 = (why) => { given++; stats.inRow = Math.max(stats.inRow || 0, given);   // (how many one after the other: a picture that is thrown away must be followed by one that is shown. 24 Dec: two rules threw away every new picture for ever, and the city stood still)
     stats.dropped++; stats.why[why] = (stats.why[why] || 0) + 1; drop() }
@@ -612,13 +625,13 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
   function frame(now, update) { const jobs = update.pieces || null
     wholes = main !== null ? main.stats().frames : -2
     if (T !== null) answers()
-    const dt = now - shownAt; shownAt = now; if (dt < 200 && dt > frameMs * 1.5) stats.late++; budget = Math.min(frameMs * FLOW.CARD, budget * 1.015)
+    const dt = now - shownAt; shownAt = now; if (dt < 200 && dt > frameMs * 1.5) stats.late++; boosted(dt); budget = Math.min(frameMs * cardOf(), budget * 1.015)
     if (dt > 1000 && stage !== '') { t0 += dt - 250; key.t0 += dt - 250 }   // (the page was hidden, or stood still: not the card's time)
     if (T === null) learn(dt)
     if (!key.have && !begin()) { stats.whole++; drop(); if (jobs !== null) for (const j of jobs) j(); jobAt = 0; start(now, update); atKey(() => { while (stage !== '') { now1 = 'whole ' + stage; STEP[stage](true); parts++ } }); show(); return }
     const c0 = performance.now(), made1 = stats.keys
     // the picture on the screen gets too old to be moved well (new blocks came in, a slow card): the next one gets a larger share of the time
-    haste = stage !== '' && key.t0 ? Math.max(1, Math.min(FLOW.HASTE, 1 + (c0 - key.t0 - Math.min(key.lead, FLOW.LEAD_MOST_MS) - FLOW.OLD_MS) / 80), hurry(), climbs() ? Math.min(FLOW.RUSH, calm / FLOW.CLIMB_MS * 1.4) : 1, flies && stats.pace < .97 ? FLOW.RUSH : 1) : 1; hasteSum += haste; hasteN++; if (haste > 1) stats.rushed = (stats.rushed || 0) + 1
+    haste = stage !== '' && key.t0 ? Math.max(1, Math.min(FLOW.HASTE, 1 + (c0 - key.t0 - Math.min(key.lead, FLOW.LEAD_MOST_MS) - oldMs()) / 80), hurry(), climbs() ? Math.min(FLOW.RUSH, calm / FLOW.CLIMB_MS * 1.4) : 1, flies && stats.pace < .97 ? FLOW.RUSH : 1) : 1; hasteSum += haste; hasteN++; if (haste > 1) stats.rushed = (stats.rushed || 0) + 1
     gaps.push(dt); if (gaps.length > 16) gaps.shift(); sumMs = sumMs * .8 + Math.max(0, Math.min(3000, dt) - Math.max(20, ...gaps.slice().sort((a, b) => a - b).slice(0, 2))); sumOf = sumOf * .8 + lastN; lastN = 0; perThing = sumOf > 60 ? sumMs / sumOf : perThing   // (over some pictures of the screen: the card has two or three of them waiting, so what a part costs shows later. The shortest gap of the last 16 is what the rest of the page takes)
     if (dt < 2000) gap += (Math.max(8, dt) - gap) * .3; const why = stage === '' ? '' : giveUp(now)
     const f = stage === '' ? wantSide() : -1
@@ -628,9 +641,10 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
     else if (stage === '' && land !== null && !stands(now)) { jobAt = 0; now1 = 'wait' }
     else if (stage === '') { walls = 0; if (jobs !== null && jobAt >= jobs.length) jobsAt = now; jobAt = 0; start(now, update, land !== null ? land.at : null); parts++; now1 = 'update' }
     else if (why !== '' || taken()) away1(why || 'list taken')
-    else atKey(() => { const made = J.face; do { now1 = stage; if (STEP[stage](false)) break } while (stage !== '' && (performance.now() - c0 < FLOW.WORK_MS * (haste > 3 && heavyCard() ? 2 * haste : haste > 1 ? haste : .5) || urgent() && performance.now() - c0 < FLOW.STOP_MS || !flies && behind())); parts++; stats.parts++; if (stage === '' && made >= 0 && mk === rest1 && rest1.ready >> made & 1) fill.all &= ~(1 << made) })
+    else atKey(() => { const made = J.face; do { now1 = stage; if (STEP[stage](false)) break } while (stage !== '' && (performance.now() - c0 < workMs() * (haste > 3 && heavyCard() ? 2 * haste : haste > 1 ? haste : .5) || urgent() && performance.now() - c0 < FLOW.STOP_MS || !flies && behind())); parts++; stats.parts++; if (stage === '' && made >= 0 && mk === rest1 && rest1.ready >> made & 1) fill.all &= ~(1 << made) })
     stats.card = budget; stats.unit = unit; if (leap !== null) { copy(view.V, leap); leap = null; toCamera(view.V, camera.position, camera.quaternion); camera.updateMatrixWorld(); keepLeft() }
-    if (made1 !== stats.keys && stage === '' && climbs() && fade === null && land === null && performance.now() - c0 < 4 * FLOW.WORK_MS && now - jobsAt < FLOW.OLDEST_MS) { start(now, update); parts++ }   // (while the wheel turns the next one is begun in the same picture of the screen)
+    if (made1 !== stats.keys && stage === '' && boost > .5 && !climbs() && fade === null && land === null && performance.now() - c0 < FLOW.WORK_MS + 2 && (jobs === null || pieces(jobs, performance.now()))) { walls = 0; jobsAt = now; jobAt = 0; start(now, update); parts++ }   // (time is left: the next one is begun at once, a picture of the screen earlier)
+    else if (made1 !== stats.keys && stage === '' && climbs() && fade === null && land === null && performance.now() - c0 < 4 * FLOW.WORK_MS && now - jobsAt < FLOW.OLDEST_MS) { start(now, update); parts++ }   // (while the wheel turns the next one is begun in the same picture of the screen)
     stats.work = performance.now() - c0; const w = stats.steps['page ' + now1] ||= [0, 0, 0]; w[0]++; w[1] += stats.work; w[2] = Math.max(w[2], stats.work); now1 = 'show'; timed({ ms: 0 }, [], show)
   }
   // The opening flight starts with a drawn picture of its first moments, made behind the loading screen (once to get everything ready, once more to see what one costs here)

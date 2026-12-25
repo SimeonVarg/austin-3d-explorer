@@ -1751,6 +1751,8 @@ function applyBlenderTops() {
   if (topsDone || !field.ready || !tiles?.manifest) return;
   topsDone = true;
   for (const b of Object.values(tiles.manifest.buildings || {})) if (b.map_ids) field.setTop(b.map_ids, b.top);
+  // ...and some seconds later into its real roofs, place by place (the low wings of a tall building; ?roofs=0 = as before)
+  if (params.get('opus') === '1' && params.get('roofs') !== '0') setTimeout(() => fetch(new URL('./opus/roofs.json', import.meta.url)).then((r) => r.ok ? r.json() : Promise.reject(new Error('roofs ' + r.status))).then((j) => { coverStats.roofs = field.setRoofs(j, tiles.manifest.buildings || {}); }).catch((e) => console.warn('[v2 roofs]', e.message)), 6000);
   // Tiles may arrive before the worker's footprints. Cover those too, once the field is ready.
   for (const s of tiles.tiles.values()) if (s.obj && !s.def.attachment && !s.def.landscape) field.addTile(s.obj, s.def, tiles.manifest.buildings || {});
 }
