@@ -116,6 +116,7 @@ function titleCase(s) { return s.replace(/\b([a-z])/g, (m) => m.toUpperCase()).r
 onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === 'init') {
+    postMessage({ type: 'here' });   // (it runs: opus/again.js helper() starts no second one)
     if (m.origin) setOrigin(m.origin.lat, m.origin.lon);
     const w = await (await fetch(new URL('../data/walk_graph.json', import.meta.url))).json();
     decode(w);

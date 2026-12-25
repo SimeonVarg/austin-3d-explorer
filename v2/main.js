@@ -1,4 +1,4 @@
-import {bring} from './opus/again.js';   // (before everything else: a file that did not arrive is asked for again)
+import {bring, helper} from './opus/again.js';   // (before everything else: a file that did not arrive is asked for again)
 import {speed} from './opus/speed.js';   // (first: it must know the materials from the start)
 import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
@@ -25,6 +25,7 @@ import { setPavement } from './pavement.js';
 // GROUND NOTE: the repo has no elevation model, so the ground is flat at y = 0 (the old app's ground is flat too).
 // Every height here is metres above that plane, as in the tile contract.
 import * as THREE from 'three';
+globalThis.__came = true;   // (all parts of the program are here: the guard in index.html may rest)
 import {setStreetMirror} from './street-mirror.js';
 import { rest as breathe, paceFrame, pace } from './opus/pace.js';
 import { startWarm, warmBusy } from './opus/warm.js';
@@ -1546,8 +1547,7 @@ function mergeToSmooth(g) {
 const timings = { start: performance.now() };
 const cityReady = new Promise((resolve) => {
   // the page's query goes to the worker too: v2/look.js reads its switches (?east=0, ?southbank=0) from location.search there
-  const w = new Worker(new URL('./city-worker.js' + location.search, import.meta.url), { type: 'module' });
-  w.onmessage = (ev) => {
+  helper(new URL('./city-worker.js' + location.search, import.meta.url), { type: 'init', look: LOOK, origin: ORIGIN }, (ev, w) => {
     const m = ev.data;
     if (m.type === 'file') { try { window.loaderData?.(m.url, m.phase); } catch (e) {} return; }
     if (m.type === 'roads') { addRibbons(m.tiles, ORDER.ROADS, city.roads); timings.roads = performance.now() - timings.start; status('Roads in, raising buildings…'); }
@@ -1560,9 +1560,7 @@ const cityReady = new Promise((resolve) => {
     else if (m.type === 'error') console.error('[v2 city]', m.msg);
     else if (m.type === 'done') { city.stats = m.stats; timings.city = performance.now() - timings.start; resolve(m.stats); w.terminate(); }
     dirty = true;
-  };
-  w.onerror = (e) => { console.error('[v2 city] worker', e.message); resolve(null); };
-  w.postMessage({ type: 'init', look: LOOK, origin: ORIGIN });
+  }, (e) => { console.error('[v2 city] worker', e.message); resolve(null); });
 });
 
 // ── Blender tiles ──────────────────────────────────────────────────────
@@ -1758,23 +1756,23 @@ function applyBlenderTops() {
 }
 
 // ── walking route ──────────────────────────────────────────────────────
-const routeWorker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
+let routeWorker = null;
 const routeGroup = new THREE.Group(); routeGroup.name = 'route';
 scene.add(routeGroup);
 let routeSeq = 0;
 const pending = new Map();
 let catalog = null;
 const routeReady = new Promise((resolve) => {
-  routeWorker.onmessage = (ev) => {
+  helper(new URL('./route-worker.js', import.meta.url), { type: 'init', origin: ORIGIN }, (ev, w) => {
+    routeWorker = w;
     const m = ev.data;
     if (m.type === 'ready') { catalog = m; resolve(m); }
     else if (m.type === 'route') { const p = pending.get(m.id); pending.delete(m.id); p && p(m); }
-  };
+  }, (e) => console.warn('[v2 city] route worker', e.message));
 });
-routeWorker.postMessage({ type: 'init', origin: ORIGIN });
 try { window.loaderGraph?.('start'); } catch (e) {}
 routeReady.then(() => { try { window.loaderGraph?.('done'); } catch (e) {} });
-const requestRoute = (from, to) => new Promise((res) => { const id = ++routeSeq; pending.set(id, res); routeWorker.postMessage({ type: 'route', id, from, to }); });
+const requestRoute = (from, to) => new Promise((res) => { const id = ++routeSeq; pending.set(id, res); routeReady.then(() => routeWorker.postMessage({ type: 'route', id, from, to })); });
 
 function ribbonGeometry(path, width) {
   const n = path.length / 2, pos = new Float32Array(n * 6), idx = [];

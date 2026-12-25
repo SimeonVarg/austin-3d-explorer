@@ -110,3 +110,28 @@ export function bring(part, file) {
   return job
 }
 if (PAGE) globalThis.__bring = bring
+
+// A HELPER PROGRAM (Worker) THAT DID NOT START IS STARTED AGAIN (25 Dec). Its file is not asked for with `fetch`, so nothing above helps it: when the line died, the plain houses, the streets
+// and the trees around the hand made buildings stayed away for the whole visit. So: a helper that could not be loaded is started again after 1, 3 and 8 s. One that says nothing
+// for 12 s gets a second one beside it. Every other try goes over the second line (no credentials). The first one that speaks stays, the others are stopped.
+// first: the message that starts its work; heard(event, worker); lost(event): it broke while it worked, has a mistake in its text, or never came.
+const QUIET = 12000; again.helpers = 0
+export function helper(url, first, heard, lost) {
+  let live = null, tries = 0, over = false; const all = new Set()
+  const start = () => {
+    if (live || over) return
+    const n = tries++, to = new URL(url); if (n) { again.helpers++; to.search += (to.search ? '&' : '?') + 'try=' + n }
+    const w = new Worker(to, { type: 'module', credentials: n & 1 ? 'omit' : 'same-origin' }); all.add(w)
+    let asked = false, timer = 0
+    const next = (wait) => { if (asked || !ON || tries > WAIT.length) return; asked = true; setTimeout(start, wait) }
+    if (ON) timer = setTimeout(() => { timer = setTimeout(() => { if (!live) next(0) }, 1500) }, QUIET)   // (two steps: after a long stop of the page its messages come first)
+    w.onmessage = (e) => { if (!live && !over) { live = w; clearTimeout(timer); for (const o of all) if (o !== w) o.terminate() } if (live === w) heard(e, w) }
+    w.onerror = (e) => {
+      clearTimeout(timer); if (live) { if (live === w) lost(e); return } if (over) return
+      all.delete(w); if (e.message) { over = true; for (const o of all) o.terminate(); lost(e); return }      // (a message: a mistake in the program, it would come again)
+      next(WAIT[n]); if (!asked && !all.size) { over = true; lost(e) }
+    }
+    w.postMessage(first)
+  }
+  start()
+}
