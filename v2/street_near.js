@@ -361,7 +361,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     }
     // sidewalk slabs (centre line, width) with joints, and their two side faces
     for (const w of d.walks) {
-      const width = w[0], pts = pairs(w, 1); if (pts.length < 2) continue;
+      await step(); const width = w[0], pts = pairs(w, 1); if (pts.length < 2) continue;
       strip('walk', pts, -width / 2, width / 2, H);
       face('curb', pts, width / 2, 0, H, 1); face('curb', pts, -width / 2, 0, H, -1);
     }
@@ -506,6 +506,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     // a post's foot sits in the sidewalk slab (it starts below the slab's top), and it throws a shadow, so it reads as standing
     inst('sign posts', new THREE.CylinderGeometry(N.SIGN_POST_R_M, N.SIGN_POST_R_M, 1, 8).translate(0, 0.5, 0), signMat(N.SIGN_POST), posts, null, true);
     for (const [k, rows] of panels) {
+      await step();   // (from here to the last program it was one piece of 412 ms, felt as a stop some time after the first picture)
       const spec = N.SIGNS[k] || N.SIGNS[0];
       let geo;
       if (spec.shape === 'octagon') geo = new THREE.CylinderGeometry(spec.w / 2, spec.w / 2, 0.02, 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8);
@@ -538,11 +539,12 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       };
       mat.customProgramCacheKey=()=> 'v2-sign-distance-atlas';
       for (const ink of inkBuckets.values()) {
+        await step();
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position',new THREE.Float32BufferAttribute(ink.pos,3));
         geo.setAttribute('color',new THREE.Uint8BufferAttribute(ink.col.map(v=>Math.round(v*255)),3,true));
         geo.setAttribute('aAtlas',new THREE.Int16BufferAttribute(ink.uv.map(v=>Math.round(v*32767)),2,true));
-        geo.setIndex(ink.idx); geo.computeVertexNormals(); geo.computeBoundingSphere();
+        geo.setIndex(ink.idx); await step(); geo.computeVertexNormals(); geo.computeBoundingSphere(); await step();
         geo.setAttribute('normal',new THREE.Int8BufferAttribute(Array.from(geo.attributes.normal.array,v=>Math.round(v*127)),3,true));
         const mesh = new THREE.Mesh(geo,mat);mesh.name='sign legends';mesh.renderOrder=1;group.add(mesh);draws++;
       }
@@ -551,6 +553,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     Object.assign(stats, { ready: true, draws, triangles: tris, sign_panels: drawnPanels, bus_panels: busPanels, omitted_panels: omittedPanels, ...(d.counts || {}), sign_posts: posts.length, arrows: d.arrows.length });
     // the layer is hidden from the air, so its programs would be built the first time the camera comes down to the street (a hitch
     // on the first zoom in, ~6 programs); build them now. compile() prepares hidden meshes too. (?streetwarm=0: the old way)
+    await step();
     if (renderer && camera && params.get('streetwarm') !== '0') {
       const t = performance.now();
       try { renderer.compile(group, camera, scene); } catch (e) { console.warn('[v2 near] warm', e.message); }

@@ -133,7 +133,32 @@ export class CollisionField {
     const list = new Set(mapIds.flatMap((id) => this.byId.get(String(id)) || []));
     // Every replaced outline is a solid up to the model top, including low wings and
     // downtown podium levels. Shared outlines take the taller model, in either load order.
-    for (const e of list) { e.modelTop = Math.max(e.modelTop || 0, top); e.top = e.modelTop; }
+    for (const e of list) { e.modelTop = Math.max(e.modelTop || 0, top); e.top = e.modelTop; (e.tops ||= []).push({ top, roof: null }); }
+  }
+  // How high a model really is, place by place (opus/shapes/roofs.json, made by lanes/shapes/tools/roofgrid.mjs): until Dec 25 the whole
+  // outline was solid up to the highest point, so the low wings of the UT Tower had an invisible wall 94 m high (254 buildings like it).
+  // Comes some seconds after the start; a building without a list stays solid up to its top.
+  setRoofs({ cell, step, m }, buildings) {
+    let n = 0;
+    for (const [slug, [x0, z0, nx, nz, text]] of Object.entries(m)) {
+      const b = buildings['shape-' + slug]; if (!b?.map_ids) continue;
+      const s = atob(text), h = new Uint8Array(s.length); for (let i = 0; i < h.length; i++) h[i] = s.charCodeAt(i);
+      const roof = { x0, z0, nx, nz, cell, step, h };
+      for (const id of b.map_ids) for (const e of this.byId.get(String(id)) || []) for (const t of e.tops || []) if (t.top === b.top && !t.roof) { t.roof = roof; n++; }
+    }
+    return n;
+  }
+  // the top of outline e within r metres of (x, z)
+  topOf(e, x, z, r) {
+    if (!e.tops) return e.top;
+    let best = 0;
+    for (const { top, roof: R } of e.tops) {
+      if (top <= best) continue; if (!R) { best = top; continue; }
+      const i0 = Math.max(0, Math.floor((x - r - R.x0) / R.cell)), i1 = Math.min(R.nx - 1, Math.floor((x + r - R.x0) / R.cell)), k0 = Math.max(0, Math.floor((z - r - R.z0) / R.cell)), k1 = Math.min(R.nz - 1, Math.floor((z + r - R.z0) / R.cell));
+      let m = 0; for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) if (R.h[k * R.nx + i] > m) m = R.h[k * R.nx + i];
+      best = Math.max(best, Math.min(top, m * R.step));
+    }
+    return best;
   }
   // A tile can contain a model absent from the plain-building data. Register a conservative
   // convex footprint from its actual above-ground vertices before it appears. No extra fetch,
@@ -209,7 +234,7 @@ export class CollisionField {
     for (let i = Math.floor((x - r) / B); i <= Math.floor((x + r) / B); i++) for (let j = Math.floor((z - r) / B); j <= Math.floor((z + r) / B); j++) {
       for (const e of this.buckets.get(i * 65536 + j) || []) {
         if (e.seen === q) continue; e.seen = q;
-        if (e.top > best && this.touches(e, x, z, r)) best = e.top;
+        if (e.top > best && this.touches(e, x, z, r)) best = Math.max(best, this.topOf(e, x, z, r));
       }
     }
     return best;
