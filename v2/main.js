@@ -3,6 +3,7 @@ import {speed} from './opus/speed.js';   // (first: it must know the materials f
 import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
 import { FLOW, installFlow } from './opus/flow.js';
+import { installOver } from './opus/cars-over.js';
 import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE} from './opus/grade.js';
 import * as HR from './opus/hours.js';
 import {installCars} from './opus/cars.js';
@@ -1988,6 +1989,10 @@ const lensPass= !PHONE && !STEADY_ON && !GLIDE.ON && params.get('optics')==='1' 
   streetLens(THREE,renderer,camera,scene,params,lens) : null;
 // smooth flight (opus/flow.js): the city is drawn in parts, and every picture of the screen shows the last complete one, moved to the camera
 const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, content: () => tiles ? tiles.stats.loaded + tiles.stats.disposed + (tiles.fading.size ? .5 : 0) : 0, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
+const carsOver = flow !== null && opusCars ? installOver({ renderer, scene, camera, flow, cars: opusCars, lens: lensPass, street: movingCars, people: () => campus?.walkers?.(), slow: () => card.slow }) : null;   // (opus/cars-over.js: the driving cars in every picture of the screen)
+// During the opening flight the page still loads the city: the cars stay in the city's picture until the blocks are there, or 12 s after the flight (33 pictures a second instead of 39 in that flight, and 20 blocks late)
+let carsGo = params.get('carsover') === '2', carsWait = 0, carsLook = 0;
+const carsMay = (now) => { if (carsGo) return true; if (veilUp || /^(primed|flying)$/.test(introFlight.flight?.state)) { carsWait = now; return false; } if (now - carsWait > 12000) return carsGo = true; if (now - carsLook < 1000) return false; carsLook = now; const t = tiles?.summary(); return carsGo = !t || (now - carsWait > 1000 && t.wanting === 0 && t.loading === 0); };
 let inFlow = false; const REST_MS = 1000 / (+(params.get('resthz') ?? 15) || Infinity), REST_ALL_MS = params.has('resthz') ? REST_MS : 1000 / 30;
 const REST_ON = !lensPass && !STEADY_ON && (params.has('rest') ? params.get('rest') !== '0' : FAST && !navigator.webdriver);
 const rest = REST_ON ? installRest({ THREE, renderer, scene, camera }) : null;
@@ -2093,14 +2098,17 @@ function frame(now) {
     if (veilLast) dirty = true; else if (!(dirty || steadySoft) || now - adapt.lastDraw < VEIL_MS) { window.__v2ground?.step?.(); return; }
   }
   if (!BAKE.on || !veilUp || veilLast) labels.update(now);   // (behind the screen nobody sees the names: only with the last pictures)
+  const rests = carsOver !== null && !inFlow && !moving && !veilUp && !filmPlaying && !frameLog.on;
+  if (carsOver !== null && carsOver.use((inFlow || rests) && carsMay(now))) dirty = true;
   if (inFlow) {   // (opus/flow.js: what changes in the city changes between two drawn pictures, never inside one)
     flow.frame(now, Object.assign(() => { dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); }, { pieces:
-      [() => { if (tiles) tiles.update(now); }, () => { water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); }, () => { movingCars?.update(now); campus?.step(now); }, () => { opusCars?.update(now); }, () => { rapid?.reflect?.(renderer); }] }));   // (one after the other between two drawn pictures: a slow computer gives each a picture of the screen of its own)
+      [() => { if (tiles) tiles.update(now); }, () => { water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); }, () => { if (!carsOver?.has('street')) movingCars?.update(now); if (!carsOver?.has('people')) campus?.step(now); }, () => { opusCars?.update(now); }, () => { rapid?.reflect?.(renderer); }] }));   // (one after the other between two drawn pictures: a slow computer gives each a picture of the screen of its own)
     pace.ms = Math.max(1.5, Math.min(pace.ms, (slowPage ? 6 : 9) - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
     if (rest) { rest.reset(); restFrom = now; }
     dirty = true; restAt = -1e9; cardDrop();   // (the first picture of the rest is a whole one, at once)
     adapt.lastDraw = now; frames++; return;
   }
+  if (rests && !sized) carsOver.still();   // (the kept picture of the city, with the cars of now)
   if (flow !== null && !moving && !veilUp && !frameLog.on && !filmPlaying && !inFlow && !sized && flow.idle?.(now)) return;   // (at rest: the picture of all around, for the next turn)
   if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && !sized && (card.slow ? restPause(now) : now - flow.lastMove > 1500 && restWaits(now))) return;
   // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
@@ -2112,9 +2120,9 @@ function frame(now) {
   // one gap of 1.3 s). What changed stays marked (`dirty`), and is drawn under the film's last frame when the film has ended.
   if (filmPlaying) return;
   campus?.update(); rapid?.update(); vehicles?.update(tiles);cycles?.update();
-  if(movingCars?.update(now)) dirty=true;
+  if(!carsOver?.has('street') && movingCars?.update(now)) dirty=true;
   if(opusCars?.update(now)) dirty=true;
-  if(campus?.step(now)) dirty=true;
+  if(!carsOver?.has('people') && campus?.step(now)) dirty=true;
   if(moved || dirty || steadySoft)rapid?.reflect?.(renderer);
   if (glide) {
     if (!(moved || dirty || glide.busy() || frameLog.on)) {
@@ -2145,7 +2153,7 @@ function frame(now) {
   dome.position.copy(camera.position);
   const t0 = performance.now();
   if (steady) { steady.render(adapt.scale, moving || adapt.scale < 1, changed); if (steady.more()) steadySoft = true; }
-  else if(lensPass)lensPass.render();
+  else if(lensPass){if(rests&&carsOver.state.on){lensPass.render(false);carsOver.took()}else lensPass.render()}
   else renderer.render(scene, camera);
   if (flow !== null && !moving && (!veilUp || veilLast)) cardMark(t0);
   adapt.lastDraw = restAt = now; adapt.movingDraw = moving;

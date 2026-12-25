@@ -246,7 +246,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     }
     post(kept);return{texture:kept.texture,depth:full.depthTexture,W:full.width,H:full.height,eye:shot.eye,proj:shot.proj};
   }
-  function render(){
+  function render(show=true){
     resize();
     // The main camera is still the screen view. Near street and ground
     // controllers ignore targets used for environment and water probes.
@@ -257,7 +257,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     if(!own){shot.eye.copy(camera.matrixWorld);shot.proj.copy(camera.projectionMatrix);shot.at=performance.now()}
     try{r.setRenderTarget(full);r.clear();r.render(scene,camera)}
     finally{scene.onBeforeRender=before}
-    if(!own)post();
+    if(!own&&show)post();
   }
   function post(to=own?done:null){
     shade.set(full,0);
@@ -270,5 +270,5 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
   }
   // its pictures are given back to the card (opus/flow.js: a lens of another size took its place); they come again with the next render()
   function free(){full?.depthTexture?.dispose();full?.dispose();half?.dispose();done?.dispose();full=half=done=null}
-  return {render,post,keep,free,lastAt:()=>shot.at,get full(){return full},get done(){return done},stats:()=>({frames,grade,wet,width:size.x,height:size.y,veil:strength.value})};
+  return {render,post:()=>post(),keep,free,lastAt:()=>shot.at,get full(){return full},get done(){return done},stats:()=>({frames,grade,wet,width:size.x,height:size.y,veil:strength.value})};
 }
