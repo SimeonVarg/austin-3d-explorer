@@ -1,6 +1,7 @@
 // Draws the layers the old app's modules add to "the map" (maplite.js) in v2's scene: the finder's minutes-to-class wash
 // (fill / fill-extrusion of coloured squares), its routes (lines, widths in screen pixels like MapLibre's) and its stops
 // (circles, as small DOM markers). Only the expression forms those layers use are understood; anything else draws nothing.
+import { between } from './opus/pace.js';
 import * as THREE from 'three';
 import { toLocal } from './geo.js';
 
@@ -73,7 +74,8 @@ export class MapLayers {
   }
   clear(id) {
     const b = this.built.get(id);
-    if (b) for (const o of b.objs) { this.group.remove(o); o.geometry.dispose(); o.material.dispose(); }
+    // (a picture that is drawn in parts still holds these things in its list: they are thrown away when it is done, or its lists would be sent again from nothing)
+    if (b) { const free = () => { for (const o of b.objs) { o.geometry.dispose(); o.material.dispose(); } }, g = between(); for (const o of b.objs) this.group.remove(o); if (g) g.then(free); else free(); }
     this.built.delete(id);
     for (const m of this.dots.get(id) || []) m.remove();
     this.dots.delete(id);

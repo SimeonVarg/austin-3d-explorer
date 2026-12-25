@@ -156,10 +156,10 @@ export function installStreetThings({ THREE, scene, camera, redraw, file = 'stre
     if (cy < 420) for (let a = a0 - r; a <= a0 + r; a++) for (let b = b0 - r; b <= b0 + r; b++) for (const i of wires.cells.get(a * 4096 + b) || []) { if (n >= wires.cap) break; const w = wires.rows[i]; wires.A.array.set([w[0], w[1], w[2]], n * 3); wires.B.array.set([w[3], w[4], w[5]], n * 3); wires.S.array.set([w[6], w[7]], n * 2); n++; }
     wires.g.instanceCount = n; wires.mesh.visible = n > 0; for (const k of ['A', 'B', 'S']) { wires[k].clearUpdateRanges(); wires[k].addUpdateRange(0, n * wires[k].itemSize); wires[k].needsUpdate = true; } }
   fetch(DIR + file).then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }).then((buf) => {
-    const dv = new DataView(buf), hl = dv.getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), u = new Uint8Array(buf, 4 + hl); let o = 0; const poles = [];
+    const dv = new DataView(buf), hl = dv.getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), u = new Uint8Array(buf, 4 + hl); let o = 0; const poles = [], moved = new URLSearchParams(location.search).get('polefix') === '0' ? {} : H.poleFix || {};      // poles whose foot stood on a carriageway: beside it (lanes/street/work/polefix.json, 668 of 4,836; ?polefix=0: where they stood)
     for (const [name, n] of H.types) { const X = new Float32Array(n), Z = new Float32Array(n), Y = new Float32Array(n), V = u.slice(o + n * 7, o + n * 8);
       for (let i = 0; i < n; i++) { X[i] = H.x0 + (u[o + i] | u[o + n + i] << 8 | u[o + n * 2 + i] << 16) * .05; Z[i] = H.z0 + (u[o + n * 3 + i] | u[o + n * 4 + i] << 8 | u[o + n * 5 + i] << 16) * .05; Y[i] = u[o + n * 6 + i] / 256 * Math.PI * 2; } o += n * 8;
-      if (name.startsWith('pole')) H.poleIds[name].forEach((id, i) => { poles[id] = [X[i], Z[i], Y[i]]; }); add(name, X, Z, Y, V, n); }
+      if (name.startsWith('pole')) H.poleIds[name].forEach((id, i) => { if (moved[id]) [X[i], Z[i]] = moved[id]; poles[id] = [X[i], Z[i], Y[i]]; }); add(name, X, Z, Y, V, n); }
     buildWires(poles, H.spans, H.drops); ready = true; last = ''; redraw();
   }).catch((e) => console.warn('[opus things]', e.message));
   const size = new THREE.Vector2();

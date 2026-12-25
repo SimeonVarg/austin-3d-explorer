@@ -7,6 +7,7 @@ import {beds,planted,omit} from './tree-wells.js';
 // shape and a colour per species group. One instanced crown mesh per group, one for all trunks.
 import { TREE_LOOK as T } from './street-look.js';
 import { FAST } from './look.js';
+import { bring } from './opus/again.js';   // (24 Dec: a part that did not arrive is asked for again. One lost file used to leave the whole city without trees)
 
 const params = new URLSearchParams(location.search);
 const DATA = new URL('./data/trees/', import.meta.url).href;
@@ -18,7 +19,7 @@ export function installTrees({ THREE, scene, redraw, renderer, phone = false }) 
   const CARDS = (params.has('treecards') ? params.get('treecards') !== '0' : FAST || T.CARDS.PHONE) && !REAL;
   const group = new THREE.Group(); group.name = 'trees';
   scene.add(group);
-  const stats = { ready: false };
+  const stats = { ready: false, at: {} }, mark = (k) => { stats.at[k] = Math.round(performance.now()); };   // (at: when which step was done, ms from the opening of the page)
 
   function smooth(g) {
     // weld so the normals are smooth (a round crown, not facets that flicker)
@@ -260,13 +261,17 @@ uniform mat4 projectionMatrix;`)
 
   let opusDrop = null, opusCity = null;
   async function build() {
-    const { rest } = await import('./opus/pace.js');
+    mark('start');
+    // What needs no list starts at once, beside it (24 Dec): the tree library with its pictures and models, and the trees of the whole city. One after the other they were ready 15 s after the loading screen had gone.
+    let give = null; const later = new Promise((r) => { give = r; }), ahead = REAL && globalThis.__bake?.on && params.get('treesfirst') !== '0', real = ahead ? bring(() => import('./trees-real.js'), './trees-real.js').then((m) => m.installRealTrees({ THREE, scene, group, redraw, later, phone, renderer })) : null;
+    const cityP = params.get('north') === '1' && params.get('opus') === '1' ? bring(() => import('./opus/trees-city.js'), './opus/trees-city.js') : null; real?.catch(() => {}); cityP?.then((m) => m.cityFile()).catch(() => {});
+    const { turn: rest } = await bring(() => import('./opus/trees-turn.js'), './opus/trees-turn.js');
     const files = await Promise.all([(globalThis.__soon || fetch)(DATA + 'safe_city.json').then((r) => r.json()), (globalThis.__soon || fetch)(DATA + 'safe_osm.json').then((r) => r.json()).catch(() => null)]);
     if (params.get('north') === '1') {
       const extTrees = await (globalThis.__soon || fetch)(new URL('./north/canopy.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null);
       if (extTrees?.trees?.length) { files.push(extTrees); stats.north = extTrees.trees.length / 6; }
       if (params.get('opus') === '1') {   // the canopy of the whole city, planted where no tree stood (opus/trees-city.js reads opus/trees-city.bin)
-        opusCity = await import('./opus/trees-city.js'); const op = await opusCity.cityFile(); stats.opus = op.n; await opusCity.growOld(files);
+        opusCity = await cityP; const op = await opusCity.cityFile(); stats.opus = op.n; await opusCity.growOld(files);
         opusDrop = new Set(await (globalThis.__soon || fetch)(new URL('./opus/drop.json', import.meta.url)).then(r => r.ok ? r.json() : []).catch(() => []));
       }
     }
@@ -370,15 +375,15 @@ uniform mat4 projectionMatrix;`)
     };
     const trunks = REAL ? null : stems();
     if (CARDS && roundAll.length) installCards(roundAll, trunkAll, trunks);
-    Object.assign(stats, { ready: true, total: trunkAll.length, osm: files[1] ? files[1].trees.length / 6 : 0 });
+    mark('list'); Object.assign(stats, { ready: true, total: trunkAll.length, osm: files[1] ? files[1].trees.length / 6 : 0 });
     if (REAL) {
-      try { const m = await import('./trees-real.js'); await m.installRealTrees({ THREE, scene, group, redraw, rows, groups, phone, renderer }); stats.real = true; }
+      try { if (real) { give({ rows, groups }); await real; } else { const m = await bring(() => import('./trees-real.js'), './trees-real.js'); await m.installRealTrees({ THREE, scene, group, redraw, rows, groups, phone, renderer }); } stats.real = true; mark('drawn'); }
       catch (e) { stats.realError = e.message; console.warn('[v2 trees real]', e.message); plant(true, []); { const old = group.children.find((o) => o.name === 'trunks'), t = stems(); if (old) { t.userData.short = old.userData.short; group.remove(old); } } group.children.forEach((o) => { if (o.name !== 'tree ticker') o.visible = true; }); }   // fall back to the balls
     }
     redraw();
   }
   build().catch((e) => { stats.error = e.message; console.warn('[v2 trees]', e.message); });
-  const api = { stats: () => ({ ...stats }), group, near: (on) => { nearU.uTreeNear.value = on ? 1 : 0; redraw(); } };   // near(): the A/B switch
+  const api = { stats: () => ({ ...stats }), mark, group, near: (on) => { nearU.uTreeNear.value = on ? 1 : 0; redraw(); } };   // near(): the A/B switch
   window.__v2trees = api;
   return api;
 }

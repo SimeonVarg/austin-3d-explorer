@@ -28,6 +28,10 @@ export class MercatorCoordinate {
 }
 
 const lngLatOf = (c) => (Array.isArray(c) ? { lng: c[0], lat: c[1] } : { lng: c.lng ?? c.lon, lat: c.lat });
+// A long way where the city is drawn slowly (map.unhurried, main.js): the flights had one length whatever the way, so an Explore jump went at up to 4 km a second and the
+// screen showed a few stills. There it goes at M_PER_S and DEG_PER_S on average, MOST_MS at most, with an even speed (30 % to start, 30 % to stop).
+export const CALM = { M_PER_S: 600, DEG_PER_S: 40, MOST_MS: 7000 };
+const evenly = (t) => { const A = 0.3, V = 1 / (1 - A), up = (x) => V * (x / 2 - (A / (2 * Math.PI)) * Math.sin((Math.PI * x) / A)); return t < A ? up(t) : t > 1 - A ? 1 - up(1 - t) : V * (t - A / 2); };
 const wrap180 = (d) => ((d % 360) + 540) % 360 - 180;
 
 export class MapLite {
@@ -38,6 +42,7 @@ export class MapLite {
     this.style = { layers: [{ id: 'buildings-3d', type: 'fill-extrusion' }] };   // the finder places its layers relative to this one
     this.sources = new Map();
     this.ease = null;
+    this.unhurried = null;   // () => true: long flights take longer (CALM)
     this.tilesLoaded = () => true;
     this.onLayers = () => {};
     const self = this;
@@ -73,30 +78,45 @@ export class MapLite {
 
   pose() { return { center: this.getCenter(), zoom: this.getZoom(), pitch: this.getPitch(), bearing: this.getBearing() }; }
   // Place the camera (no events of its own: the controls' change event marks the frame dirty).
-  setPose({ center, zoom, pitch, bearing }) {
-    const cur = this.pose();
+  positionOf({ center, zoom, pitch, bearing }, eye, target) {
+    const cur = center && zoom != null && pitch != null && bearing != null ? null : this.pose();
     const c = center ? lngLatOf(center) : cur.center;
     const z = zoom ?? cur.zoom, p = THREE.MathUtils.clamp(pitch ?? cur.pitch, 0, this.limits.maxPitch ?? 85), b = bearing ?? cur.bearing;
     const [x, zz] = toLocal(c.lng, c.lat);
     const d = THREE.MathUtils.clamp(this.distanceFor(z, c.lat), this.limits.minDistance ?? 1, this.limits.maxDistance ?? 1e9);
     const pr = p * D2R, a = -b * D2R;
-    this.controls.target.set(x, 0, zz);
-    this.camera.position.set(x + d * Math.sin(pr) * Math.sin(a), d * Math.cos(pr), zz + d * Math.sin(pr) * Math.cos(a));
+    target.set(x, 0, zz);
+    eye.set(x + d * Math.sin(pr) * Math.sin(a), d * Math.cos(pr), zz + d * Math.sin(pr) * Math.cos(a));
+  }
+  setPose(pose) {
+    this.positionOf(pose, this.camera.position, this.controls.target);
     this.camera.lookAt(this.controls.target);
+    this.camera.updateMatrixWorld();   // project() reads it before the next picture is drawn
     this.redraw();
   }
-  jumpTo(o, data) { this.stop(); this.setPose(o); this.fire('move', data); this.fire('moveend', data); return this; }
+  jumpTo(o, data) { this.stop(); this.setPose(o); this.jumped = true; this.fire('move', data); this.fire('moveend', data); return this; }
   easeTo(o, data = {}) {
     this.stop();
     const from = this.pose();
     const to = { center: o.center ? lngLatOf(o.center) : from.center, zoom: o.zoom ?? from.zoom, pitch: o.pitch ?? from.pitch,
       bearing: from.bearing + wrap180((o.bearing ?? from.bearing) - from.bearing) };
-    const ms = o.duration ?? 500, easing = o.easing || ((t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2));
+    let ms = o.duration ?? 500, easing = o.easing || ((t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2));
     if (!ms || matchMedia('(prefers-reduced-motion: reduce)').matches && !o.essential) return this.jumpTo(to, data);
+    if (!data.introLeg && this.unhurried?.()) { const need = this.calmMs(from, to); if (need > ms) { ms = need; easing = evenly; } }   // (not the opening flight: its legs have their own lengths)
     this.ease = { from, to, t0: performance.now(), ms, easing, data };
     this.fire('movestart', data);
     this.redraw();
     return this;
+  }
+  // where the camera of a pose stands: [x, height, z] in metres
+  eyeOf({ center, zoom, pitch, bearing }) {
+    const [x, z] = toLocal(center.lng, center.lat), d = THREE.MathUtils.clamp(this.distanceFor(zoom, center.lat), this.limits.minDistance ?? 1, this.limits.maxDistance ?? 1e9);
+    const p = THREE.MathUtils.clamp(pitch, 0, this.limits.maxPitch ?? 85) * D2R, a = -bearing * D2R;
+    return [x + d * Math.sin(p) * Math.sin(a), d * Math.cos(p), z + d * Math.sin(p) * Math.cos(a)];
+  }
+  calmMs(from, to) {
+    const a = this.eyeOf(from), b = this.eyeOf(to), m = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), deg = Math.max(Math.abs(to.bearing - from.bearing), Math.abs(to.pitch - from.pitch));
+    return Math.min(CALM.MOST_MS, Math.max(m / CALM.M_PER_S, deg / CALM.DEG_PER_S) * 1000);
   }
   flyTo(o, data) { return this.easeTo({ duration: 1600, ...o }, data); }
   fitBounds(b, o = {}) {
@@ -117,11 +137,9 @@ export class MapLite {
   }
   // called by v2's frame loop; true while easing
   step(now) {
-    const E = this.ease; if (!E) return false;
-    const k = Math.min(1, (now - E.t0) / E.ms), e = E.easing(k);
-    const lerp = (a, b) => a + (b - a) * e;
-    this.setPose({ center: [lerp(E.from.center.lng, E.to.center.lng), lerp(E.from.center.lat, E.to.center.lat)], zoom: lerp(E.from.zoom, E.to.zoom),
-      pitch: lerp(E.from.pitch, E.to.pitch), bearing: lerp(E.from.bearing, E.to.bearing) });
+    const E = this.ease; if (!E) { const j = !!this.jumped; this.jumped = false; return j; }   // (a jump counts as one step: the pins move too)
+    const k = Math.max(0, Math.min(1, (now - E.t0) / E.ms)), e = E.easing(k);
+    this.setPose(easePose(E, e));
     this.fire('move', E.data);
     if (k >= 1) { this.ease = null; this.fire('moveend', E.data); }
     return true;
@@ -197,7 +215,7 @@ export class MarkerLayer {
     this.soon();
   }
   soon() { if (!this.dq) this.dq = requestAnimationFrame(() => { this.dq = 0; this.declutter(); }); }
-  update() { for (const m of this.list) this.place(m); this.declutter(); }
+  update() { this.map.camera.updateMatrixWorld(); for (const m of this.list) this.place(m); this.declutter(); }   // (the camera of now, not of the picture before: with that one the pins swam behind the city)
 
   // The finder's number pins never sit on each other (2026-10-19 demo walk: 25 hidden behind 29, 20/21/15 stacked): a pin that
   // touches a better-ranked one hides (PIN.COVERED_CLASS) until the camera separates them. The selected and the hovered pin always
@@ -235,3 +253,18 @@ export class MarkerLayer {
 }
 
 export const PIN = { CLASS: 'fd-pinwrap', HEAD: '.fd-pin', COVERED_CLASS: 'v2-covered', PAD_PX: 1 };
+
+// The live camera, its renderer and the loader must sample one curve.
+// A shallow rise keeps the view clear during the turn above campus.
+// End positions, bearings and endpoint velocities stay unchanged.
+export function easePose(E, e) {
+  const a = E.from, b = E.to;
+  const mix = (a, b) => a + (b - a) * e;
+  const rise = E.data?.rise || 0;
+  return {
+    center: [mix(a.center.lng, b.center.lng), mix(a.center.lat, b.center.lat)],
+    zoom: mix(a.zoom, b.zoom),
+    pitch: mix(a.pitch, b.pitch) - rise * 16 * e * e * (1 - e) * (1 - e),
+    bearing: mix(a.bearing, b.bearing)
+  };
+}

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <script>/* every path here is relative to /v2/: make sure the address ends in a slash */ if (!location.pathname.endsWith("/") && !/\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+  <script>/* every path here is relative to this folder (/v3/, /v2/): make sure the address ends in a slash */ if (!location.pathname.endsWith("/") && !/\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
   <script src="./opus/best.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Austin 3D Explorer</title>
@@ -12,7 +12,8 @@
   <meta property="og:title" content="Austin 3D Explorer">
   <meta property="og:description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; West Campus, UT and downtown Austin in 3D.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://flyover-utx.vercel.app/v2/">
+  <link rel="canonical" href="https://flyover-utx.vercel.app/v3/">
+  <meta property="og:url" content="https://flyover-utx.vercel.app/v3/">
   <meta property="og:site_name" content="Austin 3D Explorer">
   <meta property="og:image" content="https://flyover-utx.vercel.app/v2/share-city.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -87,7 +88,8 @@
   </div>
 
   <div id="status" aria-live="polite">Loading the city…</div>
-  <footer id="credits"><a href="../terms.html?3d" target="_blank" rel="noopener">Terms</a> | <a href="./credits.html" target="_blank" rel="noopener">Credits</a> | Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="wide">, <a href="./credits.html" target="_blank" rel="noopener">City of Austin</a> open data</span></footer>
+  <footer id="credits"><a href="../terms.html?3d" target="_blank" rel="noopener">Terms</a> | <a href="./credits.html" target="_blank" rel="noopener">Credits</a> | <a id="old-map" href="/v1/" target="_blank" rel="noopener">Old map</a> | Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors<span class="wide">, <a href="./credits.html" target="_blank" rel="noopener">City of Austin</a> open data</span></footer>
+  <script>/* the copy on GitHub Pages has no /v1/ */ if (/\.github\.io$/.test(location.hostname)) document.getElementById("old-map").href = "../";</script>
   <noscript>This 3D map needs JavaScript and WebGL 2.</noscript>
 
   <!-- the loading screen: the old app's own file, driven by v2's real load (main.js, "loading screen") -->

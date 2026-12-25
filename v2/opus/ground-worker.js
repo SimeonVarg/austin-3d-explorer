@@ -1,5 +1,6 @@
 // Fetches one picture of the ground, unpacks it and makes its smaller levels, away from the page's own thread (Claude Opus 5.6, 23 Dec). For ground.js, only with ?opus=1.
 // The same numbers as ground.js uploadLayer: 2 x 2 means of the LIGHT (not of the written values). Answer: every level, 256 to 1, one after the other in one list.
+import './again.js';   // (a tile of the photo that did not arrive is asked for again; it stayed away for the whole visit)
 const cv = new OffscreenCanvas(256, 256), cx = cv.getContext('2d', { willReadFrequently: true }), LIN = new Float32Array(256), ENC = new Uint8Array(4097);
 for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 for (let i = 0; i <= 4096; i++) { const c = i / 4096; ENC[i] = Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }

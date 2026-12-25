@@ -5,10 +5,11 @@
 //   {type:'buildings', tiles:[{key, pos, nrm, col, idx, ids, starts, counts}]}   one merged mesh per 250 m tile
 //   {type:'roads', tiles:[{key, pos, col, idx}]}  {type:'sidewalks', tiles:[...]}  {type:'trees', data:Float32Array[x,z,r,h,shade]*}
 //   {type:'log', msg}  {type:'error', msg}  {type:'done', stats}
+import './opus/again.js';   // (a list that did not arrive is asked for again: without it the plain houses or the streets were missing for the whole visit)
 import { ShapeUtils, Vector2 } from './vendor/three/build/three.core.js';
 import { toLocal, tileOf, setOrigin } from './geo.js';
 import { GROUND_LOOK } from './street-look.js';
-import { farWalls } from './opus/walls-far.js';
+import { farWalls, boxPaint } from './opus/walls-far.js';
 
 const DATA = (p) => new URL('../data/' + p, import.meta.url).href;
 const SOURCES = {
@@ -62,7 +63,7 @@ class Buf {
   constructor() { this.pos = []; this.nrm = []; this.col = []; this.fac = []; this.idx = []; this.ids = []; this.starts = []; this.counts = []; }
   get n() { return this.pos.length / 3; }
   pack(withNormals = true) {
-    const o = { pos: new Float32Array(this.pos), col: new Uint8Array(this.col), idx: new Uint32Array(this.idx) };
+    const o = { pos: new Float32Array(this.pos), col: this.fine ? new Uint16Array(this.col) : new Uint8Array(this.col), idx: new Uint32Array(this.idx) };
     if (withNormals) o.nrm = new Int8Array(this.nrm);
     if (this.fac.length) o.fac = new Float32Array(this.fac);
     if (this.ids.length) { o.ids = this.ids; o.starts = new Uint32Array(this.starts); o.counts = new Uint32Array(this.counts); }
@@ -223,7 +224,8 @@ async function buildBuildings() {
     EXCLUDED.add('476da41f-4fb8-4ac4-88d0-da3862c84378'); // Blanton plaza
   }
   const WALL = hexToLinear(LOOK.BUILDING_WALL), ROOF = hexToLinear(LOOK.BUILDING_ROOF), T = LOOK.BUILDING_TINT;
-  const FARW = await farWalls(self.location.search, true);      // (opus=1) real paint and stone colours for the plain blocks
+  const PAINT = await boxPaint(self.location.search);           // (opus=1) every plain block in the measured colours of its finished building; ?boxpaint=0
+  const FARW = PAINT && PAINT.all ? null : await farWalls(self.location.search, !PAINT);   // (opus=1) real paint and stone colours for the plain blocks (without the list, or for a block that it does not know)
   const out = new Map();
   let nGarages = 0, nShops = 0, nFloors = 0; const nTyped = {};
   let nCampus = 0, nDown = 0, nDup = 0, nLidar = 0;
@@ -247,6 +249,8 @@ async function buildBuildings() {
     const buf = tiles(out, keyOf(cx, cz));
     const wallC = to8(wd ? mix(WALL, hueOf(wd, WALL), T) : OUTER_WD ? mix(WALL, hueOf(OUTER_WD, WALL), OUTER_WT) : WALL); OUTER_WD = null; const own = FARW && FARW(id, polys[0][0], levels, wd); if (own) wallC.splice(0, 3, ...to8(own));
     const roofC = to8(roofLin ? mix(ROOF, roofLin, OR.STRENGTH) : rd ? mix(ROOF, hueOf(rd, ROOF), T) : ROOF);
+    // (the measured colours in 65,536 steps: a dark roof has only 5 to 10 of the 256 linear ones, and rounding gave every second one a mauve or green cast)
+    if (PAINT) { const paint = PAINT(id), fine = (c, p) => c.splice(0, 3, ...(p ? p.map((v) => Math.round(v * 65535)) : c.map((v) => v * 257))); fine(wallC, paint && paint.wall); fine(roofC, paint && paint.roof); buf.fine = true; }
     const start = buf.n;
     // the storey height: the class of building by its height (LOOK.FACADE.STOREYS), then stretched so the top is a whole storey
     const H = Math.max(...levels.map((lv) => lv.y1));
@@ -495,6 +499,7 @@ async function buildBridges() {
   }
   const list = [], transfer = [];
   for (const [key, buf] of out) { const o = buf.pack(true); o.key = key; list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); }
+  if (FOOT_BRIDGES) try { for (const o of await footBridges()) { list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); } } catch (e) { console.warn('foot bridges', e.message); }
   postMessage({ type: 'bridges', tiles: list }, transfer);
   return { bridges: runs.length, bridgeM: Math.round(runs.reduce((t, r) => t + r.L, 0)) };
 }
@@ -541,6 +546,22 @@ function deck(top_, edge, path, h, top, side, under, thick) {
 // With ?opus=1 a deck is a ROAD (?deckroad=0: one plain slab as before). LOOK.BRIDGE.TOP was fitted to the old light; in the new one that colour
 // is as bright as a pale concrete slab. So the top is laid in strips side by side (never one over the other, so nothing can flicker): asphalt as dark as
 // the painted streets it meets, lane lines, walks one kerb up, parapets. Only corner colours, the same material: no new program.
+// The foot bridges over the lake, its boardwalks and the railroad bridge: roads.geojson gives no foot way the bridge mark, so planBridges never sees them and they lay flat on the
+// water. Baked by lanes/walls/tools/foot_bridges.py; they go the same way as the road decks (same material, no new program). ?footbridges=0 leaves them out
+const FOOT_BRIDGES = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('footbridges') !== '0'; })();
+async function footBridges() {
+  const r = await fetch(new URL('./opus/foot-bridges.bin.gz', import.meta.url)); if (!r.ok) throw Error(r.status);
+  let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), list = []; let at = b.byteOffset + 4 + n;
+  if (at % 4) { b = b.slice(4 + n); at = 0; }
+  for (const { key, o, u, v, i } of J.meshes) {
+    const P = new Int16Array(b.buffer, at, v * 3), N = new Int8Array(b.buffer, at + v * 6, v * 3), C = new Uint8Array(b.buffer, at + v * 9, v * 3), pos = new Float32Array(v * 3), nrm = new Int8Array(v * 3), col = new Uint8Array(v * 3);
+    for (let a = 0; a < 3; a++) for (let k = 0; k < v; k++) { pos[k * 3 + a] = P[a * v + k] * u[a] + o[a]; nrm[k * 3 + a] = N[a * v + k]; col[k * 3 + a] = C[a * v + k]; }
+    at += v * 12; const idx = new Uint32Array(i), I = new Int32Array(b.buffer, at, i); at += i * 4; let last = 0; for (let k = 0; k < i; k++) idx[k] = last += I[k];
+    list.push({ key, pos, nrm, col, idx });
+  }
+  return list;
+}
 const DECK_ROAD = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('deckroad') !== '0'; })();
 const DR = { ASPHALT: [7, 7, 7], CONCRETE: [10, 10, 9], WHITE: [60, 60, 57], YELLOW: [60, 38, 6], WALK: [27, 25, 22], RAIL: [30, 28, 25], SIDE: [26, 25, 22], UNDER: [13, 12, 11],   // linear x 255
   RAIL_W: .3, RAIL_H: .9, KERB_M: .06, DASH_M: 3.05, PERIOD_M: 12.2 };

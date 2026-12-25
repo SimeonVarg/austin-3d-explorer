@@ -1,3 +1,4 @@
+import { bring } from './again.js';
 // The city's trees, all of them (Claude Opus 5.6). Only with ?opus=1. Hooks: trees.js (the list) and trees-real.js (the drawing).
 //
 // WHERE: opus/trees-city.bin = trees learned from the aerial photo and the City's canopy survey, planted only where the canopy is and
@@ -9,7 +10,7 @@
 //        One texture holds all trees (8 bytes each); a tree is 6 vertices made in the shader. Trees lie in 1 km squares, large ones
 //        first, so a far square draws only the trees that are still bigger than a pixel.
 // SHADE: a tree's shadow is its own picture seen from the sun: leafy, with light coming through.
-import { OPUS, LEAF, leafColor, leafShader, crownLift } from './leaf.js';
+const { OPUS, LEAF, leafColor, leafShader, crownLift } = await bring(() => import('./leaf.js'), './opus/leaf.js');
 
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d), pair = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
 const X0 = -12000, Z0 = -14000, STEP = .25, SQ = 1024, GRID = 64;
@@ -42,6 +43,21 @@ export const FORMS = [
   /*17*/ { name: 'shrub', shrub: true, lobes: [['live_oak', 2, 0, 0, 1.36, .82, 0, 1.1, -.22]] },   // (-.30 put 4.4 % of its leaves below the ground, which writes no depth: the contact shadow drew them as a dark ghost in front of the bush)
 ];
 const HEDGE = 17;
+// A grove has up to five trunks and only its middle was kept off the roads, so its side trunks stood on carriageways; and cedars stood along the streets of the middle
+// of the city. opus/trees-fix.bin (lanes/trees/work/roadtrunks/onepass.py) holds another turn, form or place for those trees. ?treefix=0: without it.
+// 'FIXT', n, then two numbers a tree: x | form << 17 | turn << 22 | shift x << 26, z | shift z << 17 | height << 23 (steps of .25 m)
+const FIX = q.get('treefix') !== '0', LOW = q.get('cedarlift') !== '1';      // LOW: planted cedars keep their low branches like those of the old lists (?cedarlift=1: bare stubs under the crown, as before)
+export function mender(fix, A, B, LIFT, liftOf) {
+  if (!fix?.length) return () => {}; const M = new Map(), some = new Uint8Array(1 << 20), hash = (x, z) => (Math.imul(x, 40503) ^ z) & 1048575;
+  for (let i = 0; i < fix.length; i += 2) { const x = fix[i] & 131071, z = fix[i + 1] & 131071; some[hash(x, z)] = 1; M.set(x * 131072 + z, i); }
+  return (k) => {
+    const x = A[k] & 131071, z = B[k] & 131071; if (!some[hash(x, z)]) return; const i = M.get(x * 131072 + z); if (i === undefined) return;
+    const a = fix[i], b = fix[i + 1], f = a >>> 17 & 31, h = b >>> 23 & 127, was = A[k] >>> 24 & 31;
+    if (!h) { A[k] = (x | 2 << 17 | f << 24 | 7 << 29) >>> 0; B[k] = (z | 3 << 17) >>> 0; return; }      // no place beside the road: half a metre high and ten metres under it
+    A[k] = (x + (a >> 26) | A[k] & 0xe0fe0000 | f << 24) >>> 0; B[k] = (z + (b << 9 >> 26) | h << 17 | (a >>> 22 & 15) << 24 | B[k] & 0xf0000000) >>> 0;
+    if (was >= 12 && was <= 14 && f < 12) LIFT[k] = liftOf(f, h * STEP) * 255;
+  };
+}
 
 // ── the list ──
 async function bin(url) {
@@ -52,7 +68,8 @@ async function bin(url) {
 }
 let fileP = null;
 // the packed file: 'TREE', squares, then per square ix iz count, then five byte planes: x lo, z lo, x/z hi, radius code, form
-export const cityFile = () => fileP || (fileP = bin(new URL('./trees-city.bin', import.meta.url)).then((b) => {
+const fixes = () => (FIX ? bin(new URL('./trees-fix.bin', import.meta.url)).then((b) => new Int32Array(b.slice(8).buffer)).catch(() => null) : null);
+export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes()]).then(([b, fix]) => {
   const dv = new DataView(b.buffer, b.byteOffset), nSq = dv.getUint32(4, true), n = dv.getUint32(8, true); let o = 12; const sq = [];
   for (let i = 0; i < nSq; i++, o += 8) sq.push([dv.getInt16(o, true), dv.getInt16(o + 2, true), dv.getUint32(o + 4, true)]);
   const pl = [0, 1, 2, 3, 4].map((k) => b.subarray(o + k * n, o + (k + 1) * n)), X = new Float32Array(n), Z = new Float32Array(n), R = new Float32Array(n), F = new Uint8Array(n);
@@ -60,7 +77,7 @@ export const cityFile = () => fileP || (fileP = bin(new URL('./trees-city.bin', 
   for (const [ix, iz, c] of sq) for (let e = i + c; i < e; i++) {
     X[i] = ix * SQ + (pl[0][i] | (pl[2][i] & 15) << 8) * STEP; Z[i] = iz * SQ + (pl[1][i] | (pl[2][i] >> 4) << 8) * STEP; R[i] = pl[3][i] * .1; F[i] = pl[4][i];
   }
-  return { n, X, Z, R, F };
+  return { n, X, Z, R, F, fix };
 }).catch((e) => { console.warn('[trees-city]', e.message); return { n: 0, X: [], Z: [], R: [], F: [] }; }));
 // the old lists' crowns get the size the City's canopy survey gives them (opus/trees-grow.bin: one byte a tree in the order of the lists, radius in 0.1 m, 0 = as it was)
 export async function growOld(files) {
@@ -104,7 +121,7 @@ const GLSL_TREE = (n) => `
     vec2 g = vec2(d.z, -d.x); float l = length(g); r = l > 1e-3 ? vec3(g.x / l, 0., g.y / l) : vec3(1., 0., 0.); u = cross(d, r);
     float k = t.h * uForm[t.form].x; s = k * vec2(t.kx, sqrt(u.y * u.y + (1. - u.y * u.y) * t.kx * t.kx));
   }`;
-import { rest } from './pace.js';
+const { turn: rest } = await bring(() => import('./trees-turn.js'), './opus/trees-turn.js');
 const AZN = 12, ELS = [6, 32, 58, 84], CELL = 128, COLS = 2;
 const DEF = `#define GRAIN ${num('cgrain', 1).toFixed(3)}\n#define BOUGH ${num('cbough', .8).toFixed(3)}\n#define SHARP ${num('csharp', .6).toFixed(3)}\n#define AZN ${AZN}.0\n#define EL0 ${ELS[0]}.0\n#define ELD 26.0\n`;
 
@@ -112,16 +129,16 @@ const DEF = `#define GRAIN ${num('cgrain', 1).toFixed(3)}\n#define BOUGH ${num('
 export function packCity({ lists, groups, file, nF }) {
   let N = file.n; for (const l of lists) N += l.length / 7;
   const A = new Uint32Array(N), B = new Uint32Array(N), LIFT = new Uint8Array(N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, ''));
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(file.fix, A, B, LIFT, liftOf);
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));
     A[k] = (xq | rq << 17 | f << 24 | Math.min(7, Math.max(0, Math.round(-y / 1.5))) << 29) >>> 0;
-    B[k] = (zq | hq << 17 | Math.floor(HASH(xq * 13 + zq * 29 + 11) * 16) << 24 | Math.round(v * 15) << 28) >>> 0; LIFT[k++] = lift * 255;
+    B[k] = (zq | hq << 17 | Math.floor(HASH(xq * 13 + zq * 29 + 11) * 16) << 24 | Math.round(v * 15) << 28) >>> 0; LIFT[k] = lift * 255; mend(k++);
   };
   lists.forEach((l, gi) => { for (let i = 0; i < l.length; i += 7) { const x = l[i], z = l[i + 1], r = l[i + 2], h = l[i + 3], u = HASH(Math.round(x * 10) * 7919 + Math.round(z * 10)), f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, l[i + 4], l[i + 5], l[i + 6] || liftOf(f, h)); } });
   const old = k;
-  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
+  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   const start = new Uint32Array(nS * 128 + 1); for (let i = 0; i < N; i++) start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++;
   for (let c = 0; c < nS * 128; c++) start[c + 1] += start[c];
@@ -143,12 +160,12 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   const ready = await packAway({ rows, groups, roadside, file, nF });   // (?bake=1: made in a worker; null = here)
   let N = file.n; for (const r of rows) N += r.length;
   const A = ready ? ready.A : new Uint32Array(N), B = ready ? ready.B : new Uint32Array(N), LIFT = new Uint8Array(ready ? 0 : N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, ''));   // leaves start about 3 m up; junipers and hedges keep their low branches
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf);   // leaves start about 3 m up; junipers and hedges keep their low branches
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));
     A[k] = (xq | rq << 17 | f << 24 | Math.min(7, Math.max(0, Math.round(-y / 1.5))) << 29) >>> 0;
-    B[k] = (zq | hq << 17 | Math.floor(HASH(xq * 13 + zq * 29 + 11) * 16) << 24 | Math.round(v * 15) << 28) >>> 0; LIFT[k++] = lift * 255;
+    B[k] = (zq | hq << 17 | Math.floor(HASH(xq * 13 + zq * 29 + 11) * 16) << 24 | Math.round(v * 15) << 28) >>> 0; LIFT[k] = lift * 255; mend(k++);
   };
   const step = async () => { const w = rest(); if (w) await w; };
   if (!ready) for (const [gi, list] of rows.entries()) { for (const [x, z, r, h, v, y = 0] of list) {
@@ -157,7 +174,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     const f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, v, y, roadside.get(Math.round(x * 2) * 180000 + Math.round(z * 2)) || liftOf(f, h));
   } }
   const old = ready ? ready.old : k;
-  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
+  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
   const xOf = (i) => X0 + (A[i] & 131071) * STEP, zOf = (i) => Z0 + (B[i] & 131071) * STEP, rOf = (i) => (A[i] >>> 17 & 127) * .2, hOf = (i) => (B[i] >>> 17 & 127) * .25;
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   await step(); const start = ready ? ready.start : new Uint32Array(nS * 128 + 1); if (!ready) for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++; }

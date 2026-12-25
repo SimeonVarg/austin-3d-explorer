@@ -148,5 +148,12 @@ body.moving .v2-label { pointer-events: none; }
   html:not(.has-touch) .desktop-hint { display: inline; }
   html:not(.has-touch) .mobile-hint { display: none; }
 }
+/* A computer with a mouse AND a touch screen (flycam.js sets html.two-ways): a computer, at every width. The joystick and BOOST wait
+   for a finger (html.finger), come at once with it, and fade when the mouse or the keys are back; the hint says what is in use. */
+html.two-ways #joystick-zone { display: block; opacity: 0; visibility: hidden; transition: opacity .7s ease, visibility 0s linear .7s; }
+html.two-ways:not(.finger) #joystick-zone > * { pointer-events: none; }   /* (not in the way of the mouse while they fade) */
+html.two-ways.finger #joystick-zone { opacity: 1; visibility: visible; transition: opacity .15s ease-out; }
+html.two-ways .desktop-hint, html.two-ways.finger .mobile-hint { display: inline; }
+html.two-ways .mobile-hint, html.two-ways.finger .desktop-hint { display: none; }
 /* The open finder covers the left half of the hint in such a window: then no hint. */
 @media (max-width: 1210px) { body.fd-on #controls-hint { display: none; } }

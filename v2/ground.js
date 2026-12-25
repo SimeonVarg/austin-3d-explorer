@@ -74,15 +74,27 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     gLean: { value: G.LEAN_STRENGTH },
   };
   // the drawn ground near the camera (ground-near.js): its uniforms join the aerial's, its GLSL goes into the same shader
-  let near = null;
-  try { near = installGroundNear({ THREE, scene, camera, renderer, redraw, phone }); } catch (e) { console.warn('[v2 ground-near]', e.message); }
+  let near = null, nearAll = null;
+  try { near = nearAll = installGroundNear({ THREE, scene, camera, renderer, redraw, phone }); } catch (e) { console.warn('[v2 ground-near]', e.message); }
   if (near) Object.assign(U, near.uniforms);
   const surf = installSurface({ THREE, scene, camera, renderer, redraw });
   if (surf) Object.assign(U, surf.U);
   const hz = surf ? hzGround(U, THREE) : null; installHorizon({ THREE, scene, camera, renderer, redraw }).catch((e) => console.warn('[horizon]', e.message));
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
   U.gMask.value = blank;
-  function patch(shader, array = false) {
+  // (24 Dec) A card lets one program read 16 pictures. With the sun still up and the lamps already on (sunset, sunrise) the ground asked for 18: the card refused the program, and the whole ground
+  // was missing without a word. Two of the pictures say nothing here: the white stand-in for `map` (one texel), and three's table of reflection. The ground is always quite rough, so it needs only the
+  // table's last column: 16 pairs of numbers, read the same way. Only at those hours: the prepared program lists of the others stay right. ?groundfew=1 | 0: always | never (tests)
+  const FEW = new URLSearchParams(location.search).get('groundfew'), lampsOn = () => /v2Pools|v2Glow/.test(THREE.ShaderChunk.lights_fragment_end);
+  function fewer(sh) {
+    const C = THREE.ShaderChunk, own = `const vec2 dfgRough[16] = vec2[16](vec2(0.85986328, 0.03903198), vec2(0.75488281, 0.02697754), vec2(0.68359375, 0.01943970), vec2(0.62841797, 0.01419830), vec2(0.58398438, 0.01041412), vec2(0.54638672, 0.00763321), vec2(0.51416016, 0.00556564), vec2(0.48608398, 0.00402069), vec2(0.46142578, 0.00286293), vec2(0.43945312, 0.00200462), vec2(0.41967773, 0.00136566), vec2(0.40209961, 0.00089931), vec2(0.38598633, 0.00056505), vec2(0.37109375, 0.00033116), vec2(0.35766602, 0.00017202), vec2(0.34521484, 0.00007051));
+vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y, 14.)); return mix(dfgRough[i], dfgRough[i + 1], y - float(i)); }`;
+    sh.fragmentShader = sh.fragmentShader.replace('vec3 lo = textureGrad(map, vMapUv, mdx, mdy).rgb;', 'vec3 lo = vec3(1.);')
+      .replace('#include <lights_physical_pars_fragment>', () => C.lights_physical_pars_fragment.replace('uniform sampler2D dfgLUT;', () => own).replace(/texture2D\( dfgLUT, vec2\( roughness, dotNV \) \)\.rg/g, 'dfgAt1( dotNV )'))
+      .replace('#include <lights_fragment_begin>', () => C.lights_fragment_begin.replace(/texture2D\( dfgLUT, vec2\( material\.roughness, dotNVms \) \)\.rg/g, 'dfgAt1( dotNVms )'));
+  }
+  function patch(shader, array = false, plain = false) {   // plain: without the drawn ground near the camera (main.js: the card refused the whole one)
+    const near = plain ? null : nearAll;
     Object.assign(shader.uniforms, U);
     if (array) shader.uniforms.gAerial = { value: arr.tex };
     shader.vertexShader = shader.vertexShader
@@ -109,6 +121,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
         aer = mix(aer, gPaving, mk.g * gLean);${surf && array ? OP_MIX : ''}${near ? (surf && array ? surveyNear(GN_MIX, OP_DECL + OP_MIX) : GN_MIX) : ''}${hz && array ? hz.mix : ''}
         diffuseColor.rgb *= aer;`);
     if (hz && array) shader.fragmentShader = hz.light(shader.fragmentShader);
+    if (array && FEW !== '0' && (FEW === '1' || (shader.numDirLightShadows > 0 && lampsOn()))) fewer(shader);
   }
 
   // ── tile maths ───────────────────────────────────────────────────────
@@ -251,8 +264,8 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
     const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); dummy.needsUpdate = true;   // (so the material has its uv varying)
     arr = { glTex, tex: new THREE.ExternalTexture(glTex), free: Array.from({ length: layers }, (_, i) => layers - 1 - i), cx: cv.getContext('2d', { willReadFrequently: true }), LIN, ENC };
     const m = new THREE.MeshStandardMaterial({ map: dummy, roughness: 1, metalness: 0, depthWrite: false });
-    m.onBeforeCompile = (sh) => patch(sh, true);
-    m.customProgramCacheKey = () => (near ? 'v2-aerial-arr-gn' : 'v2-aerial-arr') + (surf ? '-op' : '') + (hz ? '-hz' : '');
+    m.onBeforeCompile = (sh) => patch(sh, true, m.userData.plain);
+    m.customProgramCacheKey = () => (near && !m.userData.plain ? 'v2-aerial-arr-gn' : 'v2-aerial-arr') + (surf ? '-op' : '') + (hz ? '-hz' : '');
     creekCut(m); pavementSky(m,true);
     const geo = quad.clone(); arr.layer = new THREE.InstancedBufferAttribute(new Float32Array(G.MAX_TILES + 64), 1); geo.setAttribute('aLayer', arr.layer);
     const mesh = new THREE.InstancedMesh(geo, m, G.MAX_TILES + 64);

@@ -237,8 +237,9 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
   }
   // the last picture once more, into a picture of its own (opus/flow.js: a flight begins with it)
   const shot={eye:new T.Matrix4(),proj:new T.Matrix4(),at:-1e9};let kept=null;
-  function keep(){
-    if(!full||performance.now()-shot.at>1500)return null;
+  // ok(eye, proj): does it show the place that is wanted? (without it: only when it is young)
+  function keep(ok=null){
+    if(!full||shot.at<0||(ok===null?performance.now()-shot.at>1500:!ok(shot.eye,shot.proj)))return null;
     if(kept===null||kept.width!==full.width||kept.height!==full.height){
       kept?.dispose();kept=new T.WebGLRenderTarget(full.width,full.height,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
       kept.isXRRenderTarget=true;kept.texture.colorSpace=r.outputColorSpace;
@@ -267,5 +268,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     quad.material=finish;r.setRenderTarget(to);r.render(layer,view);if(to)r.setRenderTarget(null);
     frames++;
   }
-  return {render,post,keep,get full(){return full},get done(){return done},stats:()=>({frames,grade,wet,width:size.x,height:size.y,veil:strength.value})};
+  // its pictures are given back to the card (opus/flow.js: a lens of another size took its place); they come again with the next render()
+  function free(){full?.depthTexture?.dispose();full?.dispose();half?.dispose();done?.dispose();full=half=done=null}
+  return {render,post,keep,free,lastAt:()=>shot.at,get full(){return full},get done(){return done},stats:()=>({frames,grade,wet,width:size.x,height:size.y,veil:strength.value})};
 }

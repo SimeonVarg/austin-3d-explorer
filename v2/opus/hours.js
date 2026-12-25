@@ -299,11 +299,17 @@ export async function shopWalk(buf) {
   if (!HOURS || hour.night <= .01 || q.get('hwalk') === '0') return buf;
   let b; try { const r = await fetch(new URL('./hours-shops.bin.gz', import.meta.url)); if (!r.ok) throw Error(r.status); b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); } catch (e) { console.warn('Shop light', e.message); return buf; }
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), F = []; for (let i = 0, o = 4; i < n; i++, o += 8) F.push([D.getInt16(o, true) / 8, D.getInt16(o + 2, true) / 8, b[o + 4] / 256 * 2 * Math.PI, b[o + 5] / 16, b[o + 6] / 100, b[o + 7] / 16]);
-  const P6 = await sixthPosts(); if (P6) for (let i = 0; i < P6.lamps.length; i += 6) { const a = P6.lamps[i + 3], o = P6.model.arm_m; F.push([P6.lamps[i] + Math.cos(a) * o, P6.lamps[i + 2] + Math.sin(a) * o, a, -1, num('hpost', 1), P6.model.light_m]); }     // -1: a street lamp, written into the lamp channel
+  const P6 = await sixthPosts(); if (P6) for (let i = 0; i < P6.lamps.length; i += 6) { const a = P6.lamps[i + 3], o = P6.model.arm_m; F.push([P6.lamps[i] + Math.cos(a) * o, P6.lamps[i + 2] + Math.sin(a) * o, a, -1, num('hpost', 1), P6.model.light_m]); }
+  const PL = await pathLamps(); if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) F.push([PL.lamps[i], PL.lamps[i + 2], 0, -1, num('hpath', .5), PL.model.light_m]);     // those on the ground; the ones on a deck shine there (deckPools)     // -1: a street lamp, written into the lamp channel
   const RAD = 16, need = new Map(), slot = (i, j) => buf[(j * 4096 + i) * 4 + 1] >= 3, reach = (f) => (f[3] < 0 ? 24 : RAD), cells = (f) => { const [x, z] = f, RAD = reach(f), o = []; for (let i = Math.floor((x - RAD) / 48 + 96); i <= Math.floor((x + RAD) / 48 + 96); i++) for (let j = Math.floor((z - RAD) / 48 + 96); j <= Math.floor((z + RAD) / 48 + 96); j++) if (i >= 0 && j >= 0 && i < 192 && j < 192) o.push([i, j]); return o; };
   let top = 3 * 64; for (let j = 0; j < 192; j++) for (let i = 0; i < 192; i++) if (slot(i, j)) top = Math.max(top, buf[(j * 4096 + i) * 4 + 1] * 64 + buf[(j * 4096 + i) * 4] + 1);
   for (const f of F) for (const [i, j] of cells(f)) if (!slot(i, j)) need.set(j * 192 + i, (need.get(j * 192 + i) || 0) + f[4] * (f[3] < 0 ? 9 : f[3] || 1));
   const rows = Math.min(64, Math.max(buf.length / 16384 / 64, Math.ceil((top + need.size) / 64))), out = new Uint8Array(rows * 64 * 16384); out.set(buf);
+  if (PL?.drop) {      // the map holds the old street masts of Pfluger, 42 in two rows on the water: they lit the new deck, and the park under its ends, like a stage. A quarter of it stays
+    const M = new Map(), R = 20; for (let q4 = 0; q4 < PL.drop.length; q4 += 2) { const x = PL.drop[q4], z = PL.drop[q4 + 1]; for (let i = Math.floor((x - R) / 48 + 96); i <= Math.floor((x + R) / 48 + 96); i++) for (let j = Math.floor((z - R) / 48 + 96); j <= Math.floor((z + R) / 48 + 96); j++) { if (!slot(i, j)) continue; const key = j * 192 + i; let S = M.get(key); if (!S) M.set(key, (S = new Float32Array(4096)));
+      for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) { const r2 = ((i - 96 + (u - 1.5) / 60) * 48 - x) ** 2 + ((j - 96 + (v - 1.5) / 60) * 48 - z) ** 2; if (r2 < R * R) S[v * 64 + u] = Math.max(S[v * 64 + u], (1 - r2 / (R * R)) ** .5); } } }
+    for (const [key, S] of M) { const at = (Math.floor(key / 192) * 4096 + key % 192) * 4, sx = out[at] * 64, sy = out[at + 1] * 64; for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) out[((sy + v) * 4096 + sx + u) * 4] *= 1 - .5 * S[v * 64 + u]; }
+  }
   for (const [k] of [...need].sort((a, b) => b[1] - a[1])) { if (top >= rows * 64) break; /* brightest first: room for 4096 cells */ const at = ((Math.floor(k / 192) * 4096) + k % 192) * 4; out[at] = top % 64; out[at + 1] = Math.floor(top / 64); const sx = (top % 64) * 64, sy = Math.floor(top / 64) * 64; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const p = ((sy + y) * 4096 + sx + x) * 4; out[p + 2] = out[p + 3] = 128; } top++; }
   const E = new Map();      // sums first, so a hundred lights do not lose their small shares to rounding
   for (const f of F) { const [x, z, a, w, g, y] = f, RAD = reach(f), nx = Math.cos(a), nz = Math.sin(a), post = w < 0, lamp = w < .01, h = lamp ? Math.max(1.2, y) : 1.6;
@@ -431,7 +437,62 @@ export const hourLampGlow = (c) => [16, 12.2, 7.4][c] * hour.night / Math.max(1,
 // light into the lamp map, hourCity counts them among the lamps that light walls and trees
 let posts6 = null;
 export const sixthPosts = () => (posts6 ||= HOURS && q.get('hposts') !== '0' ? fetch(new URL('./posts.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).catch((e) => { console.warn('Lamp posts', e.message); return null; }) : Promise.resolve(null));
-export async function hourPosts(models, data) { const p = await sixthPosts(); if (!p) return; models.types.push(p.model); const k = models.types.length - 1; for (let i = 0; i < p.lamps.length; i += 6) data.lamps.push(p.lamps[i], p.lamps[i + 1], p.lamps[i + 2], p.lamps[i + 3], k, p.lamps[i + 5]); }
+export async function hourPosts(models, data) {
+  for (const p of [await sixthPosts(), await pathLamps()]) { if (!p) continue; models.types.push(p.model); const k = models.types.length - 1, gone = new Set(); if (p.drop) for (let i = 0; i < p.drop.length; i += 2) gone.add(p.drop[i] + ',' + p.drop[i + 1]);
+    if (gone.size) { const L = data.lamps, o = []; for (let i = 0; i < L.length; i += 6) if (!gone.has(L[i] + ',' + L[i + 2])) o.push(...L.slice(i, i + 6)); data.lamps = o; }
+    for (let i = 0; i < p.lamps.length; i += 6) data.lamps.push(p.lamps[i], p.lamps[i + 1], p.lamps[i + 2], p.lamps[i + 3], k, p.lamps[i + 5]); }
+}
+// path lights (path-lamps.json, lanes/hours/tools/path_lamps.py): on the raised Pfluger bridge instead of the street masts that stood in the water, and in the court and
+// along the walks of the Mexican American Cultural Center, which was dark at night. ?pathlamps=0 leaves them out
+let pathL = null;
+const pathLamps = () => (pathL ||= HOURS && q.get('pathlamps') !== '0' ? fetch(new URL('./path-lamps.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).catch((e) => { console.warn('Path lights', e.message); return null; }) : Promise.resolve(null));
+
+// ── lamps on raised bridge decks ────────────────────────────────────────
+// Every lamp of the maps stands on the ground, y 0; since the bridges have real decks, 6 m up, their light fell on the water and on the roads below and the decks stayed dark.
+// One sheet of the decks' own faces (roads: the underside lifted to the top, two triangles a cut; foot bridges and low ramps: the top) says how high the deck is at a place, and a
+// copy of its triangles round each lamp carries the lamp's pool. ?decklight=0: as before
+const DECK_LIGHT = HOURS && q.get('decklight') !== '0', DECK_CELL = 24;
+let deckP = null;
+export const deckSheet = (scene) => (deckP ||= !DECK_LIGHT || q.get('bridges') === '0' ? Promise.resolve(null) : new Promise((done) => { const t0 = performance.now(), look = () => {
+  const road = scene.getObjectByName('bridge decks'); if (!road) return performance.now() - t0 < 240000 ? setTimeout(look, 600) : done(null);
+  let low = null; const T = [], put = (P, a, b, c, up) => { T.push(P.getX(a), P.getY(a) + up, P.getZ(a), P.getX(b), P.getY(b) + up, P.getZ(b), P.getX(c), P.getY(c) + up, P.getZ(c)); };
+  for (const m of road.parent.children) { if (m !== road && !(m.name.startsWith('bridge foot') && !m.name.endsWith(':edge') && m.name !== 'bridge foot rail')) continue; const first = T.length / 9;
+    const G = m.geometry, P = G.attributes.position, N = G.attributes.normal, I = G.index.array; for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2], n = N.getY(a), y = Math.min(P.getY(a), P.getY(b), P.getY(c));
+      if (m !== road) { if (n > .5) put(P, a, b, c, 0); } else if (n < -.5) { if (y > .03) put(P, a, b, c, 1.85); } else if (n > .5 && y < 1.875 && Math.max(P.getY(a), P.getY(b), P.getY(c)) > .3) put(P, a, b, c, 0); }
+    if (m.name === 'bridge foot road') low = [first, T.length / 9]; }
+  const cells = new Map(), n = T.length / 9; for (let t = 0; t < n; t++) { const o = t * 9, x0 = Math.min(T[o], T[o + 3], T[o + 6]), x1 = Math.max(T[o], T[o + 3], T[o + 6]), z0 = Math.min(T[o + 2], T[o + 5], T[o + 8]), z1 = Math.max(T[o + 2], T[o + 5], T[o + 8]);
+    for (let i = Math.floor(x0 / DECK_CELL); i <= Math.floor(x1 / DECK_CELL); i++) for (let j = Math.floor(z0 / DECK_CELL); j <= Math.floor(z1 / DECK_CELL); j++) { const k = i * 4096 + j; (cells.get(k) || cells.set(k, []).get(k)).push(t); } }
+  const near = (x, z, R) => { const s = new Set(); for (let i = Math.floor((x - R) / DECK_CELL); i <= Math.floor((x + R) / DECK_CELL); i++) for (let j = Math.floor((z - R) / DECK_CELL); j <= Math.floor((z + R) / DECK_CELL); j++) for (const t of cells.get(i * 4096 + j) || []) s.add(t); return s; };
+  // the deck's nearest place to x, z: [distance, x, y, z]; of several decks one above the other the highest
+  const at = (x, z, R = 3) => { let B = null; for (const t of near(x, z, R)) { const o = t * 9, ax = T[o], az = T[o + 2], ux = T[o + 3] - ax, uz = T[o + 5] - az, vx = T[o + 6] - ax, vz = T[o + 8] - az, d = ux * vz - uz * vx; if (Math.abs(d) < 1e-6) continue;
+      const u = ((x - ax) * vz - (z - az) * vx) / d, v = (ux * (z - az) - uz * (x - ax)) / d; let c = null;
+      if (u >= 0 && v >= 0 && u + v <= 1) c = [0, x, T[o + 1] + u * (T[o + 4] - T[o + 1]) + v * (T[o + 7] - T[o + 1]), z];
+      else for (let e = 0; e < 3; e++) { const p = o + e * 3, q2 = o + ((e + 1) % 3) * 3, ex = T[q2] - T[p], ez = T[q2 + 2] - T[p + 2], k = clamp(((x - T[p]) * ex + (z - T[p + 2]) * ez) / (ex * ex + ez * ez + 1e-9)), px = T[p] + ex * k, pz = T[p + 2] + ez * k, D = Math.hypot(px - x, pz - z); if (D <= R && (!c || D < c[0])) c = [D, px, T[p + 1] + (T[q2 + 1] - T[p + 1]) * k, pz]; }
+      if (c && (!B || c[0] < B[0] - .01 || (c[0] < B[0] + .01 && c[2] > B[2]))) B = c; } return B; };
+  done({ T, near, at, low }); }; look(); }));
+// the lamp posts themselves (lamps.js calls this with its rows): the ones on a deck are lifted onto it
+export async function liftPosts(scene, rows) { const S = await deckSheet(scene); let n = 0; if (S) for (const r of rows) if (!r[1]) { const h = S.at(r[0], r[2], 1.5); if (h && h[2] > .4) { r[1] = h[2]; n++; } } return n; }
+function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
+  const mine = new Float32Array(lamps), pos = [], lamp = []; let lifted = 0;
+  for (let i = 0; i < lamps.length; i += 4) { const h = S.at(lamps[i], lamps[i + 1]); if (!h || h[2] < 1.2) continue; lifted++; mine[i + 2] = 2; const k = h[0] > 0 ? 1 + .6 / h[0] : 0, x = lamps[i] + (h[1] - lamps[i]) * k, z = lamps[i + 1] + (h[3] - lamps[i + 1]) * k; lamps[i] = x; lamps[i + 1] = z; const R = lamps[i + 2] === 3 ? 9 : 22;      // path lights stand every 10 m in two rows: small soft pools, or they add up to white
+    for (const t of S.near(x, z, R)) { const T = S.T, o = t * 9; if (Math.abs((T[o + 1] + T[o + 4] + T[o + 7]) / 3 - h[2]) > 2.6 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
+      for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .13, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } }
+  // the short road bridges over the creeks lie a hand above the water and hide the pool that lies on the ground there: they get a copy of it, the banks keep theirs (?lowdeck=0: without)
+  if (S.low && q.get('lowdeck') !== '0') { const [t0, t1] = S.low, T = S.T, key = (x, z) => Math.floor(x / 48) * 4096 + Math.floor(z / 48), by = new Set(); for (let t = t0; t < t1; t++) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) by.add(key(T[t * 9] + i * 48, T[t * 9 + 2] + j * 48));
+    for (let i = 0; i < lamps.length; i += 4) { const x = lamps[i], z = lamps[i + 1], R = lamps[i + 2] === 3 ? 9 : 22; if (mine[i + 2] === 2 || !by.has(key(x, z))) continue;
+      for (const t of S.near(x, z, R)) { const o = t * 9; if (t < t0 || t >= t1 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
+        for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .06, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } } }
+  if (!pos.length) return { lifted, triangles: 0 };
+  pool.geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(mine, 4)); const h = group.children[1].geometry.attributes.lamp; h.needsUpdate = true;      // no pool below the deck; the heads move with their lamps
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 4));
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours deck pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; uniform float on; ${COLOR}
+      void main() { float R = lamp.z == 3. ? 9. : 22., k = on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, distance(cameraPosition, position))) * (lamp.z == 3. ? .36 : 1.15);
+        vP = (position.xz - lamp.xy) / R; vC = pow(lampColor(lamp.w), vec3(.72)) * k * ${f(byHeight([[0, .16], [-6, .27], [-14, .79]], hour.el) * num('hpool', 1))}; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
+    fragmentShader: pool.material.fragmentShader }));
+  m.name = 'hours deck pools'; m.renderOrder = 1.2; group.add(m); return { lifted, triangles: pos.length / 9 };
+}
 
 // what the lamps throw on everything that is not the road: the lower walls, the hedges and the crowns of trees along a lit street. A map of
 // 12 m cells (orange lamps, white lamps), filled when the lamps have come; one read a pixel, after sunset only
@@ -505,12 +566,13 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), c = D.getUint32(4, true);
   const read = (o, m) => { const a = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const p = o + i * 6; a.set([D.getInt16(p, true) / 2, D.getInt16(p + 2, true) / 2, b[p + 4], b[p + 5] / 255], i * 4); } return a; };
-  const lamps = read(8, n), cars = read(8 + n * 6, c); fillGlow(THREE, lamps); const group = new THREE.Group(); group.name = 'hours street lights';
+  const PL = await pathLamps(), more = []; if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) more.push(PL.lamps[i], PL.lamps[i + 2], 3, .5);
+  const lamps0 = read(8, n), lamps = new Float32Array(lamps0.length + more.length), cars = read(8 + n * 6, c); lamps.set(lamps0); lamps.set(more, lamps0.length); fillGlow(THREE, lamps); const group = new THREE.Group(); group.name = 'hours street lights';
   const U = { on: { value: hour.night }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
   const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .47, .13) : h < .72 ? vec3(1., .68, .35) : vec3(1., .82, .58); }';
   // the pools: light added to the ground already in the picture, in the picture's own (sRGB) steps, one hue from the middle to the rim
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
-  g.setAttribute('lamp', new THREE.InstancedBufferAttribute(lamps, 4)); g.instanceCount = n;
+  g.setAttribute('lamp', new THREE.InstancedBufferAttribute(lamps, 4)); g.instanceCount = lamps.length / 4;
   const pool = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; uniform float on; ${COLOR}
@@ -544,8 +606,9 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
   const size = new THREE.Vector2(), prev = scene.onBeforeRender;
   scene.onBeforeRender = function (rr, s, cam, rt) { prev.call(this, rr, s, cam, rt); if (cam.userData.waterMirror && rt) { MU.px.value = rt.height * .5 * cam.projectionMatrix.elements[5]; return; } if (cam !== camera) return; handOver(); rr.getDrawingBufferSize(size); U.px.value = size.y * .5 * camera.projectionMatrix.elements[5]; };
-  scene.add(group); redraw();
-  return { group, lamps: n, cars: c, U };
+  scene.add(group); redraw(); const back = { group, lamps: n, cars: c, U, decks: null };
+  deckSheet(scene).then((S) => { if (!S) return; back.decks = deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }); if (window.__hours) window.__hours.decks = back.decks; redraw(); }).catch((e) => console.warn('Light on the decks', e.message));
+  return back;
 }
 if (HOURS) window.__hours = { hour, HOUR, byHeight, shopRooms };
 

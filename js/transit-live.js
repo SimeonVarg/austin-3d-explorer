@@ -5,24 +5,33 @@
    terms, the credit line and how to wire it. Only DOWNLOADS public feeds; nothing about
    the user (class buildings, schedule, position) is ever sent anywhere.
 
-   The feed is on data.texas.gov, which answers a browser CORS only on two addresses:
+   The files come from this site's own server, /api/bus?feed=vehicles and ?feed=trips (api/bus.js), which
+   fetches them from data.texas.gov. Two fixed addresses, the same for every visitor.
+   The way before, straight from data.texas.gov, is kept for when our server does not answer:
    GET /api/views/<id>.json (3 KB, names the current file as blobId + blobFilename) and
    GET /api/views/<id>/files/<blobId>?filename=<blobFilename>. blobId changes at every
-   update (15 to 30 s), so the first call is made before every read of the second. */
+   update (15 to 60 s), so the first call is made before every read of the second. On 2026-12-23
+   the second one sent the browser on to a file store at Amazon that does not let other web pages read
+   the file (no Access-Control-Allow-Origin): while that is so, only our own server gets it.
+   ?busapi=0 in the address: only the way before. */
 (function () {
   'use strict';
 
   /* ---- parameters: every colour, size and interval lives here ---- */
   const P = {
+    own: '/api/bus?feed=',          // our own server, + 'vehicles' or 'trips'; '' = never ask it (the same as ?busapi=0)
     api: 'https://data.texas.gov/api/views/',
     feedVehicles: 'eiei-9rpf',      // GTFS-realtime vehicle positions, protobuf (about 20 KB)
     feedTrips: 'rmk2-acnw',         // GTFS-realtime trip updates, protobuf (about 260 KB)
     bakeUrl: 'data/transit-live.json',
-    credit: 'Bus data: Capital Metropolitan Transportation Authority (CapMetro), via data.texas.gov. Not affiliated with or endorsed by CapMetro. Provided as is. Each update downloads the public bus files from data.texas.gov, which sees your IP address and the page you are on, as with any download, and nothing else.',
+    credit: 'Bus data: Capital Metropolitan Transportation Authority (CapMetro), via data.texas.gov. Not affiliated with or endorsed by CapMetro. Provided as is. ',
+    creditOwn: 'This site\'s server gets the bus files, so data.texas.gov does not see you. If that fails, your browser asks data.texas.gov and Amazon, and they see your IP address and the name of this site.',
+    creditDirect: 'Each update downloads the public bus files from data.texas.gov and its file store at Amazon. They see your IP address and the name of this site, as with any download, and nothing else.',
     intervalMs: 20000,              // vehicle poll
     tripsIntervalMs: 30000,         // trip-update poll (only while trips are wanted)
     trips: false,                   // poll trip updates? (260 KB each time; turn on with a stop panel open)
     timeoutMs: 15000,               // one request
+    breathMs: 40,                   // between reading a file and telling the page: the map draws a picture there, so it never waits for both at once
     backoffFactor: 2,               // after an error the wait is interval * factor^failures
     backoffMaxMs: 300000,
     vehicleStaleS: 90,              // state().ok is false when the vehicle file is older than this
@@ -53,6 +62,7 @@
   };
 
   const root = typeof window !== 'undefined' ? window : globalThis;
+  if (typeof location !== 'undefined' && /[?&]busapi=0(&|$)/.test(location.search)) P.own = '';
   const STATUS = ['INCOMING_AT', 'STOPPED_AT', 'IN_TRANSIT_TO'];
 
   /* ---- protobuf: just the few GTFS-realtime fields we read ---- */
@@ -165,7 +175,8 @@
     veh: { feed: null, fetchedAt: 0, ok: false, error: null, fails: 0, timer: 0, busy: false, list: [] },
     trp: { feed: null, fetchedAt: 0, ok: false, error: null, fails: 0, timer: 0, busy: false, byStop: new Map(), cancelled: new Map() },
     listeners: [], map: null, mapSt: null, visFn: null,
-    only: null, layers: null     // attach() options: draw only these routes (short names or ids) / only these layers
+    only: null, layers: null,    // attach() options: draw only these routes (short names or ids) / only these layers
+    ownGone: false, via: null    // ownGone: this copy of the site has no /api/bus (404), do not ask again; via: where the last file came from, 'own' or 'direct'
   };
   const now = () => (S.opts && S.opts.now ? S.opts.now() : Date.now());
   const cfg = () => Object.assign({}, P, S.opts || {});
@@ -173,7 +184,7 @@
   /* ---- fetching ---- */
   // One request, the timeout covering the WHOLE of it: headers and body (`how` = 'json' | 'arrayBuffer' reads the body inside
   // the timeout). `track`: the request belongs to the poll loop, so stop() cancels it (timer cleared, request aborted).
-  function timedFetch(url, how, track) {
+  function timedFetch(url, how, track, cache) {
     const c = typeof AbortController === 'function' ? new AbortController() : null;
     return new Promise((resolve, reject) => {
       const rec = { done: false, timer: 0 };
@@ -182,19 +193,35 @@
       rec.timer = setTimeout(() => { if (c) { try { c.abort(); } catch (e) { /* already over */ } } end(reject, new Error('timeout ' + url)); }, cfg().timeoutMs);
       if (track) S.flying.add(rec);
       let p;
-      try { p = fetch(url, { cache: 'no-store', signal: c ? c.signal : undefined }); } catch (e) { end(reject, e); return; }
+      try { p = fetch(url, { cache: cache || 'no-store', signal: c ? c.signal : undefined }); } catch (e) { end(reject, e); return; }
       Promise.resolve(p)
         .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return how ? r[how]() : r; })
         .then(v => end(resolve, v), e => end(reject, e));
     });
   }
+  // Our own server first; when it does not answer, the way before, for this one poll. ('default': a request that says "no cache"
+  // could go past Vercel's cache, and every visitor would make a call of his own. The answer itself says max-age=0.)
   function readFeed(id, gen) {
+    const p = cfg();
+    if (!p.own || S.ownGone) return readDirect(id, gen);
+    return timedFetch(p.own + (id === p.feedTrips ? 'trips' : 'vehicles'), 'arrayBuffer', true, 'default').then(buf => {
+      const b = new Uint8Array(buf);
+      if (b[0] !== 10) throw new Error('not a bus file from ' + p.own);      // a host without the function may answer with a page
+      S.via = 'own';
+      return b;
+    }).catch(e => {
+      if (gen !== S.gen) throw e;                 // stopped: nobody asks any more, so no other server is asked either
+      if (/^HTTP 404 /.test(e && e.message)) S.ownGone = true;
+      return readDirect(id, gen);
+    });
+  }
+  function readDirect(id, gen) {
     const p = cfg();
     return timedFetch(p.api + id + '.json', 'json', true).then(m => {
       if (!m || !m.blobId || !m.blobFilename) throw new Error('no blobId for ' + id);
       if (gen !== S.gen) throw new Error('stopped');
       return timedFetch(p.api + id + '/files/' + m.blobId + '?filename=' + encodeURIComponent(m.blobFilename), 'arrayBuffer', true);
-    }).then(buf => new Uint8Array(buf));
+    }).then(buf => { S.via = 'direct'; return new Uint8Array(buf); });
   }
   function loadBake(url) {
     if (S.bake) return Promise.resolve(S.bake);
@@ -251,6 +278,7 @@
     readFeed(kind === 'veh' ? p.feedVehicles : p.feedTrips, gen).then(bytes => {
       if (gen !== S.gen) return;
       apply(kind, bytes);
+      return new Promise(r => setTimeout(r, p.breathMs));
     }).catch(e => {
       if (gen !== S.gen) return;
       L.ok = false; L.error = String((e && e.message) || e); L.fails++;
@@ -297,7 +325,7 @@
     const expired = bakeExpired(at);
     const error = [L.error, expired ? 'timetable out of date: the baked schedule ended ' + S.bake.feed.to : null].filter(Boolean).join('; ') || null;
     return { ok: L.ok && age !== null && age <= cfg().vehicleStaleS, ageSec: age, fetchedAt: L.fetchedAt || null,
-      vehicles: L.list.slice(), error, timetableExpired: expired };
+      vehicles: L.list.slice(), error, timetableExpired: expired, via: S.via };
   }
   function on(fn) {
     S.listeners.push(fn);
@@ -306,14 +334,20 @@
   function data() { return loadBake(); }
 
   /* ---- time ---- */
-  let fmt = null;
+  // Austin's clock. One search for the next bus asks it hundreds of times, and Intl was more than half of the time each poll held the
+  // page. So Intl is asked once per quarter hour (no clock on earth is changed inside one); the rest is counting.
+  let fmt = null; const ahead = new Map();        // quarter hour -> how far Austin's clock is ahead of UTC, ms
   function local(ms) {
-    if (!fmt) fmt = new Intl.DateTimeFormat('en-US', { timeZone: cfg().timezone, hourCycle: 'h23', weekday: 'short',
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-    const o = {};
-    fmt.formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value; });
-    return { wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(o.weekday), date: o.year + '-' + o.month + '-' + o.day,
-      sec: (+o.hour % 24) * 3600 + (+o.minute) * 60 + (+o.second) };
+    const q = Math.floor(ms / 900000);
+    if (!ahead.has(q)) {
+      if (!fmt) fmt = new Intl.DateTimeFormat('en-US', { timeZone: cfg().timezone, hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+      const o = {};
+      fmt.formatToParts(new Date(q * 900000)).forEach(p => { o[p.type] = p.value; });
+      ahead.set(q, Date.UTC(+o.year, o.month - 1, +o.day, +o.hour % 24, +o.minute, +o.second) - q * 900000);
+    }
+    const d = new Date(ms + ahead.get(q));
+    return { wd: d.getUTCDay(), get date() { return d.toISOString().slice(0, 10); }, sec: d.getUTCHours() * 3600 + d.getUTCMinutes() * 60 + d.getUTCSeconds() };
   }
   /* The baked timetable covers the feed's dates only (bake.feed.to, 'YYYY-MM-DD', inclusive). After that it is a guess
      about a schedule that has been replaced: departures() offers no baked time and state().error says so. */
@@ -522,5 +556,5 @@
   }
 
   root.TransitLive = { start, stop, state, departures, on, attach, detach, data, config, wantTrips, decode, vehiclesGeo, setRoutes,
-    get credit() { return cfg().credit; }, params: P };
+    get credit() { const p = cfg(); return p.credit + (p.own && !S.ownGone ? p.creditOwn : p.creditDirect); }, params: P };
 })();

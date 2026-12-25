@@ -7,6 +7,8 @@
 //            the wheel, Q / E (or Page Up / Page Down) = altitude (multiplicative), R = back to the home view.
 //   Phone    the joystick (bottom left) moves, BOOST (bottom right) latches the x2.5 boost, one finger looks,
 //            two fingers pinch (spread = down) or drag up / down for altitude, double-tap-and-drag = altitude with one thumb.
+//   Both     (a laptop with a touch screen) it is a computer: the joystick and BOOST come with the first finger on the screen, and go
+//            away softly once the mouse or the keys are in use again (HANDHELD below, bind(), v2.css html.two-ways / html.finger).
 //
 // THE EYE IS THE STATE, as in v1: eye (x, z), alt, bearing, pitch. The three.js camera is written from it once a frame while
 // someone is flying, and read back into it while nobody is (so the loading screen's flight, the finder's flights and every
@@ -40,8 +42,15 @@ export const FLY = {
   // ── altitude (controls.js 149-152) ──
   VERT_GAIN: 0.25,                      // Q / E: x e^0.25 per second
   WHEEL_GAIN: 0.0018,                   // per wheel pixel (one notch of 100 px = x0.84 / x1.2); wheel down = down
+  WHEEL_TAU: 0.04,                      // what the wheel asked for is used up softly: 95 % of it in 0.12 s
+  // a swipe on a trackpad sends its glide too, thousands of pixels: at most SWIPE_ROOM (log, x0.55) at once, and the room comes back over
+  // SWIPE_LEAK seconds, so about x0.47 a second for as long as somebody swipes. The notches of a mouse wheel have no such limit.
+  SWIPE_ROOM: 0.6, SWIPE_LEAK: 0.8,
+  PINCH_PX: 100,                        // Chrome, Edge: a pinch on a trackpad is a wheel event with ctrlKey and deltaY = -100 x ln(scale)
   PAN2_GAIN: 0.0022, TAPDRAG_GAIN: 0.0055,
-  DT_MAX: 0.10, DT_BAIL: 1.0,
+  // A slow page: a picture's time is flown in steps of at most DT_STEP, all of it (the keys keep their speed at 4 pictures a second and
+  // under 1). One long stop on a fast page counts as DT_MAX only (no leap); a page that is always slow gets up to DT_SLOW.
+  DT_STEP: 0.10, DT_MAX: 0.35, DT_SLOW: 1.5,
   // ── collision (controls.js 162-186) ──
   R_CAM: 6, SKIN: 2.5, SKIN_V: 8, STEP_UP: 12, HARD_CLEAR: 4,
   R_CAM_GROUND: 1.0, SKIN_V_GROUND: 0.8, STEP_UP_GROUND: 0.5,
@@ -52,6 +61,9 @@ export const FLY = {
   TRUNK_PAD: 0.9, TRUNK_CLEAR: 0.5,     // controls.js 797-798
   // ── joystick and taps (controls.js 227, 1291) ──
   JOY_RADIUS: 34, JOY_DEAD: 0.12, JOY_EXPO: 1.6, TAP_MS: 280, TAP_PX: 24,
+  // a computer with a mouse and a touch screen: the touch controls go when the mouse or the keys have been in use this long since the
+  // last touch; a pause longer than the second number starts the count again (one bump of the mouse does not take them away)
+  FINGER_GONE_MS: 2500, FINGER_PAUSE_MS: 5000,
   HOME_MS: 900,                         // R eases home over this
   // the near plane follows the eye down (v2: a 1.7 m eye 1 m from a wall must not clip it): alt x NEAR_PER_M, within NEAR_M
   NEAR_PER_M: 0.25, NEAR_M: [0.25, 1.5],
@@ -80,6 +92,9 @@ const TEXT_INPUT_TYPES = /^(|text|search|url|tel|email|password|number|date|time
 // typing beats flying; a slider or a select keeps its own arrow keys (controls.js 1407-1456)
 const textTarget = (t) => !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' ||
   (t.tagName === 'INPUT' && TEXT_INPUT_TYPES.test((t.type || '').toLowerCase())));
+// A phone or a tablet, whatever else it says about its pointers (an iPad calls itself a Mac; no Mac has a touch screen).
+const HANDHELD = () => { const n = navigator, ua = n.userAgent || '';
+  return /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(ua) || !!n.userAgentData?.mobile || (/Mac/.test(n.platform || ua) && n.maxTouchPoints > 1); };
 const stepTarget = (t) => !!t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && (t.type || '').toLowerCase() === 'range'));
 
 // The world the camera bumps into: footprints with tops (exact polygon tests in 32 m buckets, as controls.js 402-459) and trunks.
@@ -228,7 +243,9 @@ export class FlyControls extends THREE.EventDispatcher {
     this.vel = { e: 0, n: 0 }; this.bearing = 0; this.pitch = 60;
     this.pendingYaw = 0; this.pendingPitch = 0; this.wheelLogAcc = 0; this.touchLogAcc = 0;
     this.lastTs = null; this.wasDriving = false; this.simTime = 0; this.inputLatch = false;
-    this.keys = Object.create(null); this.sprintHeld = false; this.boostOn = false;
+    this.keys = Object.create(null); this.sprintHeld = false; this.ctrlHeld = false; this.boostOn = false;
+    this.downAt = Object.create(null); this.heldMs = Object.create(null); this.lastRaw = 0;   // how long each key was down since the last picture
+    this.swipeLevel = 0; this.swipeAt = -1e9; this.fineAt = -1e9;
     // feel state (output offsets, never part of the eye)
     Object.assign(this, { yawRate: 0, rollNow: 0, fovKickNow: 0, bobGain: 0, settleT: Infinity, peakSpeed: 0, prevSpeed: 0, pitchSpdNow: 0,
       lastRealInputT: -1e9, lastPitchInputT: -1e9, fxAltOff: 0, fxPitchOff: 0, fxLive: false, trunkStuck: false });
@@ -237,7 +254,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.joyId = null; this.joyFwd = 0; this.joyStrafe = 0; this.joyOx = 0; this.joyOy = 0;
     this.flyingSince = 0; this.flyingTimer = 0;
     this.stats = { ticks: 0, msAvg: 0 };
-    this.clock = () => performance.now();       // the verify script swaps in a manual clock to step the controls exactly
+    this.clock = this.wall = () => performance.now();   // the verify script swaps in a manual clock to step the controls exactly
     this.bind();
     this.syncFromCamera();
   }
@@ -246,7 +263,12 @@ export class FlyControls extends THREE.EventDispatcher {
   groundMix(a = this.alt) { return clamp((FLY.ALT_GROUND - a) / (FLY.ALT_GROUND - FLY.ALT_MIN), 0, 1); }
   rCam() { return lerp(FLY.R_CAM, FLY.R_CAM_GROUND, this.groundMix()); }
   skinV() { return lerp(FLY.SKIN_V, FLY.SKIN_V_GROUND, this.groundMix()); }
-  stepUp() { return lerp(FLY.STEP_UP, FLY.STEP_UP_GROUND, this.groundMix()); }
+  stepUp() {
+    // Above the skyline, allow a shallow climb onto the next roof. Retain
+    // the original curb and wall limits near the street and at low levels.
+    const rise = clamp((this.altUser - 100) * 0.2, 0, 20);
+    return lerp(FLY.STEP_UP + rise, FLY.STEP_UP_GROUND, this.groundMix());
+  }
   heightIn(x, z, r = this.rCam()) { return this.field.ready ? this.field.heightIn(x, z, r) : 0; }
   blocks(h, a) { return h > 0 && h + FLY.SKIN > a; }
   blockedAt(x, z) { return this.blocks(this.heightIn(x, z), this.alt); }
@@ -326,22 +348,23 @@ export class FlyControls extends THREE.EventDispatcher {
   update() {
     if (!this.enabled) { this.lastTs = null; return false; }
     const ts = this.clock();
-    if (this.lastTs === null) { this.lastTs = ts; if (!this.wasDriving) this.syncFromCamera(); return false; }
+    if (this.lastTs === null) { this.lastTs = ts; this.lastRaw = 0; if (!this.wasDriving) this.syncFromCamera(); return false; }
     const dtRaw = (ts - this.lastTs) / 1000;
     if (dtRaw <= 0) return false;                                // (the same frame twice)
     this.lastTs = ts;
-    if (dtRaw > FLY.DT_BAIL) return false;                       // tab restore: never integrate a huge step
-    const dt = Math.min(dtRaw, FLY.DT_MAX), t0 = performance.now(), T = FLY.TUNE;
-    this.simTime += dt;
-    const k = (c) => !!this.keys[c];
+    // (a hidden tab is no long picture: clearInputs() took lastTs away)
+    const dtAll = Math.min(dtRaw, clamp(1.5 * this.lastRaw, FLY.DT_MAX, FLY.DT_SLOW)), t0 = performance.now(), T = FLY.TUNE;
+    this.lastRaw = dtRaw; this.simTime += dtAll;
+    // a key is down or not; in a long picture it counts for the share of the time it was down (a tap between two pictures is not lost)
+    const long = dtRaw > FLY.DT_STEP;
+    const k = (c) => long ? clamp(((this.heldMs[c] || 0) + (this.keys[c] ? ts - this.downAt[c] : 0)) / (dtRaw * 1000), 0, 1) : this.keys[c] ? 1 : 0;
     const sprint = (this.sprintHeld || this.boostOn) ? FLY.SPRINT : 1;
     let fwd = 0, strafe = 0;
-    if (k('KeyW') || k('ArrowUp')) fwd += 1;
-    if (k('KeyS') || k('ArrowDown')) fwd -= 1;
-    if (k('KeyD') || k('ArrowRight')) strafe += 1;
-    if (k('KeyA') || k('ArrowLeft')) strafe -= 1;
+    fwd += Math.max(k('KeyW'), k('ArrowUp')) - Math.max(k('KeyS'), k('ArrowDown'));
+    strafe += Math.max(k('KeyD'), k('ArrowRight')) - Math.max(k('KeyA'), k('ArrowLeft'));
     fwd += this.joyFwd; strafe += this.joyStrafe;
-    const vertKey = (k('KeyQ') || k('PageUp') ? 1 : 0) - (k('KeyE') || k('PageDown') ? 1 : 0);
+    const vertKey = Math.max(k('KeyQ'), k('PageUp')) - Math.max(k('KeyE'), k('PageDown'));
+    for (const c of MOVE_CODES) { this.heldMs[c] = 0; if (this.keys[c]) this.downAt[c] = ts; }
 
     // arbitration: while nobody flies, write nothing and read the camera (controls.js 1578-1639)
     const latched = this.inputLatch; this.inputLatch = false;
@@ -372,12 +395,18 @@ export class FlyControls extends THREE.EventDispatcher {
     if (this.pendingYaw) { appliedYaw = -this.pendingYaw; this.bearing = wrap360(this.bearing - this.pendingYaw); this.pendingYaw = 0; }
     if (this.pendingPitch) { this.pitch = clamp(this.pitch + this.pendingPitch, FLY.PITCH_MIN, FLY.PITCH_MAX); this.lastPitchInputT = this.simTime; this.pendingPitch = 0; }
 
+    // from here to the feel: the picture's time in steps of at most DT_STEP (one step at 10 pictures a second and more)
+    const slices = Math.max(1, Math.ceil(dtAll / FLY.DT_STEP)), dt = dtAll / slices;
+    let vertActive = false;                                      // (for the whole picture: the hover breath below must not start behind a wheel step)
+    for (let slice = 0; slice < slices; slice++) {
     // ── altitude (multiplicative: one key-second is the same proportional change at 20 m and at 800 m)
-    let L = vertKey * FLY.VERT_GAIN * dt * sprint + this.wheelLogAcc + this.touchLogAcc;
-    this.wheelLogAcc = 0; this.touchLogAcc = 0;
-    const vertActive = L !== 0;
+    const wheel = Math.abs(this.wheelLogAcc) < 0.002 ? this.wheelLogAcc : this.wheelLogAcc * (1 - Math.exp(-dt / FLY.WHEEL_TAU));
+    let L = vertKey * FLY.VERT_GAIN * dt * sprint + wheel + this.touchLogAcc;
+    this.wheelLogAcc -= wheel; this.touchLogAcc = 0;
+    if (L) vertActive = true;
     if (L) this.altUser *= Math.exp(L);
-    this.altUser = Math.max(this.altUser, this.alt - FLY.ALT_SLACK);
+    // (at most ALT_SLACK lower than the eye, for one picture of 60 a second; a longer step may go further down, but never waits deeper under a roof)
+    this.altUser = Math.max(this.altUser, this.alt - FLY.ALT_SLACK * Math.max(1, dt * 60), Math.min(this.alt, this.altFloor) - FLY.ALT_SLACK);
     this.altUser = clamp(this.altUser, FLY.ALT_MIN, FLY.ALT_MAX);
 
     // ── horizontal: clamp the magnitude (half a stick = half speed; W+D is not 1.41x)
@@ -423,7 +452,8 @@ export class FlyControls extends THREE.EventDispatcher {
 
     // ── rooftop floor: ride over what is low enough, rise over it smoothly
     if (this.field.ready) {
-      const ax = this.eye.x + v.e * FLY.FLOOR_LOOKAHEAD, az = this.eye.z - v.n * FLY.FLOOR_LOOKAHEAD;
+      const lead = FLY.FLOOR_LOOKAHEAD + clamp((this.altUser - 100) / 300, 0, 0.35);
+      const ax = this.eye.x + v.e * lead, az = this.eye.z - v.n * lead;
       const roof = Math.max(this.heightIn(this.eye.x, this.eye.z), this.heightIn(ax, az));
       let want = roof > 0 ? roof + this.skinV() : 0;
       if (want - this.altUser > this.stepUp()) want = 0;
@@ -441,7 +471,7 @@ export class FlyControls extends THREE.EventDispatcher {
     //    nose easing toward the horizon at speed. Output offsets only; each decays to zero after the last input.
     {
       const sp = Math.hypot(v.e, v.n);
-      const instYaw = clamp(appliedYaw / dt, -T.YAW_RATE_CLAMP, T.YAW_RATE_CLAMP);
+      const instYaw = clamp(appliedYaw / dtAll, -T.YAW_RATE_CLAMP, T.YAW_RATE_CLAMP);
       this.yawRate += (instYaw - this.yawRate) * (1 - Math.exp(-dt / T.TAU_YAW_RATE));
       const bankT = clamp(this.yawRate * T.BANK_PER_DEGPS + strafe * T.BANK_STRAFE, -T.BANK_MAX, T.BANK_MAX);
       const tb = Math.abs(bankT) > Math.abs(this.rollNow) ? T.TAU_BANK_IN : T.TAU_BANK_OUT;
@@ -474,6 +504,7 @@ export class FlyControls extends THREE.EventDispatcher {
       this.fxPitchOff = bobPitch + this.pitchSpdNow;
       this.fxLive = this.rollNow !== 0 || this.fovKickNow > 0 || bobAmp > 0.005 || this.settleT < T.SETTLE_DUR || this.pitchSpdNow > 0;
     }
+    }   // (the steps of this picture)
     this.write();
     const ms = performance.now() - t0; this.stats.ticks++; this.stats.msAvg += (ms - this.stats.msAvg) / Math.min(this.stats.ticks, 200);
     return true;
@@ -488,9 +519,15 @@ export class FlyControls extends THREE.EventDispatcher {
     this.flyingTimer = setTimeout(() => { document.body.classList.remove('flying'); this.flyingSince = 0; }, 4000);
   }
   syncInputActive() { document.body.classList.toggle('input-active', this.pointers.size > 0 || this.joyId !== null); }
+  // the time of an event (when it happened, not when a busy page came to it), on this.clock's scale
+  timeOf(e) { const now = this.clock(); return this.clock === this.wall && e.timeStamp > 0 ? Math.min(e.timeStamp, now) : now; }
+  release(code, t) {
+    if (this.keys[code]) this.heldMs[code] = (this.heldMs[code] || 0) + Math.max(0, t - this.downAt[code]);
+    this.keys[code] = false;
+  }
   clearInputs() {
-    for (const c in this.keys) this.keys[c] = false;
-    this.sprintHeld = false; this.setBoost(false);
+    for (const c in this.keys) { this.keys[c] = false; this.heldMs[c] = 0; }
+    this.sprintHeld = false; this.ctrlHeld = false; this.setBoost(false);
     this.joyFwd = 0; this.joyStrafe = 0; this.joyId = null;
     if (this.opts.joystick?.knob) this.opts.joystick.knob.style.transform = '';
     this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null;
@@ -558,32 +595,109 @@ export class FlyControls extends THREE.EventDispatcher {
       else { this.pinchDist = null; this.lookId = null; this.tapDragId = null; cv.style.cursor = 'crosshair'; }
     };
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) L(cv, t, release);
+    // One pinch on a trackpad counts once: `pinch` is the last scale of Safari's own events for it (0: none is going on), `pinchEnd` when
+    // the last one ended, `early` what wheel events of the same pinch did just before the first of them.
+    let pinch = 0, pinchEnd = -1e9, early = 0, earlyAt = -1e9;
     L(cv, 'wheel', (e) => {
       if (!this.enabled) return;
       e.preventDefault();
+      if (e.ctrlKey && (pinch || !this.ctrlHeld)) {                // two fingers on a trackpad (nobody holds Ctrl): as on a touch screen, spread = down
+        const t = this.timeOf(e), log = clamp(e.deltaY / FLY.PINCH_PX, -0.5, 0.5);
+        if (pinch || t - pinchEnd < 300) return;                   // Safari has told us already
+        early = (t - earlyAt < 300 ? early : 0) + log; earlyAt = t;
+        this.touchLogAcc += log; this.markFlying(); return;
+      }
       let px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
       px = clamp(px, -240, 240);
-      this.wheelLogAcc += -px * FLY.WHEEL_GAIN;
+      // (one wheel event takes at most ALT_SLACK metres off the height, from where the last ones are still going)
+      const h = clamp(this.altUser * Math.exp(this.wheelLogAcc), FLY.ALT_MIN, FLY.ALT_MAX);
+      let log = Math.max(-px * FLY.WHEEL_GAIN, Math.log(Math.max(h - FLY.ALT_SLACK, h / 10) / h));
+      // whole notches (120 each) or lines: a mouse wheel. Anything finer is a trackpad, and so is the rest of that swipe.
+      const t = this.timeOf(e);
+      if (e.deltaMode === 0 && !(e.wheelDeltaY && e.wheelDeltaY % 120 === 0)) this.fineAt = t;
+      if (t - this.fineAt < 300) {
+        const level = this.swipeLevel * Math.exp(-Math.max(0, t - this.swipeAt) / 1000 / FLY.SWIPE_LEAK);   // what the last moments took, with its direction
+        this.swipeLevel = clamp(level + log, -FLY.SWIPE_ROOM, FLY.SWIPE_ROOM); this.swipeAt = t;
+        log = this.swipeLevel - level;
+      }
+      this.wheelLogAcc += log;
       this.markFlying();
+    }, { passive: false });
+    // Safari on a Mac has its own events for that pinch, and makes the whole page bigger if nobody takes them: they are taken everywhere on
+    // the page, and fly the camera if the pinch began over the city. A page that is bigger already (a pinch while it was loading) keeps
+    // them, so that it can be made small again. (On an iPhone or iPad they come with real fingers too, and those are the pointers above.)
+    let mine = false;
+    const onCity = (t) => t === cv || !!(t && t.closest && t.closest('#markers'));
+    L(window, 'gesturestart', (e) => {
+      mine = !HANDHELD() && !((window.visualViewport?.scale || 1) > 1.01);
+      if (!mine) return;
+      e.preventDefault();
+      if (!this.enabled || !onCity(e.target)) return;
+      pinch = e.scale > 0 ? e.scale : 1;
+      if (this.timeOf(e) - earlyAt < 300) this.touchLogAcc -= early;
+      early = 0; earlyAt = -1e9;
+    }, { passive: false });
+    L(window, 'gesturechange', (e) => {
+      if (!mine) return;
+      e.preventDefault();
+      if (!pinch || !this.enabled || !(e.scale > 0)) return;
+      this.touchLogAcc += Math.log(pinch / e.scale); pinch = e.scale; this.markFlying();
+    }, { passive: false });
+    L(window, 'gestureend', (e) => {
+      if (!mine) return;
+      e.preventDefault(); mine = false;
+      if (pinch) { pinch = 0; pinchEnd = this.timeOf(e); }
     }, { passive: false });
     L(cv, 'contextmenu', (e) => e.preventDefault());
     L(window, 'keydown', (e) => {
-      this.sprintHeld = e.shiftKey;
+      this.sprintHeld = e.shiftKey; this.ctrlHeld = e.ctrlKey;
+      if (e.metaKey) letGo(e);
       if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return;
       if (textTarget(e.target)) return;
       if (stepTarget(e.target) && STEP_CODES.includes(e.code)) return;
       if (e.code === 'KeyR') { this.goHome(); e.preventDefault(); return; }
       if (!MOVE_CODES.includes(e.code)) return;
+      if (!this.keys[e.code]) this.downAt[e.code] = this.timeOf(e);
       this.keys[e.code] = true; this.inputLatch = true;
-      e.preventDefault(); this.markFlying();
+      e.preventDefault(); this.markFlying(); hand();
     });
-    L(window, 'keyup', (e) => { this.sprintHeld = e.shiftKey; this.keys[e.code] = false; });   // always release (controls.js 1471-1484)
+    // macOS says nothing when a key is let go while Command is down: with Command (pressed or let go) every key is let go
+    const letGo = (e) => { for (const c in this.keys) this.release(c, this.timeOf(e)); };
+    L(window, 'keyup', (e) => { this.sprintHeld = e.shiftKey; this.ctrlHeld = e.ctrlKey; this.release(e.code, this.timeOf(e)); if (e.metaKey || e.key === 'Meta') letGo(e); if (MOVE_CODES.includes(e.code) && !textTarget(e.target)) hand(); });   // always release (controls.js 1471-1484)
     const blur = () => this.clearInputs();
     L(window, 'blur', blur); L(window, 'pagehide', blur);
     L(document, 'visibilitychange', () => { if (document.hidden) this.clearInputs(); });
     cv.style.touchAction = 'none'; cv.style.cursor = 'crosshair';
     document.body.style.overscrollBehavior = 'none';
-    document.documentElement.classList.toggle('has-touch', navigator.maxTouchPoints > 0);
+
+    // Who holds the page? A phone or a tablet: html.has-touch, its controls (and the old app's bigger buttons) from the start.
+    // A computer with a mouse AND a touch screen: html.two-ways, a computer in everything, and html.finger while a finger is in use.
+    // A laptop that is folded into a tablet has no mouse any more: the media query says so, and it changes over.
+    const root = document.documentElement, desk = typeof matchMedia === 'function' ? matchMedia('(hover: hover) and (pointer: fine)') : null;
+    const holds = () => {
+      const touch = navigator.maxTouchPoints > 0, both = touch && !!desk && desk.matches && !HANDHELD();
+      root.classList.toggle('has-touch', touch && !both); root.classList.toggle('two-ways', both);
+      if (!both) root.classList.remove('finger');
+    };
+    holds();
+    if (desk && desk.addEventListener) L(desk, 'change', holds);
+    // the mouse or the keys are in use: after FINGER_GONE_MS of that, with no finger in between, the touch controls go (v2.css fades them)
+    let since = 0, last = 0;
+    const hand = () => {
+      if (!root.classList.contains('finger')) return;
+      if (this.joyId !== null) { since = 0; return; }              // the stick is held (by a finger that rests, or by the mouse)
+      const now = performance.now();
+      if (!since || now - last > FLY.FINGER_PAUSE_MS) since = now;
+      last = now;
+      if (now - since < FLY.FINGER_GONE_MS) return;
+      since = 0; root.classList.remove('finger'); this.setBoost(false);   // (a latched BOOST must not go on without its button)
+    };
+    const who = (e) => {
+      if (e.pointerType === 'touch') since = 0;
+      else if (e.pointerType === 'mouse' && (e.type !== 'pointermove' || e.movementX || e.movementY)) hand();
+    };
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) L(window, t, who, true);
+    L(window, 'wheel', hand, { capture: true, passive: true });
 
     // the joystick and BOOST (controls.js 1219-1276, 1912-1951): their own pointer capture, so a thumb on the stick is never a pinch finger
     const J = this.opts.joystick;
@@ -592,7 +706,8 @@ export class FlyControls extends THREE.EventDispatcher {
       btn.id = 'joy-boost'; btn.type = 'button'; btn.setAttribute('aria-label', 'Boost speed'); btn.setAttribute('aria-pressed', 'false');
       btn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l7-7 7 7"/><path d="M5 19l7-7 7 7"/></svg><b>BOOST</b>';
       (J.zone || J.base.parentElement).appendChild(btn);
-      L(btn, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.setBoost(!this.boostOn); this.markFlying(); });
+      const pressBoost = (e) => { e.preventDefault(); e.stopPropagation(); this.setBoost(!this.boostOn); this.markFlying(); };
+      L(btn, 'pointerdown', pressBoost);
       L(btn, 'click', (e) => { e.preventDefault(); e.stopPropagation(); });
       const joySet = (nx, ny) => {
         const r = Math.hypot(nx, ny);
@@ -601,14 +716,22 @@ export class FlyControls extends THREE.EventDispatcher {
         this.joyStrafe = nx * c; this.joyFwd = ny * c;
       };
       J.base.style.touchAction = 'none';
-      L(J.base, 'pointerdown', (e) => {
+      const grabStick = (e) => {
         if (this.joyId !== null) return;
         this.joyId = e.pointerId;
         try { J.base.setPointerCapture(e.pointerId); } catch (err) {}
         const r = J.base.getBoundingClientRect(); this.joyOx = r.left + r.width / 2; this.joyOy = r.top + r.height / 2;
         this.inputLatch = true; this.syncInputActive();
         e.preventDefault(); e.stopPropagation(); this.markFlying();
-      });
+      };
+      L(J.base, 'pointerdown', grabStick);
+      // the first finger on a computer: the controls are there at once, and if it landed on one of them it works that one already
+      L(window, 'pointerdown', (e) => {
+        if (e.pointerType !== 'touch' || !root.classList.contains('two-ways') || root.classList.contains('finger')) return;
+        root.classList.add('finger');
+        const at = document.elementFromPoint(e.clientX, e.clientY);
+        if (J.base.contains(at)) grabStick(e); else if (btn.contains(at)) pressBoost(e);
+      }, true);
       L(J.base, 'pointermove', (e) => {
         if (e.pointerId !== this.joyId) return;
         const rx = e.clientX - this.joyOx, ry = e.clientY - this.joyOy, capped = Math.min(Math.hypot(rx, ry), FLY.JOY_RADIUS), a = Math.atan2(ry, rx);

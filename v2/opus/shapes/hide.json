@@ -278,6 +278,86 @@
    ],
    "lot": "the building site (shape mulva-hall-site)"
   },
+  "ext-city98169": {
+   "map_ids": [
+    "city98169"
+   ],
+   "foot": [
+    [
+     -1649.4,
+     1423.5
+    ],
+    [
+     -1560.8,
+     1462
+    ],
+    [
+     -1580.2,
+     1517.8
+    ],
+    [
+     -1666.9,
+     1478.4
+    ]
+   ],
+   "why": "old houses and shops on the block of Sixth and Blanco, west half",
+   "street": [
+    "vDe_-5_3",
+    "vDe_-4_3"
+   ],
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): dug pit with machines and retaining walls over the whole block",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Page of the architect (Herzog & de Meuron), summer 2026: five storeys of mass timber and concrete going up"
+   ],
+   "lot": "the building site (shape sixth-and-blanco-site)"
+  },
+  "ext-city221132": {
+   "map_ids": [
+    "city221132"
+   ],
+   "foot": [
+    [
+     -1618.1,
+     1499.6
+    ],
+    [
+     -1618.1,
+     1498.3
+    ],
+    [
+     -1610.3,
+     1480
+    ],
+    [
+     -1577,
+     1488.7
+    ],
+    [
+     -1568.4,
+     1492.6
+    ],
+    [
+     -1578.7,
+     1517.7
+    ],
+    [
+     -1579.7,
+     1518.6
+    ],
+    [
+     -1589.4,
+     1514.6
+    ]
+   ],
+   "why": "old houses and shops on the block of Sixth and Blanco, east half",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): dug pit with machines and retaining walls over the whole block",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot",
+    "Page of the architect (Herzog & de Meuron), summer 2026: five storeys of mass timber and concrete going up"
+   ],
+   "lot": "the building site (shape sixth-and-blanco-site)"
+  },
   "atx-40046b06": {
    "map_ids": [
     "40046b06"

@@ -32,12 +32,12 @@ export function bindHorizon(root, def, stream) {
     }
     if (!changed) return false;
     for (const {g, start, ordered} of meshes) {
-      let j = 0;
+      let j = 0; const list = new ordered.constructor(ordered.length);   // (24 Dec: a new list, not the old one: lean.js had let that go, and to ask for it made the page wait for the card, once 5 s long, only to write over it)
       for (let i = 0; i < hidden.length; i++) if (!hidden[i]) {
-        g.index.array.set(ordered.subarray(start[i], start[i+1]), j);
+        list.set(ordered.subarray(start[i], start[i+1]), j);
         j += start[i+1] - start[i];
       }
-      g.setDrawRange(0, j);
+      g.index.array = list; g.setDrawRange(0, j);
       g.index.needsUpdate = true;
     }
     return true;

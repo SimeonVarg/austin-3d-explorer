@@ -9,7 +9,7 @@
 // average exactly the share of each pixel it really covers and fades smoothly with distance. Not a blur: close up nothing changes.
 // Phone: the CPU keeps only the lamps within reach of the camera in each mesh (count), so the GPU never draws the whole city's lamps.
 import * as THREE from 'three';
-import { HOURS, hourLampGlow, hourPosts } from './opus/hours.js';
+import { HOURS, hourLampGlow, hourPosts, liftPosts } from './opus/hours.js';
 
 // ── PARAMETERS (taste values: one-line edits) ───────────────────────────
 export const LAMP_LOOK = {
@@ -23,8 +23,8 @@ export const LAMP_LOOK = {
   GLOW_DAY: 0,                   // the globes are off by day
   // per part, the radius (m) the coverage is computed from, and the axis it is widened about: 0 = vertical (posts, globes),
   // 1 = horizontal along the arm (the cobra's arm and head, at ARM_Y)
-  THICK: [{ post: 0.08, glass: 0.2, fitting: 0.08 }, { post: 0.11, glass: 0.06, fitting: 0.05 }, { post: 0.09, glass: 1, fitting: 1 }],      // the third: its lamp hangs beside the post, so it is never widened about it
-  AXIS: [{ post: 0, glass: 0, fitting: 0 }, { post: 0, glass: 1, fitting: 1 }, { post: 0, glass: 0, fitting: 0 }],
+  THICK: [{ post: 0.08, glass: 0.2, fitting: 0.08 }, { post: 0.11, glass: 0.06, fitting: 0.05 }, { post: 0.09, glass: 1, fitting: 1 }, { post: 0.05, glass: 0.21, fitting: 0.25 }],      // the third: its lamp hangs beside the post, so it is never widened about it; the fourth: path lights
+  AXIS: [{ post: 0, glass: 0, fitting: 0 }, { post: 0, glass: 1, fitting: 1 }, { post: 0, glass: 0, fitting: 0 }, { post: 0, glass: 0, fitting: 0 }],
   ARM_Y: 8.87,
 };
 
@@ -121,6 +121,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
   // keep only the lamps within reach in each mesh (CPU, a few hundred rows: well under a millisecond)
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
   const last = new THREE.Vector3(Infinity, 0, 0), size = new THREE.Vector2();
+  if (HOURS) liftPosts(scene, rows).then((n) => { if (!n) return; stats.onDecks = n; last.set(Infinity, 0, 0); redraw(); }).catch((e) => console.warn('[v2 lamps] decks', e.message));      // posts of the maps that stand on a raised bridge
   const stats = { total: rows.length, byType: types.map((t) => t.rows.length), inReach: 0, draws: types.length, counts: data.counts };
   function recull(cam) {
     if (cam.position.distanceTo(last) < L.RECULL_M) return;

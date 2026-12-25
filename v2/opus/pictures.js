@@ -13,13 +13,18 @@ function unpack(url, pre) { if (worker === null) { worker = new Worker(URL.creat
 if (ON) {
   const load = THREE.TextureLoader.prototype.load
   THREE.TextureLoader.prototype.load = function (url, onLoad, onProgress, onError) {
-    return load.call(this, url, (t) => {
+    // (24 Dec) a picture that did not arrive stayed away until the page was loaded again. fetch (opus/again.js) asks for it until it comes, then the texture gets it after all; "not there" is an answer
+    const lost = (e) => { const full = this.manager.resolveURL((this.path || '') + url); pictures.lost = (pictures.lost || 0) + 1
+      fetch(full).then((r) => (r.ok ? r.blob() : Promise.reject(e))).then(() => { const im = new Image(); if (this.crossOrigin !== undefined) im.crossOrigin = this.crossOrigin
+        im.onload = () => { pictures.came = (pictures.came || 0) + 1; tex.image = im; tex.needsUpdate = true; ready(tex) }; im.onerror = () => { if (onError) onError(e) }; im.src = full }).catch(() => { if (onError) onError(e) }) }
+    const ready = (t) => {
       const im = t.image, go = () => { if (onLoad) onLoad(t) }
       if (!(im instanceof HTMLImageElement) || im.naturalWidth * im.naturalHeight < BIG) return go()
       t.version--; pictures.waiting++; const pre = t.premultiplyAlpha   // (not before it is ready)
       const end = () => { pictures.waiting--; t.needsUpdate = true; go() }
       unpack(new URL(im.currentSrc || im.src, location.href).href, pre).then((b) => { pictures.done++
         im.__ready = (x) => { im.__ready = null; setTimeout(() => { b[0].close(); b[1].close() }, 3000); if (x.premultiplyAlpha !== pre) return null; pictures.used++; return b[x.flipY ? 1 : 0] }; end() }, () => { pictures.failed++; end() })
-    }, onProgress, onError)
+    }
+    const tex = load.call(this, url, ready, onProgress, lost); return tex
   }
 }

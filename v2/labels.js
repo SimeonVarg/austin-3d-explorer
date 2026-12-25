@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { toLocal } from './geo.js';
 import { nameGone } from './opus/shapes-gone.js';
+import { rayHits, rayHitSoon } from './opus/pick.js';
 
 export const LABELS = {
   MAX: 26, MAX_PHONE: 12,              // names on screen at once
@@ -475,14 +476,22 @@ export class Labels {
     }
   }
   // a click on the canvas: the named building nearest the point the ray hits
-  pick(clientX, clientY) {
+  // (24 Dec, opus/pick.js: the houses are asked from near to far, and it stops at the first one; soon = a press of the mouse button: the page does not stand still meanwhile, the answer comes some pictures later; ?keep=clicks = as before)
+  pick(clientX, clientY, soon = false) {
     const r = this.canvas.getBoundingClientRect();
     this.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
-    const hits = this.ray.intersectObjects(this.pickRoots(), true).filter((h) => h.object.visible && !h.object.isInstancedMesh);
+    const ray = this.ray.ray.clone(), roots = this.pickRoots();
+    if (soon && rayHitSoon.on) {   // (only the last press counts, and a hand that already begins to drag wants no name any more)
+      if (this.turn === undefined) { this.turn = 0; this.canvas.addEventListener('pointerdown', () => { this.turn++; }, true); }
+      const turn = ++this.turn; const last = () => turn === this.turn; return void rayHitSoon(this.ray, roots, last).then((h) => { if (last()) this.picked(h === null ? [] : [h], ray); });
+    }
+    this.picked(rayHits(this.ray, roots), ray);
+  }
+  picked(hits, ray) {
     let p;
     if (hits.length) p = hits[0].point;
-    else { const o = this.ray.ray.origin, d = this.ray.ray.direction; if (d.y >= 0) return this.close(); const t = -o.y / d.y; p = o.clone().addScaledVector(d, t); }
+    else { const o = ray.origin, d = ray.direction; if (d.y >= 0) return this.close(); const t = -o.y / d.y; p = o.clone().addScaledVector(d, t); }
     let best = null, bd = LABELS.PICK_RADIUS_M;
     for (const it of this.items) { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d < bd) { bd = d; best = it; } }
     if (best) this.open(best); else this.close();

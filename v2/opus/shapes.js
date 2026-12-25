@@ -3,6 +3,7 @@
 // ?shapes=0 = the survey copies again.
 import {dressShape} from './shapes-dress.js'
 import {takeOut} from './shapes-gone.js'
+import {lowList, lower} from './shapes-low.js'
 // (cutShapes works between the steps of tiles.js: pace.js)
 let list = null
 
@@ -19,6 +20,8 @@ export async function addShapes(manifest, base, hide) {
   const byId = new Map(manifest.tiles.map((t) => [t.id, t])), low = manifest.tiles.filter((t) => (t.horizon || t.attachment || t.swim) && t.bounds)
   for (const [slug, s] of list) {
     if (!s.old.every((k) => manifest.buildings[k])) { console.warn('[shapes] not in this city:', slug); continue }
+    // an open roof or open site ("solid": false in its spec) carries no map id, so the outline of the old house kept its height and one bumped into an invisible house under the roof: outline flat, plain block hidden
+    if (!s.parts && !s.map_ids?.length) { const ids = s.old.flatMap((k) => manifest.buildings[k].map_ids || []); if (ids.length) { manifest.buildings['open-' + slug] = {map_ids: ids, top: .01}; hide?.(ids) } }
     // the plain block under it now follows the new model: it is hidden while the model is there and comes back if the model cannot load
     for (const k of s.old) manifest.buildings[k] = {...manifest.buildings[k], map_ids: []}
     for (const [id, ids] of Object.entries(s.cut)) { const t = byId.get(id); if (t) { (t.shapeCut ||= []).push(...ids); if (t.lod1 && t.bytes && !t.coatOff) { t.coatOff = true; t.bytes = [t.bytes[0] + 1, ...t.bytes.slice(1)] } } } // coatOff: the tile's far copy still holds the old building, so tiles.js must see it as out of date and keep the full tile
@@ -31,6 +34,7 @@ export async function addShapes(manifest, base, hide) {
     else manifest.buildings['shape-' + slug] = {tile: 'shape_' + slug, map_ids: s.map_ids, name: s.name, model: 'photo', x: (x0 + x1) / 2, z: (z0 + z1) / 2, top: s.top}
     manifest.tiles.push({id: 'shape_' + slug, lod0: 'opus/shapes/' + slug + (s.gz ? '.glb.gz' : '.glb'), bounds: s.bounds, buildings: s.parts ? s.parts.map((_, i) => 'shape-' + slug + '-' + i) : ['shape-' + slug], bytes: [s.bytes, 0], localRange: s.range, shape: true})
   }
+  await lowList(manifest, base)
 }
 
 const inside = (P, x, z) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [a, b] = P[i], [c, d] = P[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) r = !r } return r }
@@ -45,6 +49,7 @@ export function cutShapes(obj, def, THREE) { for (const _ of cutting(obj, def, T
 // (the same in small steps: tiles.js lets a picture come between two of them)
 export function* cutting(obj, def, THREE) {
   if (def.shape) { dressShape(obj, THREE, def.id); yield }
+  if (def.low || def.lowFoot) yield* lower(obj, def)          // old buildings that stood too high (heights.json)
   if (!def.shapeCut && !def.shapeFoot) return
   const drop = new Set(def.shapeCut || []), all = def.shapeFoot || []
   obj.updateMatrixWorld(true)

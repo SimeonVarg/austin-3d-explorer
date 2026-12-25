@@ -109,6 +109,7 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
     <li>The recommendations box opens your own email app. Nothing is sent from the page itself.</li>
     <li>If you import your schedule from a calendar link, your browser reads that link straight from the calendar's own server.</li>
     <li>Like every website, the servers that deliver the page see your IP address: the host (Vercel), GitHub Pages (parts of the 3D map), the map tile server (OpenFreeMap) and the code library server (unpkg).</li>
+    <li>Live buses: this site's own server (at Vercel) gets the public bus files from data.texas.gov and passes them on, so data.texas.gov does not see you. If our server does not answer, your browser asks data.texas.gov itself, and then data.texas.gov and its file store at Amazon see your IP address and the name of this site. Either way everyone gets the same files. Nobody is told your home, your stop or your class.</li>
     <li>There are no accounts and no sign-in.</li>
   </ul>
 
@@ -181,7 +182,7 @@ footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--line);color:v
 </main>
 <script>
 // Opened from the 3D map (terms.html?3d): "back" leads there, not to the older flat map.
-if (/[?&]3d(&|$)/.test(location.search)) document.querySelectorAll('a[href="./"]').forEach(function (a) { a.href = './v2/'; });
+if (/[?&]3d(&|$)/.test(location.search)) document.querySelectorAll('a[href="./"]').forEach(function (a) { a.href = /\.github\.io$/.test(location.hostname) ? './v2/' : '/v3/'; });
 </script>
 <script>
 // The contact address is put together here, at run time, so the page source never holds it in the

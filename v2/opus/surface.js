@@ -62,7 +62,8 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     const [tone, m, far] = await Promise.all([picture('tone.webp'), fetch(DIR + 'ground/marks.bin.gz').then(unzip), Q.get('opfar') === '0' ? null : picture('far.webp').catch(() => null)]);
     P.U.tTone.value = img(tone); P.U.toneBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); marks = { dv: new DataView(m.buffer, m.byteOffset, m.byteLength), at: d.marks };
     if (far) { U.opFar.value = img(far, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }); U.opFarBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); }
-    have = new Set(d.tiles); U.opOn.value = 1; kick(); redraw();
+    have = new Set(d.tiles); have.old = new Set(Q.get('islands') === '0' ? d.old : []);      // ?islands=0: the tiles in which small paved islands were still lawn (Dec 23)
+    U.opOn.value = 1; kick(); redraw();
     streetMarks(marks).then((m) => { if (m === marks) return; marks = m; for (const c of cells.values()) { c.tex?.dispose(); c.geo?.dispose(); } cells.clear(); for (const t of tiles.values()) t.stale = true; dirty = true; kick(); });
   })().catch((e) => console.warn('[opus surface]', e.message));
 
@@ -86,7 +87,7 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
   function cell(k) {
     const id = k.join('_'), c = cells.get(id); if (c) { c.used = tick; return c; } if (busy > 7) return null;
     const n = { id, x0: k[0] * S, z0: k[1] * S, tex: null, geo: null, used: tick }; cells.set(id, n); busy++;
-    picture(id + '.webp').then((b) => { n.tex = img(b, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    picture((have.old.has(id) ? 'before/' : '') + id + '.webp').then((b) => { n.tex = img(b, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
       const a = marks.at[id]; if (a) n.geo = P.geometry(marks.dv, a[0] * 12, a[1], n.x0, n.z0); }).catch((e) => { have.delete(id); if (!failed++) console.warn('[opus surface]', id, e.message); }).finally(() => { busy--; dirty = true; kick(); });
     return n;
   }
