@@ -44,7 +44,7 @@ function install() {
   };
   function reply({ buf, type }) {                        // a Response that hands over the buffer itself (a real one would copy it twice)
     const r = new Response(null, { status: 200, headers: { 'content-type': type, 'content-length': String(buf.byteLength) } });
-    r.arrayBuffer = async () => buf; r.blob = async () => new Blob([buf], { type }); r.text = async () => new TextDecoder().decode(buf);
+    r.packed = true; r.arrayBuffer = async () => buf; r.blob = async () => new Blob([buf], { type }); r.text = async () => new TextDecoder().decode(buf);
     r.json = async () => JSON.parse(new TextDecoder().decode(buf)); r.clone = () => reply({ buf: buf.slice(0), type });
     return r;
   }

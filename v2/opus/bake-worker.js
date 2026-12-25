@@ -1,6 +1,7 @@
 // The heavy work on a block of the city, away from the page's own thread (Claude Opus 5.6, 23 Dec). Not with ?bake=0; the page's half is bake.js.
 // in  { no, op, job, lent }: the lists in `job` lie in the buffers `lent`, which come here without a copy and go back with the answer
 // out { no, out, back, error }
+import './again.js';   // (24 Dec: a block behind a stalled connection is asked for on a second one. Before, a hung file kept its place in the queue for the whole visit)
 import { analyse, islands, boxes } from './walls-data.js';
 import { rules, finish, panesOf, spread } from './walls-rules.js';
 import { analyseMid } from './walls-mid-data.js';

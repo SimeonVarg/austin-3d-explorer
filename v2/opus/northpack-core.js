@@ -94,7 +94,7 @@ export function readIndex(json) {
       block.files.push(e); block.len += len; files.set(name, e); off += len;
     });
   }
-  return { files, heads, blocks, bases: json.bases && json.bases.length ? json.bases : ['./'] };
+  return { files, heads, blocks, bases: json.bases && json.bases.length ? json.bases : ['./'], spare: json.spare || null };
 }
 
 const TYPE = { glb: 'model/gltf-binary', jpg: 'image/jpeg', png: 'image/png', json: 'application/json' };
@@ -109,6 +109,7 @@ export const typeOf = (name) => TYPE[name.slice(name.lastIndexOf('.') + 1)] || '
 export function makeReader(index, indexUrl, opt = {}) {
   const KEEP = opt.keep ?? 256, TRIES = 3, doFetch = opt.fetch || ((u, o) => fetch(u, o)), bases = index.bases.map((b) => new URL(b, indexUrl).href);
   const stats = { files: 0, requests: 0, bytes: 0, cancelled: 0, failed: 0 }, kept = new Map(), whole = new Map();
+  const spare = index.spare && new URL(index.spare, indexUrl).href, two = spare && !opt.fetch && globalThis.__again?.lines ? globalThis.__again.lines() : null;   // (opus/again.js: a second address of the same files, for when the way to the first one stalls)
   let base = 0, noRange = 0;                                 // noRange: blocks in a row that only came as a whole pack (a browser or host without ranges)
 
   function get(name) {
@@ -151,14 +152,16 @@ export function makeReader(index, indexUrl, opt = {}) {
   async function range(b, from, signal) {
     if (whole.has(b.pack)) return cut(b, whole.get(b.pack));
     stats.requests++;
-    const r = await doFetch(`${from}${b.pack}?r=${b.off.toString(36)}-${b.len.toString(36)}`, { headers: { Range: `bytes=${b.off}-${b.off + b.len - 1}` }, signal, credentials: 'omit', cache: 'force-cache' });   // (a pack's name changes with its content: a kept copy is always right)
+    const file = `${b.pack}?r=${b.off.toString(36)}-${b.len.toString(36)}`, how = { headers: { Range: `bytes=${b.off}-${b.off + b.len - 1}` }, signal, credentials: 'omit', cache: 'force-cache' };   // (a pack's name changes with its content: a kept copy is always right)
+    let r, u = null;
+    if (two) ({ r, u } = await two((i, stop) => doFetch((i ? spare : from) + file, { ...how, signal: stop }), signal)); else r = await doFetch(from + file, how);
     if (r.status === 206) {
-      const u = new Uint8Array(await r.arrayBuffer()); stats.bytes += u.length;
+      u ||= new Uint8Array(await r.arrayBuffer()); stats.bytes += u.length;
       if (u.length !== b.len) throw new Error(`pack ${b.pack}: ${u.length} bytes, not ${b.len}`);
       noRange = 0; return u;
     }
     if (r.status !== 200) throw new Error('pack ' + b.pack + ' ' + r.status);
-    return cut(b, keepWhole(b.pack, r));                     // a server without ranges sends the whole pack
+    return cut(b, keepWhole(b.pack, u ? new Response(u) : r));                     // a server without ranges sends the whole pack
   }
   function all(b, from) {                                    // the last way: the whole pack, no range asked
     if (!whole.has(b.pack)) { stats.requests++; keepWhole(b.pack, doFetch(from + b.pack, { credentials: 'omit', cache: 'force-cache' })); }
@@ -188,7 +191,7 @@ export async function serve(indexUrl, send) {
   const running = new Map();
   return (m) => {
     if (m.cancel) { running.get(m.id)?.cancel(); running.delete(m.id); return; }
-    if (m.stats) { send({ id: m.id, stats: reader ? { ...reader.stats } : null }); return; }
+    if (m.stats) { send({ id: m.id, stats: reader ? { ...reader.stats, second: globalThis.__again?.second, won: globalThis.__again?.won } : null }); return; }
     const job = reader && reader.get(m.name); if (!job) { send({ id: m.id, none: true }); return; }
     running.set(m.id, job);
     job.promise.then((buf) => { if (running.delete(m.id)) send({ id: m.id, buf, type: typeOf(m.name) }); }, (e) => { if (running.delete(m.id)) send({ id: m.id, error: e.message }); });
