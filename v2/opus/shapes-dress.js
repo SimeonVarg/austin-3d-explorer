@@ -132,6 +132,10 @@ const red = new URLSearchParams(globalThis.location?.search ?? '').get('signred'
 function chain(m, key, fn) { const prev = m.onBeforeCompile, k = m.customProgramCacheKey.bind(m); m.onBeforeCompile = (s, r) => { prev && prev.call(m, s, r); fn(s) }; m.customProgramCacheKey = () => k() + key; m.needsUpdate = true }
 const never = (o) => Object.defineProperty(o, 'castShadow', {get: () => false, set() {}, configurable: true})   // a pane or a light throws no shadow
 
+// STRIPS (Dec 25): stone fins, posts and frames that are thinner than a dot far away made moving bands (the Bush building). A face that opus-proof/strips/mark.mjs marked
+// (_finish + 100) keeps at least DOTS dots of the screen, and gets darker in the same measure, on the finished colour (as the card's own edge smoothing does): as bright as before, but steady. The tens of the mark tell how much of the wall the strips cover and how deep they are. Near the camera nothing changes. ?strips=0 = before
+const SQ = new URLSearchParams(globalThis.location?.search ?? ''), STRIPS = SQ.get('strips') !== '0', sn = (k, d) => { const v = parseFloat(SQ.get(k)); return Number.isFinite(v) ? v : d }
+const DOTS = {value: 1}, BACK = {value: sn('stripback', .30)}, dots = () => { DOTS.value = innerHeight * Math.min(devicePixelRatio || 1, 2) / 2 }; let heard = false
 export function dressShape(obj, THREE, id) {
   const rooms = globalThis.__hours?.shopRooms?.(obj, THREE, id) ?? null            // after sunset: shop glass and lamps for modelled rooms (hours.js); by day null, nothing changes
   obj.traverse((o) => {
@@ -199,6 +203,17 @@ ${gm ? '' : '#include <aomap_fragment>'}`)
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif(vSkin>28.5&&vSkin<29.5)roughnessFactor=.13;')
           .replace('#include <aomap_fragment>', 'if(vSkin>28.5&&vSkin<29.5){reflectedLight.directSpecular*=.4;reflectedLight.indirectSpecular*=.4;}\n#include <aomap_fragment>')
       })
+      if (STRIPS && ONE && !heard) { heard = true; dots(); addEventListener('resize', dots) }
+      if (STRIPS && ONE) chain(m, '|shape-strips', (s) => { s.uniforms.shDots = DOTS; s.uniforms.shBack = BACK
+        s.vertexShader = 'uniform float shDots, shBack;\nflat varying vec3 vStrip;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+vStrip=vec3(1.);
+#ifdef position
+if(_finish>99.5){ float kind=floor((_finish-99.5)*.1), full=floor(kind/3.); vec3 p0=qAt(0).xyz, u=qAt(1).xyz-p0, v=qAt(2).xyz-p0; bool first=dot(u,u)<dot(v,v); vec3 w=first?u:v; int k=int(qK); float side=(first?(k&1)==1:k>1)?.5:-.5;
+  vec4 m=modelViewMatrix*vec4(transformed,1.), q=modelViewMatrix*vec4(w,0.), n=modelViewMatrix*vec4(cross(u,v),0.); float z=max(-m.z,.1), high=shDots; vec2 e=abs(q.xy+m.xy*(q.z/z))*projectionMatrix[1][1]/z*high; float wide=max(max(e.x,e.y),.001), grow=clamp(mix(${sn('stripdots', 2).toFixed(2)},1.25,smoothstep(.6,1.25,wide))/wide,1.,24.); transformed+=w*side*(grow-1.);
+  float slant=abs(dot(m.xyz,q.xyz))*length(n.xyz)/max(abs(dot(m.xyz,n.xyz))*length(q.xyz),1e-9), flank=clamp((kind-3.*full)*.3*slant,0.,1.);
+  float own=max(1./grow,full>3.5?.5:full*.1+.05), all=own+(1.-own)*flank; if(grow>1.001){ vStrip=vec3(mix(mix(shBack,.6,flank),1.,own),all,(own+(1.-own)*flank*.6)/all); if(kind-3.*full>1.5)vStrip=vec3(vStrip.x,1.,vStrip.x); } }
+#endif`)
+        s.fragmentShader = 'flat varying vec3 vStrip;\n' + s.fragmentShader.replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb*=vStrip.x;'); m.userData.strips = true })
       // night, shop buildings: painted boards, letters and awnings (skin 10) between 2.4 and 6 m have sign lamps: vivid colours and white letters shine in their own colour, plain trim does not
       if (g.attributes._skin && rooms?.kind === 1) chain(m, '|shape-signs' + (rooms.pane ? '' : 'h'), (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   if(vSkin>9.5&&vSkin<10.5){ float y=cameraPosition.y-(vec4(vViewPosition,0.)*viewMatrix).y, a=max(vColor.r,max(vColor.g,vColor.b)), b=min(vColor.r,min(vColor.g,vColor.b)), w=max(smoothstep(.45,.75,(a-b)/max(a,.02))*smoothstep(.05,.16,a),smoothstep(.56,.66,b));

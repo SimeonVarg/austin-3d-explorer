@@ -227,7 +227,7 @@ export function program(p) {
       else if (c.each) { drop.push(c.name); top.push(`attribute vec4 q${c.name}0, q${c.name}1;`); names.push(`#define ${c.name} (qK < 1.5 ? (qK < .5 ? q${c.name}0.xy : q${c.name}0.zw) : (qK < 2.5 ? q${c.name}1.xy : q${c.name}1.zw))`) } }
   const a = top.join('\n') + '\n', b = names.join('\n') + '\n'
   // (the names are given just before main(): a function above it may use the same word for something of its own)
-  return { key: a + b, patch: (vs) => { for (const d of drop) vs = vs.replace(new RegExp('attribute\\s+\\w+\\s+' + d + '\\s*;', 'g'), ''); const i = vs.search(/void\s+main\s*\(/); if (i < 0) throw Error('light.js: no main'); return a + vs.slice(0, i) + b + vs.slice(i) } }
+  return { key: a + b, patch: (vs) => { for (const d of drop) vs = vs.replace(new RegExp('attribute\\s+\\w+\\s+' + d + '\\s*;', 'g'), ''); const i = vs.search(/void\s+main\s*\(/); if (i < 0) throw Error('light.js: no main'); return a + vs.slice(0, i) + b + (vs.includes('qAt(') ? 'vec4 qAt(int i) { return i < 1 ? qP0 : i < 2 ? qP1 : i < 3 ? qP2 : qP3; }\n' : '') + vs.slice(i) } }
 }
 function programHook(m, P, tex) { const prev = m.onBeforeCompile, key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => ''
   m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.vertexShader = P.patch(sh.vertexShader); if (tex) sh.uniforms.qT = { value: tex } }; m.customProgramCacheKey = () => key() + '|light' + P.key; m.needsUpdate = true }

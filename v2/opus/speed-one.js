@@ -72,6 +72,7 @@ export function one(E) {
   if (gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < WINDOW * 16) { WINDOW = 1024; MOST = WINDOW / STEP }   // (a Mac gives 16 KB: half as many buildings in a call; opus/warm.js changes its texts in the same way)
   const can = MD !== null && gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) >= WINDOW * 16 && gl.getExtension('EXT_color_buffer_float') !== null && speed.pins.length > 8
   const units = can ? [speed.pins.pop(), speed.pins.pop(), speed.pins.pop(), speed.pins.pop()] : [0, 0, 0, 0], c = { gl, state, unit: units[0], plain: () => { state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); state.pixelStorei(gl.UNPACK_ALIGNMENT, 1) } }
+  const WANT = new URLSearchParams(globalThis.location?.search ?? '').get('stripcover') !== '0', cover = () => WANT && !!gl.getContextAttributes()?.antialias   // (only where edges are smoothed: 4 samples in each dot. Asked late: main.js answers for the lens only after the start)
   // corners: 4 texels a record (x y z shade), 512 K records in a layer; places in the tables: 1 texel; other numbers: a quarter, 1, 3 or 5 texels
   const R = new Store(c, gl.RGBA16I, gl.RGBA_INTEGER, gl.SHORT, 4096, 512, 64 * 4), Nn = new Store(c, gl.RG16UI, gl.RG_INTEGER, gl.UNSIGNED_SHORT, 4096, 128, 64), Fl = new Store(c, gl.RGBA32F, gl.RGBA, gl.FLOAT, 1024, 256, 1), T = new Tables(c)
   const own = stats.one = { groupN: 0, buildings: 0, records: 0, enrolled: 0, enrolMs: 0, fillMs: 0, renewed: 0, calls: 0, kept: {}, store: () => [R, Nn, Fl].reduce((n, s) => n + s.layers * s.W * s.H * s.bytes, TW * T.H * 4), layers: () => [R.layers, Nn.layers, Fl.layers, T.H, R.used, Fl.used], groups: () => [...passes.values(), shade].map((p) => p.name + ': ' + p.groups.map((g) => g.name + ' ' + g.n + '/' + g.L.length).join(', ')) }
@@ -128,11 +129,14 @@ export function one(E) {
     const prev = m.onBeforeCompile, key = m.customProgramCacheKey, names = new Map(S.flats.map((f) => [f[0], f[1]]))
     j.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); let v = sh.vertexShader, f = sh.fragmentShader; const must = (a, b) => { if (!v.includes(a)) throw Error('not found: ' + a); v = v.split(a).join(b) }
       must('attribute float qK;', ''); must('attribute vec4 qP0, qP1, qP2, qP3;', ''); must(CORNER, 'qPk'); if (!shadow) { must('attribute vec2 qL;', ''); must('texelFetch(qT, ivec2(', 'texelFetch(qT, qO + ivec2(') } else if (v.includes('qT')) throw Error('a table in the shadow')
+      v = v.replace(/vec4 qAt\(int i\) \{[^\n]*\n/, `vec4 qAt(int i) { int t = (int(qj[gl_DrawID * ${STEP}].w) + gl_InstanceID) * 4 + i; return vec4(texelFetch(qR, ivec3(t & 4095, (t >> 12) & 511, t >> 21), 0)) * (1. / 32767.); }\n`)   // (strips: shapes-dress.js)
+      v = v.replace('high=shDots;', `high=qj[gl_DrawID * ${STEP} + 8].w;`)
       const left = new Set(names.keys()); v = v.replace(/attribute\s+(\w+)\s+([\w\s,]+);/g, (all, type, list) => { const L = list.split(',').map((x) => x.trim()); if (!L.every((x) => names.has(x) && SIZE[names.get(x)] === type)) return all; for (const x of L) left.delete(x); return `${type} ${L.join(', ')};` }); if (!shadow && left.size) throw Error('lists: ' + [...left])
       let i = body(v); v = top + v.slice(0, i) + load + v.slice(i)
       if (!shadow) { const pic = sh.uniforms.qT && sh.uniforms.qT.value; if (!pic || !pic.isTexture || pic.image.width !== WIDE) throw Error('no table'); S.pic = pic; f = f.replace(/uniform\s+float\s+uFade\s*;/, 'flat varying float uFade;')
         if (/uniform\s+int\s+sdCount\s*;/.test(f)) f = f.replace(/uniform\s+vec4\s+sdAt\[[^\]]*\]\s*;/, BLOCK + 'flat varying ivec2 qSd;').replace(/uniform\s+vec3\s+sdRgb\[[^\]]*\]\s*;/, '').replace(/uniform\s+int\s+sdCount\s*;/, '').replace(/\bsdAt\[(\w+)\]/g, 'qj[qSd.y + $1 * 2]').replace(/\bsdRgb\[(\w+)\]/g, 'qj[qSd.y + $1 * 2 + 1].xyz').replace(/\bsdCount\b/g, 'qSd.x')
         if (S.clear) { f = 'flat varying float qSide;\n' + f; i = body(f); f = f.slice(0, i) + '\n if (gl_FrontFacing == (qSide < 1.5)) discard;\n' + f.slice(i) } }   // (1 = only its inside, 2 = only its outside)
+      if (!shadow && cover()) f = f.replace('gl_FragColor.rgb*=vStrip.x;', '{ float a=vStrip.y*4., k=clamp(floor(a+.5),1.,4.); gl_FragColor=vec4(gl_FragColor.rgb*vStrip.z*(a<1.?.5+.5*a:min(a/k,1.5)),k*.25); }')
       j.holds = { fade: sh.uniforms.uFade || null, n: sh.uniforms.sdCount || null, at: sh.uniforms.sdAt || null, rgb: sh.uniforms.sdRgb || null }
       sh.vertexShader = v; sh.fragmentShader = f; ext.forEach((t, k) => { sh.uniforms['qR qN qF qT'.split(' ')[k]] = { value: t } }) }
     j.customProgramCacheKey = () => key.call(m) + '|one ' + speed.gen + ' ' + S.lists + (shadow ? ' s' : S.clear ? ' c' : ''); return j }
@@ -165,7 +169,7 @@ export function one(E) {
     try { d = make(jm, S.rs, p) } catch (e) { console.warn('[opus speed-one]', S.o.name, e.message) } if (d === null && w !== null && w.missed !== missed) { q.tick = w.tick; asked.set(q.key, w.tick); own.enrolMs += performance.now() - t; return 2 }
     q.jm = null; asked.delete(q.key); if (d === null) return no('no draw')
     S.page = T.put(S.pic); if (S.page === null) return no('no room in the tables'); wrap(); const h = jm.holds; q.fade = h.fade; if (h.n) { q.n = h.n; q.at = h.at; q.rgb = h.rgb }
-    let G = p.groups.find((G) => G.rs === S.rs && G.lists === S.lists && G.d !== null && fits(G.d.mr, d.mr)); if (G === undefined) p.groups.push(G = { name: S.m.name || S.o.name, rs: S.rs, lists: S.lists, jm, d, rep: S, n: 0, L: [], no: ++own.groupN, now: 0, i: 0, sum: 0, num: 0 }); else jm.dispose()
+    let G = p.groups.find((G) => G.rs === S.rs && G.lists === S.lists && G.d !== null && fits(G.d.mr, d.mr)); if (G === undefined) p.groups.push(G = { name: S.m.name || S.o.name, cover: cover() && S.o.material.userData.strips === true, rs: S.rs, lists: S.lists, jm, d, rep: S, n: 0, L: [], no: ++own.groupN, now: 0, i: 0, sum: 0, num: 0 }); else jm.dispose()
     G.n++; q.G = G; own.enrolMs += performance.now() - t; return 1 }
 
   // ── the block of numbers of all buildings of a pass
@@ -181,12 +185,14 @@ export function one(E) {
     D[t] = n11; D[t + 1] = n21; D[t + 2] = n31; D[t + 3] = S.r.at / 4; D[t + 4] = n12; D[t + 5] = n22; D[t + 6] = n32; D[t + 7] = S.f === null ? 0 : S.f.at; D[t + 8] = n13; D[t + 9] = n23; D[t + 10] = n33; D[t + 12] = a11 * b14 + a12 * b24 + a13 * b34 + a14; D[t + 13] = a21 * b14 + a22 * b24 + a23 * b34 + a24; D[t + 14] = a31 * b14 + a32 * b24 + a33 * b34 + a34
     D[t + 44] = D[t + 45] = D[t + 46] = 0; D[t + 47] = 1; if (q === null) return
     D[t + 11] = S.page.x; D[t + 15] = S.page.y; D[t + 16] = b11; D[t + 17] = b21; D[t + 18] = b31; D[t + 19] = q.fade === null ? 0 : q.fade.value; D[t + 20] = b12; D[t + 21] = b22; D[t + 22] = b32; D[t + 23] = 0; D[t + 24] = b13; D[t + 25] = b23; D[t + 26] = b33; D[t + 27] = 0; D[t + 28] = b14; D[t + 29] = b24; D[t + 30] = b34; D[t + 31] = side
+    D[t + 35] = tall   // (strips: half the height of this picture in dots)
     const t11 = n33 * n22 - n32 * n23, t12 = n32 * n13 - n33 * n12, t13 = n23 * n12 - n22 * n13, det = n11 * t11 + n21 * t12 + n31 * t13, z = det === 0 ? 0 : 1 / det
     D[t + 32] = t11 * z; D[t + 36] = (n31 * n23 - n33 * n21) * z; D[t + 40] = (n32 * n21 - n31 * n22) * z; D[t + 33] = t12 * z; D[t + 37] = (n33 * n11 - n31 * n13) * z; D[t + 41] = (n31 * n12 - n32 * n11) * z; D[t + 34] = t13 * z; D[t + 38] = (n21 * n13 - n23 * n11) * z; D[t + 42] = (n22 * n11 - n21 * n12) * z }
   // Which records of a part does this picture need? (light.js, CUT)  -> RA, RN: where they begin and how many; the number of such pieces
   const RA = new Int32Array(CUT.SIDES), RN = new Int32Array(CUT.SIDES), eye = { x: 0, y: 0, z: 0, k: 0, flat: 0 }, inv = new THREE.Matrix4(), at3 = new THREE.Vector3(); let RT = new Int32Array(3 * 4096)
   function stands(S) { const g = S.g; if (!g.boundingBox) g.computeBoundingBox(); S.hull = new THREE.Box3().copy(g.boundingBox).applyMatrix4(S.o.matrixWorld); S.back = Float64Array.from(inv.copy(S.o.matrixWorld).invert().elements); S.size = g.boundingBox.min.distanceTo(g.boundingBox.max) }
-  function look(p) { const [cam] = E.pass(), t = I.target(), high = t !== null ? t.height : gl.drawingBufferHeight, e = cam.matrixWorld.elements, P = cam.projectionMatrix.elements; eye.x = e[12]; eye.y = e[13]; eye.z = e[14]
+  let tall = 1
+  function look(p) { const [cam] = E.pass(), t = I.target(), high = t !== null ? t.height : gl.drawingBufferHeight, e = cam.matrixWorld.elements, P = cam.projectionMatrix.elements; tall = high / 2; eye.x = e[12]; eye.y = e[13]; eye.z = e[14]
     if (p === shade) { eye.flat = P[5] * high / 2 / CUT.SUN; eye.k = 0 } else { eye.flat = 0; eye.k = Math.abs(P[5]) * high / 2 * 1.2 / (p.mirror ? CUT.MIRROR : 1) } }   // (1.2: at the picture's edge things are larger than their distance says)
   function pieces(S) { const c = S.cuts; if (c === null || speed.cut === false) { RA[0] = 0; RN[0] = S.n; return S.n > 0 ? 1 : 0 }
     let k = eye.flat, x = 0, y = 0, z = 0, far = 0; const sun = k > 0; if (!sun) { const b = S.hull, i = b.min, a = b.max, dx = Math.max(i.x - eye.x, 0, eye.x - a.x), dy = Math.max(i.y - eye.y, 0, eye.y - a.y), dz = Math.max(i.z - eye.z, 0, eye.z - a.z); k = eye.k / Math.max(.5, Math.sqrt(dx * dx + dy * dy + dz * dz))
@@ -240,7 +246,8 @@ export function one(E) {
     try { if (G.rep !== null && (G.d = make(old, G.rs, p)) !== null && set(G)) return true; if (w !== null && w.missed !== missed) { G.tick = w.tick; if (shadow) w.shade = true; return false }
       G.jm = vary(shadow ? G.dm : S.o.material, S, shadow); if (shadow) G.jm.side = G.side; old.dispose(); G.rep = S; if ((G.d = make(G.jm, G.rs, p)) !== null && set(G)) return true; if (w !== null && w.missed !== missed) { G.tick = w.tick; if (shadow) w.shade = true; return false } } catch (e) { console.warn('[opus speed-one]', G.name, e.message) } no('lost'); return false }
   function textures() { const A = gl.TEXTURE_2D_ARRAY, z = gl.TEXTURE0; state.bindTexture(A, R.tex, z + units[0]); state.bindTexture(A, Nn.tex, z + units[1]); state.bindTexture(A, Fl.tex, z + units[2]); if (T.tex !== null) state.bindTexture(gl.TEXTURE_2D, T.tex, z + units[3]) }
-  function call(p, C) { bind(p, C.at); let n = 0; for (let i = 0; i < C.n; i++) n += p.sizes[C.from + i]; if (speed.trace !== null) speed.trace(JO, C.G); MD.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, six, 0, gl.UNSIGNED_SHORT, zero, 0, p.sizes, C.from, C.n); I.info.update(6, gl.TRIANGLES, n); own.calls++; stats.fast++ }
+  // (strips: a strip thinner than a dot covers only a part of the dot's samples, and what is behind it shows through: shapes-dress.js. ?stripcover=0 = it is made darker instead)
+  function call(p, C) { const part = C.G.cover === true; if (part) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); bind(p, C.at); let n = 0; for (let i = 0; i < C.n; i++) n += p.sizes[C.from + i]; if (speed.trace !== null) speed.trace(JO, C.G); MD.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, six, 0, gl.UNSIGNED_SHORT, zero, 0, p.sizes, C.from, C.n); I.info.update(6, gl.TRIANGLES, n); own.calls++; stats.fast++; if (part) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE) }
 
   // New parts find their group here: 3 ms each. A flight that comes to the river for the first time has 130 of them, 430 ms in one go. So opus/flow.js takes them
   // a few at a time (admit, before start), and the water's mirror takes only some in one picture: the others are in the next one.
