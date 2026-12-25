@@ -3,6 +3,22 @@
 <head>
   <meta charset="utf-8">
   <script>/* every path here is relative to this folder (/v3/, /v2/): make sure the address ends in a slash */ if (!location.pathname.endsWith("/") && !/\.html$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
+  <script>/* A START OVER A DEAD LINE (25 Dec). A browser gets all parts of the program over one connection. When that connection goes silent, the browser looks after it only if the page asks for
+     something new, and at the start nobody does: the loading screen stood at 0 % for more than two minutes. So: no part came for 11 s = ask for a small file on the same connection (every 10 s; this makes
+     the browser test the connection and open a new one). A part was lost, or nothing came for 40 s = load the page again, two times at most. main.js says __came when all parts are here. */
+    (function () {
+      var KEY = "city-start-again", last = Date.now(), asked = 0, tries = 9, over = false, timer;
+      try { tries = +sessionStorage.getItem(KEY) || 0; } catch (e) {}
+      function again() { if (over || window.__came || tries > 1) return; try { sessionStorage.setItem(KEY, tries + 1); } catch (e) { return; } over = true; setTimeout(function () { location.reload(); }, 1000); }
+      addEventListener("error", function (e) { var s = e.target; if (s && s.tagName === "SCRIPT" && /\/main\.js/.test(s.src)) again(); }, true);
+      try { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { if (!/[?&]line=/.test(e.name)) last = Date.now(); }); }).observe({ entryTypes: ["resource"] }); } catch (e) { return; }
+      timer = setInterval(function () {
+        if (window.__came || over) { clearInterval(timer); if (window.__came) try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+        var now = Date.now(); if (document.hidden) { last = now; return; }
+        if (now - last > 11000 && now - asked > 10000) { asked = now; window.fetch("./opus/best.js?line=" + now, { cache: "no-store" }).catch(function () {}); }
+        if (now - last > 40000) again();
+      }, 1000);
+    })();</script>
   <script src="./opus/best.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Austin 3D Explorer</title>

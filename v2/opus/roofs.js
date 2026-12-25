@@ -22,8 +22,8 @@ const pool = []; let next = 1; const waiting = new Map();   // two workers: the 
 function run(msg) {
   if (!pool.length) for (let i = 0, n = (navigator.hardwareConcurrency || 4) > 5 ? 2 : 1; i < n; i++) {
     const w = new Worker(new URL('./roofs-worker.js', import.meta.url), { type: 'module' }); w.load = 0; pool.push(w);
-    w.onmessage = (e) => { w.load--; const j = waiting.get(e.data.id); waiting.delete(e.data.id); if (e.data.error) j.reject(new Error(e.data.error)); else j.resolve(e.data.out); };
-    w.onerror = (e) => { w.load = 0; for (const [id, j] of waiting) if (j.w === w) { waiting.delete(id); j.reject(new Error(e.message || 'worker')); } };
+    w.onmessage = (e) => { w.heard = true; w.load--; const j = waiting.get(e.data.id); waiting.delete(e.data.id); if (e.data.error) j.reject(new Error(e.data.error)); else j.resolve(e.data.out); };
+    w.onerror = (e) => { w.load = 0; if (!w.heard && pool.includes(w)) pool.splice(pool.indexOf(w), 1); /* (it did not start: the next tile starts a new one) */ for (const [id, j] of waiting) if (j.w === w) { waiting.delete(id); j.reject(new Error(e.message || 'worker')); } };
   }
   return new Promise((resolve, reject) => { const id = next++, w = pool.reduce((a, b) => (b.load < a.load ? b : a)); w.load++; waiting.set(id, { resolve, reject, w }); w.postMessage({ id, msg }); });
 }
