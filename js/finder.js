@@ -246,7 +246,7 @@ const FINDER = {
     sources: (asOf) => 'Walking: OpenStreetMap paths (' + (asOf || 'snapshot') +
       '), at a brisk to slow pace, with traffic lights and stairs counted, to the bus stop too. Buses: CapMetro timetable. The list counts one ride, no transfers, on class days (weekday mornings), and only where the bus beats walking by 3 minutes; live times appear under a home you select. ' +
       'Majors: the 2026–27 catalog’s first three years, with the rooms those courses used in Fall 2026. ' +
-      (/\/v2\//.test(location.pathname) ? '' : 'Riverside has no 3D buildings yet, but its pins and colours are accurate.'),   // (v2 has them)
+      (/\/v[23]\//.test(location.pathname) ? '' : 'Riverside has no 3D buildings yet, but its pins and colours are accurate.'),   // (v2 has them)
     pinLabel: (n, name, t) => '#' + n + ' ' + name + ', ' + t + ' minutes',
   },
 };
@@ -367,12 +367,14 @@ function boot() {
 
   // The app flies on W A S D and friends; typing a major must not fly the
   // camera (controls.js ignores INPUT targets, this covers the buttons too).
+  // (24 Dec) But a button does nothing with these letters: after a click on Bus the city must still fly.
+  const steers = (e) => /^Key[WASDQE]$/.test(e.code) && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   for (const n of [root, tray]) {
     n.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); if (closeImport()) return e.stopPropagation(); if (S.selected) select(null); else setView('pill', true); }
-      e.stopPropagation();
+      if (!steers(e)) e.stopPropagation();
     });
-    n.addEventListener('keyup', (e) => e.stopPropagation());
+    n.addEventListener('keyup', (e) => { if (!steers(e)) e.stopPropagation(); });
   }
 
   // Walk / Bus / Either is a radio group: the arrow keys move between its buttons (I13).
@@ -488,12 +490,14 @@ function boot() {
       return r.json();
     });
   }
+  // A part that did not arrive is asked for again, under a new address (v2/opus/again.js; the old map has none: as before). One lost file used to close the finder for the whole visit.
+  const bring = (part, file) => (globalThis.__bring ? globalThis.__bring(part, '../js/' + file) : part());
   function ensureLoaded() {
     if (S.loading) return S.loading;
     status(C.loading);
     S.loading = Promise.all([getJSON(FINDER.data.homes), getJSON(FINDER.data.majors),
       getJSON(FINDER.data.transit), getJSON(FINDER.data.graph),
-      import('./finder-core.js'), import('./walkgraph.js')])
+      bring(() => import('./finder-core.js'), 'finder-core.js'), bring(() => import('./walkgraph.js'), 'walkgraph.js')])
       .then(([homes, majors, transit, raw, coreMod, graphMod]) => {
         core = coreMod; decodeWalkGraph = graphMod.decodeWalkGraph;
         if (S.pendingSchedule) { const w = S.pendingSchedule; S.pendingSchedule = null; useSchedule(w.s); }
@@ -513,7 +517,7 @@ function boot() {
         // A schedule saved on an earlier visit: bring the import (and with it
         // the egress guard) up now so the restored schedule can rank homes.
         if (hasSavedSchedule()) ensureImport();
-        recompute();
+        return recompute();
       })
       .catch((e) => { S.failed = true; status(C.loadFail, true); console.warn('[finder]', e); });
     return S.loading;
@@ -633,11 +637,11 @@ function boot() {
   }
   function ensureBus() {
     if (!FINDER.bus.rank || S.busLoad || S.mode === 'walk' || !S.loaded) return;
-    S.busLoad = Promise.all([import('./finder-bus.js'), import('./finder-live.js').then(m => m.loadBus())])
+    S.busLoad = Promise.all([bring(() => import('./finder-bus.js'), 'finder-bus.js'), bring(() => import('./finder-live.js'), 'finder-live.js').then(m => m.loadBus())])
       .then(([fb, L]) => {
         if (!L) return;
         S.fb = fb; S.slice = L.slice; S.busData = { slice: L.slice, cache: new Map() };
-        recompute();
+        return recompute();
       }).catch(() => {});
   }
   function timetableBus(T, trees, items) {
@@ -666,7 +670,30 @@ function boot() {
     return r.legs;
   }
 
-  function recompute() {
+  // (24 Dec) Another subject asks for up to 12 walking trees and 540 bus trips: 1.4 s in one go, and the city stood still.
+  // Now they are found between the pictures, one tree or one home at a time, and kept; answer() finds them all ready. A newer question stops the older one.
+  let question = 0;
+  async function recompute() {
+    if (!S.loaded) return;
+    const mine = ++question; let since = performance.now();
+    const turn = async () => {
+      if (performance.now() - since < 8) return false;
+      await new Promise((go) => { const t = setTimeout(go, 300); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); }, 0)); });
+      since = performance.now(); return mine !== question;
+    };
+    const asked = S.schedule && !S.preferMajor ? S.schedule : (S.majors.find(x => x.id === S.majorId) || { b: FINDER.defaultTargets }).b;
+    for (const t of core.normaliseTargets(asked, () => true).targets) { core.buildingTree(S.G, t.code); if (await turn()) return; }
+    if (S.busData && S.fb && S.mode !== 'walk') {
+      const T = currentTargets(), trees = T.targets.map(t => core.buildingTree(S.G, t.code));
+      for (const home of S.homes) {
+        const anchors = anchorsOf(home);
+        timetableBus(T, trees, [{ home, legs: trees.map(tree => ({ walk: anchors.length ? toMin(core.walkFrom(S.G, tree, anchors)) : null })) }]);
+        if (await turn()) return;
+      }
+    }
+    answer();
+  }
+  function answer() {
     if (!S.loaded) return;
     const T = currentTargets();
     S.basis = T.basis;
@@ -809,7 +836,7 @@ function boot() {
     const to = doorPoint(leg.code);
     if (!to) return;
     const from = [r.home.p[1], r.home.p[0]], homeId = r.home.id, code = leg.code;
-    Promise.all([import('./finder-live.js'), import('./finder-bus.js')]).then(([m, fb]) => {
+    Promise.all([bring(() => import('./finder-live.js'), 'finder-live.js'), bring(() => import('./finder-bus.js'), 'finder-bus.js')]).then(([m, fb]) => {
       if (S.liveStop) S.liveStop();
       S.fb = S.fb || fb;
       S.liveStop = box.isConnected ? m.watch(box, from, to, { code, el, onPlan: (o, slice) => onTrip(homeId, code, o, slice) }) : null;
@@ -1270,7 +1297,9 @@ function boot() {
     if (!on) { n.textContent = ''; return; }
     const T = window.TransitLive;
     if (T && !S.liveHeard) { S.liveHeard = true; T.on(() => { if (S.liveOn) renderLiveNote(liveRoutes()); }); }
-    n.textContent = !routes.length ? C.liveBusesNone : T && T.state().error ? C.liveBusesDown : C.liveBusesOn(routes) + ' ' + (S.credit || '');
+    // "not answering" = no bus is drawn: the feed failed, or its last file is too old. A timetable past its last day is no reason to say so: the buses still come.
+    const st = T && T.state(), down = !!st && !st.ok && !!(st.fetchedAt || (st.error && !/^timetable/.test(st.error)));
+    n.textContent = !routes.length ? C.liveBusesNone : down ? C.liveBusesDown : C.liveBusesOn(routes) + ' ' + (S.credit || '');
   }
   function syncLiveBuses() {
     if (!S.liveOn || !FINDER.liveBuses.available || S.view === 'pill' || !S.loaded) { stopLiveBuses(); return; }
@@ -1279,7 +1308,7 @@ function boot() {
     if (!routes.length) { if (S.liveH) S.liveH.set([]); return; }
     whenMap(() => {
       if (!S.liveOn || S.view === 'pill') return;
-      import('./finder-live.js').then(m => {
+      bring(() => import('./finder-live.js'), 'finder-live.js').then(m => {
         if (!S.liveOn || S.view === 'pill') return;
         if (!S.liveH) S.liveH = m.liveBuses(map());
         S.liveH.set(liveRoutes());

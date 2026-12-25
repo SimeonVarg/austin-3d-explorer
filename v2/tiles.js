@@ -60,6 +60,8 @@ import { light, reachAll, everywhere } from './opus/light.js';
 import { BAKE, blockFile, openBlock } from './opus/bake.js';
 
 const PQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+// Fronts, decks and pools drawn by hand over the OLD copy of a building (terracotta.js, court.js, podium.js, san-antonio.js): they stay away once that building has a new model (its number is cut out of the tile). ?oldfronts=1 = drawn again.
+const remade = (def, ...names) => PQ.get('oldfronts') !== '1' && names.every((n) => def.shapeCut?.includes((def.buildings || []).indexOf(n)));
 export const TILES = {
   MAX_DECODES: 2,
   // ...and this many while the loading screen is up (main.js sets rush): nothing is on screen that a slow frame could spoil.
@@ -314,6 +316,8 @@ export class TileStreamer {
     this.stats = { loaded: 0, aborted: 0, discarded: 0, disposed: 0, failed: 0, bytes: 0 };
     this.frustum = new THREE.Frustum(); this.m = new THREE.Matrix4(); this.box = new THREE.Box3();
     this.instant = false;            // true: tiles appear at once (pictures, the verify scripts' settled views)
+    this.quick = false;              // true: no fade, because one drawn picture takes longer than the fade (main.js cityMs): it only showed the block pale for one whole picture
+    this.parkMost = null;            // how many blocks out of sight stay on the card, when it is not PARK (main.js setCard: a slow card)
     this.far = FAR;                  // (the verify scripts turn FORCE inside the page: one load, both copies)
     this.rush = false;               // main.js: the loading screen is up (TILES.RUSH_DECODES)
   }
@@ -385,21 +389,36 @@ export class TileStreamer {
       const [x0, z0, x1, z1] = t.bounds, high = Math.max(0, ...(t.buildings || []).map((k) => Number(this.manifest.buildings?.[k]?.top) || 0));
       if (!s.mapIds.length && high < 6) continue;   // (a court or a wall without a plain box: comes by distance, as before)
       const size = Math.max(high, Math.min(x1 - x0, z1 - z0, (t.buildings || []).length > 1 ? 18 : 30)), reach = t.localRange || s.extra + TILES.LOAD_DISTANCE_M;
-      box.min.set(x0, 0, z0); box.max.set(x1, Math.max(high, 10), z1); let most = 0, first = -1;
+      box.min.set(x0, 0, z0); box.max.set(x1, Math.max(high, 10), z1); let most = 0, first = -1, last = -1;
       for (const v of views) {
         const flat = Math.hypot(Math.max(x0 - v.eye.x, 0, v.eye.x - x1), Math.max(z0 - v.eye.z, 0, v.eye.z - z1)); if (flat > reach) continue;
-        const big = size * px / Math.max(20, Math.hypot(flat, Math.max(0, v.eye.y - high))); if (big < least || big <= most && first >= 0) continue;
-        if (!v.seen.intersectsBox(box)) continue; if (first < 0) first = v.ms; most = big;
+        const big = size * px / Math.max(20, Math.hypot(flat, Math.max(0, v.eye.y - high))); if (big < least || !v.seen.intersectsBox(box)) continue;
+        if (first < 0) first = v.ms; last = v.ms; most = Math.max(most, big);
       }
-      if (first >= 0) { s.way = { first, px: most }; way.push(s); }
+      if (first >= 0) { s.way = { first, last, px: most }; way.push(s); }
     }
-    way.sort((a, b) => a.way.first - b.way.first || b.way.px - a.way.px); way.forEach((s, i) => { s.way.no = i; });
+    // Once the visible flight has its buildings, spend spare worker time
+    // on the destination. Never hold the loading screen for this second set.
+    if (BAKE.on && views.length && way.length) {
+      const eye = views[views.length - 1].eye;
+      for (const s of this.tiles.values()) {
+        if (s.way) continue;
+        const [x0,z0,x1,z1] = s.def.bounds;
+        const d = Math.hypot(Math.max(x0-eye.x,0,eye.x-x1),Math.max(0,eye.y-s.top),Math.max(z0-eye.z,0,eye.z-z1));
+        if (d > (s.def.localRange || TILES.LOAD_DISTANCE_M)) continue;
+        box.min.set(x0, 0, z0); box.max.set(x1, s.top, z1);
+        const visible = views[views.length - 1].seen.intersectsBox(box);
+        s.way = { first: Infinity, last: Infinity, px: (visible ? 10000 : 0) - d, arrival: true };
+        way.push(s);
+      }
+    }
+    way.sort((a, b) => a.way.first === b.way.first ? b.way.px - a.way.px : a.way.first - b.way.first); way.forEach((s, i) => { s.way.no = i; });
     this.way = way.length ? new Set(way) : null; this.wayOn = !!way.length; this.last = 0;
   }
   // the blocks of the flight that do not stand yet, in the order they are needed
-  // how many blocks at once in the flight: one while there is time enough, more when the next ones would come late (a busy or slow computer)
-  wayPace() { const t = performance.now() - (this.wayFrom || 0), left = this.wayLeft(), late = (lead, per) => left.some((s, i) => s.way.first - t < lead + (i + 1) * 1000 / per); return late(1500, 10) ? 5 : late(2500, 6) ? 2 : 1; }
-  wayLeft() { return this.way ? [...this.way].filter((s) => !(s.full || s.far) && ((s.failed || {}).lod0 || 0) < TILES.MAX_TRIES) : []; }
+  // (a block that the flight has passed before it came: it is behind the camera. It comes after every block that is still to be seen)
+  wayPast(s, t) { return !!this.wayFrom && !s.inView && s.way.last + 300 < t; }
+  wayLeft() { const t = performance.now() - this.wayFrom; return this.way ? [...this.way].filter((s) => !s.way.arrival && !(s.full || s.far) && ((s.failed || {}).lod0 || 0) < TILES.MAX_TRIES && !this.wayPast(s, t)) : []; }
 
   // Which copies of which tiles should be in memory now, from the camera position.
   //   want = 'lod0': the full model (and its far copy too, when it has one: in motion the far copy draws wherever its texel is
@@ -415,6 +434,13 @@ export class TileStreamer {
     let pool = this.districts?.at(cam) || this.tiles.values(); this.wayPool = null;
     if (this.way) {
       pool = new Set([...pool, ...this.way]);
+      // Release speculative work immediately on arrival or early cancellation.
+      // Let the normal distance check below keep only nearby blocks.
+      if (!this.wayOn) for (const s of this.way) {
+        if (!s.way.arrival) continue;
+        this.way.delete(s);
+        s.way = null;
+      }
       if (!this.wayOn) { let n = 0; for (const s of this.way) { if (++n > 8) break; this.way.delete(s); s.way = null; } if (!this.way.size) this.way = null; }   // (the flight is over: a few at a time go back to the plan by distance)
       if (this.way) this.wayPool = new Set([...(this.districts?.current || this.tiles.values()), ...this.way]);
     }
@@ -476,6 +502,7 @@ export class TileStreamer {
     if ((FAR.ON || PQ.get("north") === "1") && this.manifest) this.show();
     if (!this.manifest || now - this.last < TILES.UPDATE_EVERY_MS) return;
     this.last = now;
+    if (this.parkMost !== null && this.parked && this.parked.size > this.parkMost) this.unpark(6);
     const all = this.plan();
     this.plannedFor = this.camera.matrixWorld.elements.join(',');
     for (const s of all) {
@@ -487,7 +514,8 @@ export class TileStreamer {
     // queue: in view first, a tile with nothing on screen before one that only adds a copy, then nearest; the far copy (small) before the full model
     const queue = [];
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
-    const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) ? q.s.way.no : Infinity;
+    const flightTime = performance.now() - this.wayFrom;
+    const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) && !this.wayPast(q.s, flightTime) ? q.s.way.no : Infinity;
     queue.sort((a, b) => (this.wayOn && turn(a) !== turn(b) ? turn(a) - turn(b) : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
     this.wakes = 0;
     this.queue = queue; this.fill();
@@ -495,8 +523,15 @@ export class TileStreamer {
   // (the next block starts as soon as one is ready, not at the next plan: with 200 ms between two plans a third of the places stood empty)
   fill() {
     const queue = this.queue; let most = this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES;
-    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && (this.wayEnough ? this.wayEnough() : !this.wayLeft().length)) most = 0;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
-    if (BAKE.on) { BAKE.seen = !this.rush; const q = queue?.[0]?.s; if (BAKE.seen && this.wayOn && q) most = q.way && (!(q.full || q.far) || q.inView) ? this.wayPace() : 0; }   // (in the opening flight only the blocks it will see are made, a third less work beside it; the others as soon as it has arrived)
+    // Keep making progress on the destination when the first leg is covered.
+    // Leave most of the processor available to the shader compiler.
+    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && (this.wayEnough ? this.wayEnough() : !this.wayLeft().length)) most = 9;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
+    if (BAKE.on) {
+      BAKE.seen = !this.rush;
+      // Use the normal worker limit along the flight and at its destination.
+      // Keep spare capacity for rendering when only unrelated tiles remain.
+      if (BAKE.seen && this.wayOn && queue?.length && !queue[0].s.way) most = 2;
+    }
     while (queue && this.active < most && queue.length) { const { s, level } = queue.shift(); if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) this.start(s, level); }
   }
 
@@ -640,7 +675,7 @@ export class TileStreamer {
         const kinds = []; if (ONE_TILE) obj.traverse((o) => { if (o.isMesh && o.userData.kind) kinds.push(o); });
         for (const o of kinds) { const k = o.userData.kind; if (k === 'wall') wallNone(o); else if (k === 'pane') paneNone(o); else if (k === 'hand') midNone(o); }
         if(dining)obj.add(dining);
-        if(level!=='far' && PQ.get('decks')==='1' && s.def.id==='t_-2_0'){
+        if(level!=='far' && PQ.get('decks')==='1' && s.def.id==='t_-2_0' && !remade(s.def,'the-callaway-house','ion-austin')){
           const garden=await rooftops(THREE,obj);
           if(garden){openEdge(THREE,obj);obj.add(garden);}
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
@@ -651,12 +686,12 @@ export class TileStreamer {
             if(lobby)obj.add(lobby);
           }
         }
-        if(level!=='far' && PQ.get('hall')==='1' && s.def.id==='t_-1_1'){
+        if(level!=='far' && PQ.get('hall')==='1' && s.def.id==='t_-1_1' && !remade(s.def,'rowling-hall')){
           const courtyard=await rowling(THREE,obj);
           if(courtyard)obj.add(courtyard);
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
         }
-        if(level!=='far' && PQ.get('terracotta')==='1' && s.def.id==='t_-2_-1'){
+        if(level!=='far' && PQ.get('terracotta')==='1' && s.def.id==='t_-2_-1' && !remade(s.def,'2400-nueces')){
           const south=await nueces(THREE,s.def);
           if(south)obj.add(south);
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
@@ -670,7 +705,7 @@ export class TileStreamer {
           await verge(THREE,obj,s.def);
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
         }
-        if(level!=='far' && s.def.id==='t_-2_1' && PQ.get('sanantonio')==='1'){
+        if(level!=='far' && s.def.id==='t_-2_1' && PQ.get('sanantonio')==='1' && !remade(s.def,'union-on-san-antonio')){
           obj.add(await sanAntonio(THREE,obj));
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
         }
@@ -687,7 +722,14 @@ export class TileStreamer {
         obj.visible = false;
         if (!(s.fade && s.fade.phase === 'out')) { this.group.add(obj); this.show(); this.onAnimate(); }
       } catch (e) {
-        if (e.name !== 'AbortError') { this.stats.failed++; console.warn('[v2 tiles]', s.def.id, level, e.message); (s.failed ||= {})[level] = (s.failed[level] || 0) + 1; }
+        if (e.name !== 'AbortError') { this.stats.failed++; console.warn('[v2 tiles]', s.def.id, level, e.message); (s.failed ||= {})[level] = (s.failed[level] || 0) + 1;
+          // (24 Dec) the file itself did not arrive (not: is not there): after two tries the block was missing for the whole visit. Now it is asked for again after 1, 3 and 8 s, then every 20 s
+          if (mark.length === 1 && !/ 4\d\d$/.test(e.message)) { const n = (s.lost ||= {})[level] = (s.lost[level] || 0) + 1; s.failed[level] = TILES.MAX_TRIES;
+            const ask = () => { if (n > 3 && document.hidden) { setTimeout(ask, 20000); return; } // Send failed requests through the ordinary priority queue. After a
+              // network interruption hundreds of timers can fire on the same tick.
+              s.failed[level] = 0
+              if (this.wanted(s, level) && !s.jobs[level] && !s.parked) this.last = 0
+             }; setTimeout(ask, [1000, 3000, 8000][n - 1] || 20000); } }
       } finally {
         if (s.jobs[level] === job) { s.jobs[level] = null; this.active--; if (globalThis.__v2speed) this.fill(); }
         const Z = this.stats.stages ||= {}; for (let i = 1; i < mark.length; i++) { const z = Z[mark[i][0]] ||= [0, 0]; z[0]++; z[1] += mark[i][1] - mark[i - 1][1]; }
@@ -698,7 +740,7 @@ export class TileStreamer {
 
   // A tile has arrived: its extrusions fade out into the haze (OUT_MS), then the model replaces them and fades in (IN_MS).
   appear(s, now) {
-    if (this.instant || s.woken || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
+    if (this.instant || this.quick || s.woken || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
       s.fadeU.value = 0;
       this.add(s); this.onShow(s.mapIds, s.def); this.onChange(this);
       return;
@@ -713,18 +755,18 @@ export class TileStreamer {
       const F = s.fade;
       if (!F || !(s.full || s.far)) { this.fading.delete(s); continue; }
       if (F.phase === 'out') {
-        const k = TILES.FADE.OUT_MS > 0 ? Math.min(1, (now - F.t0) / TILES.FADE.OUT_MS) : 1;
+        const k = TILES.FADE.OUT_MS > 0 && !this.quick ? Math.min(1, (now - F.t0) / TILES.FADE.OUT_MS) : 1;
         this.onFade(s.mapIds, PEAK * smooth(k));
         if (k < 1 && !this.instant) continue;
         // swap: the extrusions are fully in the haze; the model takes their place, fully in the haze, and comes out of it
-        s.fadeU.value = PEAK;
+        s.fadeU.value = this.quick ? 0 : PEAK;
         this.add(s);
         this.onShow(s.mapIds, s.def);
         this.onFade(s.mapIds, 0);                 // (hidden now; reset so they come back unfaded if the tile is dropped)
         this.onChange(this);
         F.phase = 'in'; F.t0 = now;
       } else {
-        const k = TILES.FADE.IN_MS > 0 ? Math.min(1, (now - F.t0) / TILES.FADE.IN_MS) : 1;
+        const k = TILES.FADE.IN_MS > 0 && !this.quick ? Math.min(1, (now - F.t0) / TILES.FADE.IN_MS) : 1;
         s.fadeU.value = this.instant ? 0 : PEAK * (1 - smooth(k));
         if (k >= 1 || this.instant) { s.fadeU.value = 0; s.fade = null; this.fading.delete(s); }
       }
@@ -752,10 +794,17 @@ export class TileStreamer {
     if (PARK && shown && (s.full || s.far)) {
       const tris = (s.def.tris && s.def.tris[0]) || 20000; for (const o of [s.full, s.far]) if (o) o.visible = false;
       s.parked = { full: s.full, far: s.far, tris }; (this.parked ||= new Set()).add(s); this.parkedTris = (this.parkedTris || 0) + tris;
-      for (const p of this.parked) { if (this.parked.size <= PARK && this.parkedTris <= PARK_TRIS) break; this.parked.delete(p); this.parkedTris -= p.parked.tris; for (const o of [p.parked.full, p.parked.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; } p.parked = null; }
+      this.unpark();
     } else for (const o of [s.full, s.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; }
     s.full = s.far = null; this.note(s);
-    if (shown) { this.onHide(s.mapIds, s.def); this.onChange(this); }
+    // (24 Dec) a plain box that another standing model covers too stays hidden: until now it came back when the first of the two models went, and stood in the other one
+    if (shown) { const kept = new Set(); for (const o of this.tiles.values()) if (o !== s && o.obj && !(o.fade && o.fade.phase === 'out')) for (const id of o.mapIds) kept.add(id); const ids = s.mapIds.filter((id) => !kept.has(id)); this.stats.kept = (this.stats.kept || 0) + s.mapIds.length - ids.length; this.onHide(ids, s.def); this.onChange(this); }
+  }
+
+  // the oldest ones put aside go for good while there are too many (`most` of them at a time)
+  unpark(most = Infinity) {
+    const N = this.parkMost ?? PARK;
+    for (const p of this.parked) { if ((this.parked.size <= N && this.parkedTris <= PARK_TRIS) || most-- <= 0) break; this.parked.delete(p); this.parkedTris -= p.parked.tris; for (const o of [p.parked.full, p.parked.far]) if (o) { this.group.remove(o); disposeObject(o); this.stats.disposed++; } p.parked = null; }
   }
 
   summary() {

@@ -36,6 +36,54 @@ function askAgain(list) { let wait = 15e3
 
 const column = (a) => a.isInterleavedBufferAttribute ? { v: a.data.array, w: a.data.stride, o: a.offset, n: a.itemSize, norm: a.normalized } : { v: a.array, w: a.itemSize, o: 0, n: a.itemSize, norm: a.normalized }
 
+// (24 Dec, calm) The loops of sorted, different, words and packing are small functions of their own: the browser translates a function as a whole, once more for every loop in it that runs hot, for each of its two
+// translators and in each worker (opus-proof/calm/CALM.md). The sums and their order are the same, and so is every byte that comes out.
+function sizeOf(R, r4, S, w, o, u, N, T) {
+  const a = o + R[r4] * w, b = o + R[r4 + 1] * w, c = o + R[r4 + 2] * w, d = o + R[r4 + 3] * w
+  const ax = S[b] - S[a], ay = S[b + 1] - S[a + 1], az = S[b + 2] - S[a + 2], bx = S[c] - S[a], by = S[c + 1] - S[a + 1], bz = S[c + 2] - S[a + 2], cx = S[d] - S[b], cy = S[d + 1] - S[b + 1], cz = S[d + 2] - S[b + 2], dx = S[d] - S[c], dy = S[d + 1] - S[c + 1], dz = S[d + 2] - S[c + 2]
+  const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, x2 = cy * dz - cz * dy, y2 = cz * dx - cx * dz, z2 = cx * dy - cy * dx, l = Math.sqrt(x * x + y * y + z * z), area = (l + Math.sqrt(x2 * x2 + y2 * y2 + z2 * z2)) * .5 * u * u
+  const h = Math.sqrt(Math.max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz, cx * cx + cy * cy + cz * cz, dx * dx + dy * dy + dz * dz)) * u, t = h > 0 ? area / h : 0
+  const k = area > 0 ? Math.max(T / Math.max(t, 1e-6), Math.sqrt(T / area)) : 1e9; return k <= .0625 ? 0 : k >= 1e9 ? N - 1 : Math.min(N - 1, Math.max(0, Math.ceil(4 * (Math.log2(k) + 4))))
+}
+function sizeAndSide(r, R, S, w, o, u, N, T, key, seen, nx, wall) {
+  const r4 = r * 4; const a = o + R[r4] * w, b = o + R[r4 + 1] * w, c = o + R[r4 + 2] * w, d = o + R[r4 + 3] * w
+  const ax = S[b] - S[a], ay = S[b + 1] - S[a + 1], az = S[b + 2] - S[a + 2], bx = S[c] - S[a], by = S[c + 1] - S[a + 1], bz = S[c + 2] - S[a + 2], cx = S[d] - S[b], cy = S[d + 1] - S[b + 1], cz = S[d + 2] - S[b + 2], dx = S[d] - S[c], dy = S[d + 1] - S[c + 1], dz = S[d + 2] - S[c + 2]
+  const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, x2 = cy * dz - cz * dy, y2 = cz * dx - cx * dz, z2 = cx * dy - cy * dx, l = Math.sqrt(x * x + y * y + z * z), area = (l + Math.sqrt(x2 * x2 + y2 * y2 + z2 * z2)) * .5 * u * u
+  const h = Math.sqrt(Math.max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz, cx * cx + cy * cy + cz * cz, dx * dx + dy * dy + dz * dz)) * u, t = h > 0 ? area / h : 0
+  const k = area > 0 ? Math.max(T / Math.max(t, 1e-6), Math.sqrt(T / area)) : 1e9; key[r] = k <= .0625 ? 0 : k >= 1e9 ? N - 1 : Math.min(N - 1, Math.max(0, Math.ceil(4 * (Math.log2(k) + 4))))
+  const q = seen(r), f = l > 0 ? (q === 2 ? -1 : 1) / l : 0; nx[r * 3] = x * f; nx[r * 3 + 1] = y * f; nx[r * 3 + 2] = z * f; if ((q === 1 || q === 2) && Math.abs(y) < .1 * l) wall[((Math.round(Math.atan2(z * f, x * f) * 180 / Math.PI) % 90) + 90) % 90] += area
+}
+function sideOf(r, R, S, w, o, seen, nx, axis, wide, edge, key, N, count) {
+  const q = seen(r); let b = q === 0 ? 7 : 6
+  if (q === 1 || q === 2) for (let e = 0; e < 6; e++) if (nx[r * 3] * axis[e * 3] + nx[r * 3 + 1] * axis[e * 3 + 1] + nx[r * 3 + 2] * axis[e * 3 + 2] > .985) { b = e; break }   // (within 10 degrees)
+  if (b < 6) { const e = b * 3, g = Math.sqrt(Math.max(0, 1 - Math.min(1, nx[r * 3] * axis[e] + nx[r * 3 + 1] * axis[e + 1] + nx[r * 3 + 2] * axis[e + 2]) ** 2)); if (g > wide[b]) wide[b] = g; for (let k = 0; k < 4; k++) { const v = o + R[r * 4 + k] * w, m = (S[v] * axis[e] + S[v + 1] * axis[e + 1] + S[v + 2] * axis[e + 2]) / 32767; if (m < edge[b]) edge[b] = m } }
+  key[r] += b * N; count[key[r]]++
+}
+function always(n, key, more, count) { for (let r = 0; r < n; r++) { const k = key[r] + more; key[r] = k; count[k]++ } }
+function inOrder(n, go, key, out, R) {
+  for (let r = 0; r < n; r++) { const t = go[key[r]]++ * 4, f = r * 4; out[t] = R[f]; out[t + 1] = R[f + 1]; out[t + 2] = R[f + 2]; out[t + 3] = R[f + 3] }
+}
+function spot(S, o, m) { let h = 0x811c9dc5; for (let q = o, e = o + m; q < e; q++) { h = Math.imul(h ^ S[q], 0x01000193); h ^= h >>> 15 } return h }
+function sameRow(A, o, now, m) { for (let q = 0; q < m; q++) if (A[o + q] !== now[q]) return false; return true }
+function wider(H, size, m) { const at = new Int32Array(size).fill(-1); for (let i = 0; i < H.n; i++) { let t = spot(H.all, i * m, m) & (size - 1); while (at[t] >= 0) t = (t + 1) & (size - 1); at[t] = i } return at }
+function smallBytes(count, n, v, o, w, flip, sign, B) {
+  for (let q = 0; q < n; q++) byteRow(count, v, o + q, w, flip, sign, B, q)
+}
+function byteRow(count, v, f, w, flip, sign, B, t) { for (let i = 0; i < count; i++, f += w, t += 4) { const x = v[f] ^ flip; B[t] = sign && !x ? 1 : x } }
+function wholeRow(count, v, f, w, B, t) { for (let i = 0; i < count; i++, f += w, t += 4) { const x = v[f], b = x & 255; if (x !== b) return false; B[t] = b } return true }
+function placesIn(P, R, m, S, so, w) { for (let i = 0, t = 0; i < m; i++, t += 4) { const f = so + R[i] * w; P[t] = S[f]; P[t + 1] = S[f + 1]; P[t + 2] = S[f + 2] } }
+function shadesIn(P, R, m, A, ao, w) { for (let i = 0, t = 3; i < m; i++, t += 4) { const a = ao + R[i] * w; P[t] = Math.max(1, A[a] + 256 * A[a + 1]) - 32768 } }
+function addBits(A, W, by, V) { for (let i = 0; i < V; i++) A[i] |= W[i] << by }
+function looksOf(r, end, R, near, whole, X, Y, a, s) { const x = X.now, y = Y.now; for (; r < end; r++) { lookAt(R, r * 4, near, whole, x, y); a[r] = X.put(); s[r] = Y.put() } }
+function lookAt(R, r4, near, whole, x, y) { const i = R[r4], j = R[r4 + 1], k = R[r4 + 2], l = R[r4 + 3]
+  for (let e = 0, t = 0; e < near.length; e++, t += 4) { const W = near[e]; x[t] = W[i]; x[t + 1] = W[j]; x[t + 2] = W[k]; x[t + 3] = W[l] }
+  for (let t = 0; t < whole.length; t++) y[t] = whole[t][i] }
+function rowsIn(T, H, w, per, row) { const A = H.all; for (let i = 0, f = 0; i < H.n; i++) { let t = (row + Math.floor(i / per)) * WIDE + i % per * w; for (const e = f + w; f < e; f++) T[t++] = A[f] } }
+function eachCorner(F, n, fw, q0, R, A, o, w) { for (let r = 0, i = 0, g = q0; r < n; r++, i += 4, g += fw) for (let k = 0; k < 4; k++) { const f = o + R[i + k] * w, t = g + k * 2; F[t] = A[f]; F[t + 1] = A[f + 1] } }
+function middleRow(F, n, fw, t, A, f) { for (let r = 0; r < n; r++, t += fw, f += 4) F[t] = A[f] }
+function firstCorner(F, n, fw, t, R, A, o, w) { for (let r = 0, i = 0; r < n; r++, i += 4, t += fw) F[t] = A[o + R[i] * w] }
+function firsts(n, first, id, R) { for (let r = 0; r < n; r++) first[r] = id[R[r * 4]] }
+
 // Two triangles that follow each other and share an edge (in opposite direction, as neighbours on one side do) become one record
 // a b c d = the triangles a b c and c b d. A triangle alone becomes a b c c: its second half has no area and draws nothing.
 const after = (x, y, z, p, q) => x === p && y === q ? z : y === p && z === q ? x : z === p && x === q ? y : -1      // the third corner of x y z when it holds the edge p q
@@ -59,28 +107,21 @@ export const scaleStep = (k) => k <= .0625 ? 0 : Math.min(CUT.STEPS - 1, Math.ma
 export function sorted(R, p, unit, seen) {
   const n = R.length / 4, S = p.v, w = p.w, o = p.o, u = unit / 32767, key = new Uint16Array(n), N = CUT.STEPS, axis = new Float64Array(18), wide = new Float64Array(6), edge = new Float64Array(6).fill(1e9), T = CUT.TAU
   const nx = seen ? new Float32Array(n * 3) : null, wall = seen ? new Float64Array(90) : null; let turn = 0
-  for (let r = 0; r < n; r++) { const r4 = r * 4, a = o + R[r4] * w, b = o + R[r4 + 1] * w, c = o + R[r4 + 2] * w, d = o + R[r4 + 3] * w
-    const ax = S[b] - S[a], ay = S[b + 1] - S[a + 1], az = S[b + 2] - S[a + 2], bx = S[c] - S[a], by = S[c + 1] - S[a + 1], bz = S[c + 2] - S[a + 2], cx = S[d] - S[b], cy = S[d + 1] - S[b + 1], cz = S[d + 2] - S[b + 2], dx = S[d] - S[c], dy = S[d + 1] - S[c + 1], dz = S[d + 2] - S[c + 2]
-    const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, x2 = cy * dz - cz * dy, y2 = cz * dx - cx * dz, z2 = cx * dy - cy * dx, l = Math.sqrt(x * x + y * y + z * z), area = (l + Math.sqrt(x2 * x2 + y2 * y2 + z2 * z2)) * .5 * u * u
-    const h = Math.sqrt(Math.max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz, cx * cx + cy * cy + cz * cz, dx * dx + dy * dy + dz * dz)) * u, t = h > 0 ? area / h : 0
-    const k = area > 0 ? Math.max(T / Math.max(t, 1e-6), Math.sqrt(T / area)) : 1e9; key[r] = k <= .0625 ? 0 : k >= 1e9 ? N - 1 : Math.min(N - 1, Math.max(0, Math.ceil(4 * (Math.log2(k) + 4))))
-    if (seen) { const q = seen(r), f = l > 0 ? (q === 2 ? -1 : 1) / l : 0; nx[r * 3] = x * f; nx[r * 3 + 1] = y * f; nx[r * 3 + 2] = z * f; if ((q === 1 || q === 2) && Math.abs(y) < .1 * l) wall[((Math.round(Math.atan2(z * f, x * f) * 180 / Math.PI) % 90) + 90) % 90] += area } }
+  if (seen) for (let r = 0; r < n; r++) sizeAndSide(r, R, S, w, o, u, N, T, key, seen, nx, wall); else for (let r = 0; r < n; r++) key[r] = sizeOf(R, r * 4, S, w, o, u, N, T)
   const count = new Uint32Array(N * CUT.SIDES)
   if (seen) { for (let i = 1; i < 90; i++) if (wall[i] > wall[turn]) turn = i; const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180); axis.set([c, 0, s, -s, 0, c, -c, 0, -s, s, 0, -c, 0, 1, 0, 0, -1, 0])
-    for (let r = 0; r < n; r++) { const q = seen(r); let b = q === 0 ? 7 : 6
-      if (q === 1 || q === 2) for (let e = 0; e < 6; e++) if (nx[r * 3] * axis[e * 3] + nx[r * 3 + 1] * axis[e * 3 + 1] + nx[r * 3 + 2] * axis[e * 3 + 2] > .985) { b = e; break }   // (within 10 degrees)
-      if (b < 6) { const e = b * 3, g = Math.sqrt(Math.max(0, 1 - Math.min(1, nx[r * 3] * axis[e] + nx[r * 3 + 1] * axis[e + 1] + nx[r * 3 + 2] * axis[e + 2]) ** 2)); if (g > wide[b]) wide[b] = g; for (let k = 0; k < 4; k++) { const v = o + R[r * 4 + k] * w, m = (S[v] * axis[e] + S[v + 1] * axis[e + 1] + S[v + 2] * axis[e + 2]) / 32767; if (m < edge[b]) edge[b] = m } }
-      key[r] += b * N; count[key[r]]++ } }
-  else for (let r = 0; r < n; r++) { key[r] += 6 * N; count[key[r]]++ }
+    for (let r = 0; r < n; r++) sideOf(r, R, S, w, o, seen, nx, axis, wide, edge, key, N, count) }
+  else always(n, key, 6 * N, count)
   const at = new Uint32Array(CUT.SIDES + 1), sum = new Uint32Array(N * CUT.SIDES), go = new Uint32Array(N * CUT.SIDES); let all = 0
   for (let b = 0; b < CUT.SIDES; b++) { at[b] = all; for (let i = 0; i < N; i++) { go[b * N + i] = all; all += count[b * N + i]; sum[b * N + i] = all - at[b] } } at[CUT.SIDES] = all
-  const out = new Uint32Array(n * 4); for (let r = 0; r < n; r++) { const t = go[key[r]]++ * 4, f = r * 4; out[t] = R[f]; out[t + 1] = R[f + 1]; out[t + 2] = R[f + 2]; out[t + 3] = R[f + 3] }
+  const out = new Uint32Array(n * 4); inOrder(n, go, key, out, R)
   return { R: out, cuts: { at, sum, axis, edge, wide } }
 }
 // Compared as plain bytes: one loop for all number types is compiled once and runs fast.
 const raw = (v) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
 // is every value the same in all four corners of a record? (sw, so, s: bytes from corner to corner, the first one, how many)
-function steady(S, sw, so, R, s) { for (let r = 0; r < R.length; r += 4) { const a = so + R[r] * sw, b = so + R[r + 1] * sw, c = so + R[r + 2] * sw, d = so + R[r + 3] * sw; for (let q = 0; q < s; q++) { const v = S[a + q]; if (v !== S[b + q] || v !== S[c + q] || v !== S[d + q]) return false } } return true }
+function steady(S, sw, so, R, s) { for (let r = 0; r < R.length; r += 4) if (!sameFour(S, so + R[r] * sw, so + R[r + 1] * sw, so + R[r + 2] * sw, so + R[r + 3] * sw, s)) return false; return true }
+function sameFour(S, a, b, c, d, s) { for (let q = 0; q < s; q++) { const v = S[a + q]; if (v !== S[b + q] || v !== S[c + q] || v !== S[d + q]) return false } return true }
 // the middle of the window pane each record belongs to (glass.js gives every corner its way from there): the same for all four corners
 function middles(P, S, sw, so, R, n, unit) { const A = new Float32Array(n * 4); let far = 0; const x = (i) => i < -32767 ? -1 : i / 32767
   for (let r = 0; r < n; r++) { for (let q = 0; q < 3; q++) { const m = x(P[r * 16 + q]) - S[so + R[r * 4] * sw + q]; A[r * 4 + q] = m; for (let k = 1; k < 4; k++) { const e = x(P[r * 16 + k * 4 + q]) - S[so + R[r * 4 + k] * sw + q] - m; if (e > far) far = e; else if (-e > far) far = -e } }
@@ -100,20 +141,19 @@ function room(THREE, data, rows) {                                        // -> 
 // a list of different rows of m words: put() gives the number of the row that is in `now`
 function different(m) {
   const now = new Uint32Array(m), H = { now, n: 0, all: new Uint32Array(m * 256) }; let at = new Int32Array(1024).fill(-1)
-  const spot = (S, o) => { let h = 0x811c9dc5; for (let q = 0; q < m; q++) { h = Math.imul(h ^ S[o + q], 0x01000193); h ^= h >>> 15 } return h & (at.length - 1) }
-  H.put = () => { let s = spot(now, 0)
-    for (let i; (i = at[s]) >= 0; s = (s + 1) & (at.length - 1)) { let q = 0; while (q < m && H.all[i * m + q] === now[q]) q++; if (q === m) return i }
+  H.put = () => { let s = spot(now, 0, m) & (at.length - 1)
+    for (let i; (i = at[s]) >= 0; s = (s + 1) & (at.length - 1)) if (sameRow(H.all, i * m, now, m)) return i
     if ((H.n + 1) * m > H.all.length) { const b = new Uint32Array(H.all.length * 2); b.set(H.all); H.all = b }
     H.all.set(now, H.n * m); at[s] = H.n++
-    if (H.n * 2 > at.length) { at = new Int32Array(at.length * 2).fill(-1); for (let i = 0; i < H.n; i++) { let t = spot(H.all, i * m); while (at[t] >= 0) t = (t + 1) & (at.length - 1); at[t] = i } }
+    if (H.n * 2 > at.length) at = wider(H, at.length * 2, m)
     return H.n - 1 }
   return H
 }
 // the up to four small numbers of every corner together in one 32 bit word, or null when they are something else (signed ones: + 128)
 function words(c, count) { const W = new Uint32Array(count), B = new Uint8Array(W.buffer), n = c.n, sign = c.v instanceof Int8Array && c.norm
-  if (sign || c.v instanceof Uint8Array) { const v = raw(c.v), flip = sign ? 128 : 0; for (let i = 0; i < count; i++) for (let q = 0; q < n; q++) { const x = v[c.o + i * c.w + q] ^ flip; B[i * 4 + q] = sign && !x ? 1 : x }; return W }
+  if (sign || c.v instanceof Uint8Array) { const v = raw(c.v), flip = sign ? 128 : 0; smallBytes(count, n, v, c.o, c.w, flip, sign, B); return W }
   if (!(c.v instanceof Float32Array)) return null
-  const v = c.v; for (let i = 0; i < count; i++) for (let q = 0; q < n; q++) { const x = v[c.o + i * c.w + q], b = x & 255; if (x !== b) return null; B[i * 4 + q] = b }
+  const v = c.v; for (let q = 0; q < n; q++) if (!wholeRow(count, v, c.o + q, c.w, B, q)) return null
   return W }
 // a wall's skin has a part after the point (25.82: the stands of a stadium): the whole number in one byte, the hundredths in the next
 function hundredths(c, count, surface) { const v = c.v, W = new Uint32Array(count), H = new Uint32Array(count); for (let i = 0; i < count; i++) { const x = +v[c.o + i * c.w], a = Math.floor(x + 1e-4), b = Math.round((x - a) * 100); if (!(a >= 0 && a < 256) || Math.abs(a + b / 100 - x) > 1e-3) return null; W[i] = a; H[i] = Math.max(0, b) } surface.push({ name: '_skin100', n: 1, W: H, as: 'whole' }); return W }
@@ -134,7 +174,7 @@ function* packing(g, unit = 1, form = '') {   // form 'glass' or 'opaque': the s
   const { position: p, normal: m, _ao: o } = C, V = at.position.count
   if (p.n !== 3 || !(p.v instanceof Int16Array) || !p.norm || !m || m.n !== 3 || !(m.v instanceof Int8Array) || !m.norm || o && (o.n !== 2 || !(o.v instanceof Uint8Array) || !o.norm)) return { no: 'other number types' }
   const own = records(ix); yield; const cut = CUT.TAU > 0 ? sorted(own, p, unit, null) : null; yield; const  R = cut ? cut.R : own, n = R.length / 4, P = new Int16Array(n * 16), corner = [], surface = [], flat = []
-  { const S = p.v, A = o?.v; for (let i = 0; i < n * 4; i++) { const v = R[i], f = p.o + v * p.w, t = i * 4; P[t] = S[f]; P[t + 1] = S[f + 1]; P[t + 2] = S[f + 2]; if (A) { const a = o.o + v * o.w; P[t + 3] = Math.max(1, A[a] + 256 * A[a + 1]) - 32768 } } }
+  placesIn(P, R, n * 4, p.v, p.o, p.w); if (o) shadesIn(P, R, n * 4, o.v, o.o, o.w)
   for (const k of Object.keys(C)) { if (k === 'position' || k === '_ao') continue; yield
     const c = C[k], W = form === 'glass' && k === 'twA' ? null : form === 'opaque' && k === '_skin' ? hundredths(c, V, surface) : words(c, V)
     if (W) (k === 'normal' || form === 'opaque' && k === 'twW' || !alike(W, R) ? corner : surface).push({ name: k, n: c.n, W, as: c.v instanceof Int8Array ? 'sign' : c.norm ? 'part' : 'whole' })
@@ -147,20 +187,16 @@ function* packing(g, unit = 1, form = '') {   // form 'glass' or 'opaque': the s
   corner.sort((a, b) => (b.name === 'normal') - (a.name === 'normal') || (a.name < b.name ? -1 : 1)); surface.sort((a, b) => a.name < b.name ? -1 : 1); flat.sort((a, b) => a.name < b.name ? -1 : 1)   // (always the same order: the same kind of wall is then the same program, whatever order its file has)
   let sw = 0; for (const c of [...surface].sort((a, b) => b.n - a.n)) { let t = 0; while (surface.reduce((s, e) => s + (e.t === t ? e.n : 0), 0) + c.n > 4) t++; c.q = surface.reduce((s, e) => s + (e.t === t ? e.n : 0), 0); c.t = t; sw = Math.max(sw, t + 1) }
   const cw = corner.length * 4, X = different(cw), Y = different(Math.max(1, sw)), L = new Uint16Array(n * 2), across = Math.floor(WIDE / cw), over = Math.floor(WIDE / Math.max(1, sw)), a = new Uint32Array(n), s = new Uint32Array(n)
-  const near = corner.map((c) => c.W), whole = Array.from({ length: sw }, (_, t) => { const A = new Uint32Array(V); for (const c of surface) if (c.t === t) { const W = c.W, by = c.q * 8; for (let i = 0; i < V; i++) A[i] |= W[i] << by } return A })
-  for (let r = 0; r < n; r++) { const r4 = r * 4; if (r % 4096 === 0) yield
-    for (let e = 0; e < near.length; e++) { const W = near[e], t = e * 4; X.now[t] = W[R[r4]]; X.now[t + 1] = W[R[r4 + 1]]; X.now[t + 2] = W[R[r4 + 2]]; X.now[t + 3] = W[R[r4 + 3]] }
-    for (let t = 0; t < sw; t++) Y.now[t] = whole[t][R[r4]]
-    a[r] = X.put(); s[r] = Y.put() }
+  const near = corner.map((c) => c.W), whole = Array.from({ length: sw }, (_, t) => { const A = new Uint32Array(V); for (const c of surface) if (c.t === t) { const W = c.W, by = c.q * 8; addBits(A, W, by, V) } return A })
+  for (let r = 0; r < n; r += 4096) { yield; looksOf(r, Math.min(n, r + 4096), R, near, whole, X, Y, a, s) }
   yield; const top = Math.ceil(Y.n / over), rows = top + Math.ceil(X.n / across); if (top * over > 65536 || rows * across > 65536 || rows > 2048) return { no: 'too many different looks' }
-  const T = new Uint32Array(rows * WIDE), part = (H, w, per, row) => { for (let i = 0; i < H.n; i++) T.set(H.all.subarray(i * w, i * w + w), (row + Math.floor(i / per)) * WIDE + i % per * w) }
-  part(Y, Math.max(1, sw), over, 0); part(X, cw, across, top)
+  const T = new Uint32Array(rows * WIDE)
+  rowsIn(T, Y, Math.max(1, sw), over, 0); rowsIn(T, X, cw, across, top)
   yield; let F = null; const fw = flat.reduce((z, c) => z + c.n, 0)
   if (fw) { F = new Float32Array(n * fw); let q0 = 0; for (const c of flat) { c.at = q0
-    if (c.each) for (let r = 0; r < n; r++) for (let k = 0; k < 4; k++) { const f = c.o + R[r * 4 + k] * c.w, t = r * fw + q0 + k * 2; F[t] = c.A[f]; F[t + 1] = c.A[f + 1] }
-    else for (let r = 0; r < n; r++) { const f = c.middle ? r * 4 : c.o + R[r * 4] * c.w; for (let q = 0; q < c.n; q++) F[r * fw + q0 + q] = c.A[f + q] }
+    if (c.each) eachCorner(F, n, fw, q0, R, c.A, c.o, c.w); else if (c.middle) for (let q = 0; q < c.n; q++) middleRow(F, n, fw, q0 + q, c.A, q); else for (let q = 0; q < c.n; q++) firstCorner(F, n, fw, q0 + q, R, c.A, c.o + q, c.w)
     q0 += c.n; c.A = null } }
-  yield; const id = surface.find((c) => c.name === '_building')?.W, first = id && new Uint8Array(n); if (id) for (let r = 0; r < n; r++) first[r] = id[R[r * 4]]; for (const c of [...corner, ...surface]) c.W = null
+  yield; const id = surface.find((c) => c.name === '_building')?.W, first = id && new Uint8Array(n); if (id) firsts(n, first, id, R); for (const c of [...corner, ...surface]) c.W = null
   return { n, cuts: cut && cut.cuts, P, L, F, fw, ao: !!o, flat, corner, surface, cw, sw, T, rows, where: { a, s, top, across, over }, first, looks: X.n + Y.n }
 }
 // (when the table's place in its picture is known)
@@ -206,7 +242,11 @@ function depthOf(THREE, o) { const f = o.customDepthMaterial; if (depth) return 
 export const bytesOf = (g) => { const seen = new Set(); let b = g.index?.array.byteLength || 0; for (const a of Object.values(g.attributes)) { const v = a.isInterleavedBufferAttribute ? a.data.array : a.array; if (!seen.has(v)) { seen.add(v); b += v.byteLength } } return b }
 
 // (an error here must not cost the building: it then stays as it was)
-const ONE = new URLSearchParams(globalThis.location?.search ?? '').get('oneform') !== '0' && new URLSearchParams(globalThis.location?.search ?? '').get('opus') === '1', one = async (g, o, obj) => { const unit = o.matrixWorld.getMaxScaleOnAxis(), n = o.material.name, form = !ONE ? '' : n === 'opaque' ? 'opaque' : /^glass/.test(n) ? 'glass' : ''; let p = await tried(g, unit, form, obj); if (p.no && form) { stats.other = (stats.other || 0) + 1; p = await tried(g, unit, '', obj) } return p }
+const ONE = new URLSearchParams(globalThis.location?.search ?? '').get('oneform') !== '0' && new URLSearchParams(globalThis.location?.search ?? '').get('opus') === '1', packingOptions = o => {
+  const unit = o.matrixWorld.getMaxScaleOnAxis(), n = o.material.name, form = !ONE ? '' : n === 'opaque' ? 'opaque' : /^glass/.test(n) ? 'glass' : ''; 
+  return { unit, form }
+}
+const one = async (g, o, obj) => { const {unit,form} = packingOptions(o); let p = await tried(g, unit, form, obj); if (p.no && form) { stats.other = (stats.other || 0) + 1; p = await tried(g, unit, '', obj) } return p }
 let turn = Promise.resolve()   // (one building at a time: the steps share some lists)
 const bake = () => typeof document !== 'undefined' && globalThis.__bake?.on ? globalThis.__bake : null   // (opus/bake.js, ?bake=1: the lists themselves go to a worker and come back)
 const tried = async (g, unit, form, obj) => { if (bake() && g.index && g.index.count) { const p = await bake().lend(obj, 'pack', { g: plain(g), unit, form }); if (p) return p }
@@ -251,8 +291,24 @@ export async function light(THREE, obj, def) {
   const t0 = performance.now(), list = []; obj.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry) list.push(o) })
   const users = new Map(); for (const o of list) users.set(o.material, (users.get(o.material) || 0) + 1)
   obj.updateMatrixWorld(true)
+  // One trip to the worker per detailed model. Interleaved lists can
+  // share a buffer, so transfer all the parts together, never concurrently.
+  const packed = new Map()
+  if (bake() && Q.get('packtogether') !== '0') {
+    const meshes = list.filter(o => !Array.isArray(o.material) && users.get(o.material) === 1 && o.geometry.index?.count)
+    if (meshes.length > 1) {
+      const batch = meshes.map(o => ({g:plain(o.geometry), ...packingOptions(o)}))
+      const reply = await bake().lend(obj,'pack',{batch})
+      if (reply?.items?.length === meshes.length) {
+        meshes.forEach((o,i) => packed.set(o,reply.items[i]))
+        stats.other = (stats.other || 0) + reply.other
+        stats.grouped = (stats.grouped || 0) + meshes.length
+        stats.groups = (stats.groups || 0) + 1
+      }
+    }
+  }
   for (const o of list) { const g = o.geometry, was = bytesOf(g); stats.before += was; stats.meshes++
-    const p = Array.isArray(o.material) || users.get(o.material) > 1 ? { no: 'shared material' } : await one(g, o, obj); { const w = rest(); if (w) await w }
+    const p = Array.isArray(o.material) || users.get(o.material) > 1 ? { no: 'shared material' } : packed.get(o) || await one(g, o, obj); { const w = rest(); if (w) await w }
     if (p.no) { stats.kept.push(def.id + ' ' + o.name + ': ' + p.no); stats.after += was; continue }
     const G = new THREE.InstancedBufferGeometry(), n = p.n, set = (B, name, size, at, norm) => G.setAttribute(name, new THREE.InterleavedBufferAttribute(B, size, at, norm)), many = (A, w) => new THREE.InstancedInterleavedBuffer(A, w), table = room(THREE, p.T, p.rows); place(p, table.row)
     G.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3]), 1)); G.setAttribute('qK', new THREE.BufferAttribute(new Float32Array([0, 1, 2, 3]), 1))

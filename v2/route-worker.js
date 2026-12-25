@@ -5,6 +5,7 @@
 //      {type:'route', id, from:{doors:[i..]} | {x,z}, to:{doors:[i..]} | {x,z}}
 // out: {type:'ready', apartments:[{name, doors}], buildings:[{code, name, doors}], doors:[[x,z]..]}
 //      {type:'route', id, ok, path:[x,z,...], metres, seconds, minutes} | {type:'route', id, ok:false, reason}
+import './opus/again.js';   // (the walking graph is asked for again when it did not arrive)
 import { toLocal, setOrigin } from './geo.js';
 
 export const WALK_SPEED_MS = 1.4;          // the owner's walking speed for minutes (m/s)

@@ -30,9 +30,10 @@ function extendStem(T,geo){
  geo.boundingSphere=geo.boundingBox=null;
 }
 import {beds,planted,omit} from './tree-wells.js';
-import {trunks,leaves} from './botany.js';
-import { crownField } from './boughs.js';
-import { crownDepth } from './north-shadow.js';
+import { bring } from './opus/again.js';
+const { trunks,leaves } = await bring(() => import('./botany.js'), './botany.js');
+const { crownField } = await bring(() => import('./boughs.js'), './boughs.js');
+const { crownDepth } = await bring(() => import('./north-shadow.js'), './north-shadow.js');
 // ?trees=real: the tree library (v2/data/trees-real/, made offline by tools/trees/gen with EZ-Tree, MIT) in place of v2's one ball or
 // cone per tree. Same tree list (City inventories + the aerial's crowns, positions/size/group from trees.js), each tree drawn by
 // distance:
@@ -46,12 +47,12 @@ import { crownDepth } from './north-shadow.js';
 // Species: the safe tree file keeps only a GROUP (oak, broadleaf, small, conifer, palm), not the inventory's species, so a group maps
 // to forms by the tree's height and a hash of its position (see FORMS). Colour: data/trees-real/manifest.json, from the photographs.
 import { TREE_REAL_LOOK as L } from './street-look.js';
-import { OPUS, LEAF, leafColor, leafShader, crownLift } from './opus/leaf.js';
+const { OPUS, LEAF, leafColor, leafShader, crownLift, trunkShader } = await bring(() => import('./opus/leaf.js'), './opus/leaf.js');
 
 const params = new URLSearchParams(location.search);
 const DATA = new URL('./data/trees-real/', import.meta.url).href;
-import { trunkShader } from './opus/leaf.js';
-import { cityTrees } from './opus/trees-city.js';   // opus: every tree of the city, its far picture, its shadow
+
+const { cityTrees } = await bring(() => import('./opus/trees-city.js'), './opus/trees-city.js');   // opus: every tree of the city, its far picture, its shadow
 // tuning from the address bar (the verify sheets use them): ?treegain=0.3 &trunkgain=0.3 &treenear=55,14 &treefar=190,45
 if (params.get('north') === '1') {
   L.LEAF_GAIN = .74;
@@ -177,10 +178,11 @@ function trimCards(THREE, geo, oct) {
   return g;
 }
 
-const imageOf = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('image ' + url)); i.src = url; });
+const imageOf = (url, n = 0) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('image ' + url)); i.src = url; }).catch(async (e) => { if (n > 5) throw e; await new Promise((r) => setTimeout(r, [1000, 3000, 8000][n] || 20000)); return imageOf(url, n + 1); });   // (24 Dec: asked for again, like every other file: opus/again.js)
 
-export async function installRealTrees({ THREE, scene, group, redraw, rows, groups, phone = false, renderer }) {
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { rest } = await import('./opus/pace.js');
+// later (24 Dec): a promise of { rows, groups }. With the workers on nothing here needs the list before trees-city.js draws the trees, so the pictures and models are made ready while the list is still being put together
+export async function installRealTrees({ THREE, scene, group, redraw, rows, groups, later = null, phone = false, renderer }) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { turn: rest } = await bring(() => import('./opus/trees-turn.js'), './opus/trees-turn.js');
   // Roadside trees overhang the sidewalk. Keep their trunks rooted while
   // lifting low branches and leaf cards together. Preserve each surveyed top.
   const roadside=new Map();
@@ -218,7 +220,8 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   let [D1, W1] = phone ? L.NEAR_TO_MID_M_PHONE : L.NEAR_TO_MID_M, [D2, W2] = phone ? L.MID_TO_FAR_M_PHONE : L.MID_TO_FAR_M;
 
   // ── the tree list: flat arrays; species and variant are fixed per tree (a tree never changes form) ──
-  let N = 0; for (const r of rows) N += r.length;
+  if (later && !(OPUS && globalThis.__bake?.on)) ({ rows, groups } = await later);
+  let N = 0; if (rows) for (const r of rows) N += r.length;
   const X = new Float32Array(N), Z = new Float32Array(N), R = new Float32Array(N), H = new Float32Array(N), V = new Float32Array(N), YAW = new Float32Array(N);
   const rise = new Float32Array(N),grade = new Float32Array(N);
   const young=new Uint8Array(N);
@@ -242,13 +245,21 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   const leafTint = (sp) => { if (OPUS) return new THREE.Color().setRGB(...leafColor(sp)); const l = manifest.species[sp].leaf, c = new THREE.Color(l.mid).lerp(new THREE.Color(l.sunlit), L.LEAF_LIT_MIX), hsl = {}; c.getHSL(hsl); c.setHSL(hsl.h, Math.min(1, hsl.s * L.LEAF_SAT), hsl.l); return c.multiplyScalar(L.LEAF_GAIN); };
   // ── shared materials pieces ──
   const gltf = new GLTFLoader();
-  const leafTexes = {};
-  for (const kind of new Set(Object.values(manifest.species).map((s) => s.leafCard))) leafTexes[kind] = coverageTexture(THREE, await imageOf(DATA + kind), L.ALPHA_CUT, aniso);
+  // FileLoader passes a Request object and bypasses the city's GET retries.
+  // Read the GLB through the same loader as the manifest, then parse it once.
+  async function speciesFile(name) {
+    const response = await fetch(new URL(name, DATA));
+    if (!response.ok) throw new Error('Tree model ' + name + ' returned ' + response.status);
+    return gltf.parseAsync(await response.arrayBuffer(), DATA);
+  }
+  const files = later ? speciesNames.map((sp) => speciesFile(manifest.species[sp].glb)) : null; files?.forEach((p) => p.catch(() => {}));   // (all at once: each wait costs a turn of the busy page)
+  const leafTexes = {}, leafImg = {}, kinds = [...new Set(Object.values(manifest.species).map((s) => s.leafCard))]; await Promise.all(kinds.map(async (kind) => { leafImg[kind] = await imageOf(DATA + kind); }));
+  for (const kind of kinds) leafTexes[kind] = coverageTexture(THREE, leafImg[kind], L.ALPHA_CUT, aniso);
   // mid cards (beyond ~60 m the leaf shapes are under a pixel): the same cards from a texture with the leaves merged into soft clumps
   // (MID_CARD_DOWN x smaller, smooth), drawn as plain coverage. A content level of detail, not a blur of the picture.
   const leafTexesMid = {};
   for (const kind of Object.keys(leafTexes)) {
-    const img = await imageOf(DATA + kind), c = document.createElement('canvas'); c.width = Math.round(img.width / L.MID_CARD_DOWN); c.height = Math.round(img.height / L.MID_CARD_DOWN);
+    const img = leafImg[kind], c = document.createElement('canvas'); c.width = Math.round(img.width / L.MID_CARD_DOWN); c.height = Math.round(img.height / L.MID_CARD_DOWN);
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);   // (made by the processor: read back from the card it waited 3.8 s behind the programs)
     leafTexesMid[kind] = coverageTexture(THREE, c, L.ALPHA_CUT, aniso);
   }
@@ -319,7 +330,8 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   // (Tried 2026-10-25 and dropped: a depth-only pre-pass of the cards, so only the front card of a pixel is lit. The pre-pass alone
   // cost about what it saved, ~50 ms at the South Mall: the cards' cost is their layers of alpha-tested coverage, not their lighting.)
   const trunkMaterial = (sp) => {
-    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(manifest.species[sp].trunk).multiplyScalar(L.TRUNK_GAIN), roughness: 1, metalness: 0, alphaToCoverage: msaa });
+    const bark = sp === 'ashe_juniper' && params.get('junibark') !== '0' ? '#5a5248' : manifest.species[sp].trunk;      // the cedar's #766f5f was three times as light as every other trunk: pale stubs in the sun
+    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(bark).multiplyScalar(L.TRUNK_GAIN), roughness: 1, metalness: 0, alphaToCoverage: msaa });
     m.onBeforeCompile = (sh) => { fadeShader(sh, false); specShader(sh); trunks(THREE,sh); trunkShader(sh); };
     m.customProgramCacheKey = () => 'v2-treetrunk' + msaa; return m;
   };
@@ -414,12 +426,17 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     }
     root.add(m); return m;
   };
+  const partsOf = (geo) => ({ at: Object.fromEntries(['position', 'uv', 'color'].filter((k) => geo.attributes[k]).map((k) => { const a = geo.attributes[k], il = a.isInterleavedBufferAttribute; return [k, { S: il ? a.data.array : a.array, w: il ? a.data.stride : a.itemSize, o: il ? a.offset : 0, size: a.itemSize, norm: a.normalized }]; })), ix: geo.index.array });
+  const model = async (sp, si) => {
+    const info = manifest.species[sp], g = files ? await files[si] : await speciesFile(info.glb), byName = {}; g.scene.traverse((o) => { if (o.isMesh) byName[o.name] = o; });
+    const crowns = B && shaped && !testing && L.TRIM_CARDS ? await B.away('crowns', { three: import.meta.resolve('three').replace('three.module', 'three.core'), list: info.variants.map((v, vi) => ({ near: partsOf(byName[`v${vi}_leaves_near`].geometry), mid: partsOf(byName[`v${vi}_leaves_mid`].geometry), trims: [leafTexes, leafTexesMid].map((t) => t[info.leafCard].userData.trim), c: v.centre, r: v.crownR })) }) : null;
+    return { byName, crowns };
+  };
+  const models = files ? speciesNames.map(model) : null; models?.forEach((p) => p.catch(() => {}));
   for (let si = 0; si < speciesNames.length; si++) {
     const sp = speciesNames[si], info = manifest.species[sp];
-    const g = await gltf.loadAsync(DATA + info.glb), byName = {}; g.scene.traverse((o) => { if (o.isMesh) byName[o.name] = o; });
+    const { byName, crowns } = await (models ? models[si] : model(sp, si));
     const leafM = leafMaterial(sp, info.leafCard), leafMMid = leafMaterial(sp, info.leafCard, true), trunkM = trunkMaterial(sp);
-    const partsOf = (geo) => ({ at: Object.fromEntries(['position', 'uv', 'color'].filter((k) => geo.attributes[k]).map((k) => { const a = geo.attributes[k], il = a.isInterleavedBufferAttribute; return [k, { S: il ? a.data.array : a.array, w: il ? a.data.stride : a.itemSize, o: il ? a.offset : 0, size: a.itemSize, norm: a.normalized }]; })), ix: geo.index.array });
-    const crowns = B && shaped && !testing && L.TRIM_CARDS ? await B.away('crowns', { three: import.meta.resolve('three').replace('three.module', 'three.core'), list: info.variants.map((v, vi) => ({ near: partsOf(byName[`v${vi}_leaves_near`].geometry), mid: partsOf(byName[`v${vi}_leaves_mid`].geometry), trims: [leafTexes, leafTexesMid].map((t) => t[info.leafCard].userData.trim), c: v.centre, r: v.crownR })) }) : null;
     const made = []; for (const [vi, vinfo] of info.variants.entries()) { const w = rest(); if (w) await w; made.push(((vinfo, vi) => {
       const c = vinfo.centre, cap = capVar[si][vi];
       const own = crowns?.[vi]?.every(Boolean) ? crowns[vi] : null, bake = !own && shaped && crownField(byName[`v${vi}_leaves_near`].geometry.attributes.position,vinfo.crownR);
@@ -520,6 +537,7 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   // upload only the instances in use (the buffers are sized for every tree of the bucket)
   const up = (a, n) => { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
   const crownK = (i, info) => Math.min(L.CROWN_STRETCH[1], Math.max(young[i]?.55:L.CROWN_STRETCH[0], (young[i]?.89:1)*R[i] / (H[i] * info.crownR)));
+  window.__v2trees?.mark?.('models'); if (!rows) { ({ rows, groups } = await later); for (const r of rows) stats.N += r.length; }
   const city = OPUS ? await cityTrees({ THREE, scene, group, root, redraw, rows, groups, roadside, manifest, speciesNames, buckets, leafTexes, leafTint, renderer, phone, msaa, look: L }) : null;
   // The far band is STATIC: every tree's quad is written once; its fade is the same smoothstep of the same distance (the tree's
   // mid-height point, aImp.x) worked out in the vertex shader, and a quad with no far share collapses there. The per-frame update below

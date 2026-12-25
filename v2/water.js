@@ -1,3 +1,4 @@
+import { bring } from './opus/again.js';
 // The v2 water: Lady Bird Lake, Lake Austin, the creeks' wide reaches and the ponds, as a moving, mirroring surface.
 //
 // Most of what a lake looks like is what it MIRRORS (the sky, the far shore's trees, the city), not a water colour. So:
@@ -17,7 +18,7 @@
 // is the same sky at any hour, under any sky (Light B's ramp, a moment's dusk or night sky, a captured sky, clouds). `light()` gives
 // the light falling on the water relative to Light B's (per channel): the body (light scattered up out of the water) follows it, so
 // the water is as dark as the night around it.
-import { shoreline, springWater } from './north-springs.js';
+const { shoreline, springWater } = await bring(() => import('./north-springs.js'), './north-springs.js');
 import { toLocal, toLonLat } from './geo.js';
 
 const Q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -162,6 +163,11 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
       type:'Polygon', coordinates:[shoreline.map(([x,z])=>toLonLat(x,z))]
     } });
   }
+
+  // the lake's outline is cut open below every bridge and boardwalk (OpenStreetMap): there the ground showed as a flat teal strip. The missing water, made by lanes/hours/tools/water_fill.py
+  if (Q.get('opus') === '1' && Q.get('waterfill') !== '0') try { const r = await fetch(new URL('./opus/water-fill.json', import.meta.url)); if (!r.ok) throw Error(r.status);
+    for (const p of (await r.json()).pieces) { const rings = p.map((a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(toLonLat(a[i], a[i + 1])); o.push(o[0]); return o; }); data.features.push({ properties: { kind: 'water', level: 0, area_m2: 1 }, geometry: { type: 'Polygon', coordinates: rings } }); }
+  } catch (e) { console.warn('water below the bridges', e.message); }
 
   // ── narrow creeks: each body's mean width (2 x its area / its outline, summed over its pieces; a piece names its body by body_m2) ──
   const bodies = new Map(), M_LON = 96100, M_LAT = 110900;   // metres a degree, at Austin
@@ -364,6 +370,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
       g.setAttribute('position', new THREE.Float32BufferAttribute(P.pos, 3));
       g.setIndex(P.idx);
       g.computeBoundingSphere();
+      g.attributes.position.stays = g.index.stays = true;   // (opus/lean.js: cellsOf below reads them when this water is first seen)
       const m = new THREE.Mesh(g, P.spring ? springMat || springWater(mat) : mat);
       m.position.y = lv + WATER.LIFT_M; m.renderOrder = WATER.RENDER_ORDER; m.name = 'water';
       m.userData.noReflect = true;

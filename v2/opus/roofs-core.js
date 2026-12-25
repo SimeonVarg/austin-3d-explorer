@@ -108,6 +108,267 @@ function copyOver(arr, st, a, nv, src, f) {
   for (let i = 0, w = nv * st; i < src.length; i++, w += st) { const q = o0 + src[i] * as; for (let k = 0; k < s; k++) arr[w + k] = A[q + k] * f; }
 }
 
+// (24 Dec, calm) buildRoofs was one function with some fifty loops. The browser translates a function into fast code as a whole, once more for every loop in it that runs hot, for each of its two
+// translators and in each worker: 64 times 0.05 to 0.5 s in one worker, and it threw that code away each time an inner loop had ended (opus-proof/calm/CALM.md). So every loop over corners,
+// triangles or cells is a small function of its own. The sums and their order are the same: every byte that comes out is the same (opus-proof/calm/blocks.mjs, replay.mjs).
+function glassArea(g, glass) {
+  const P = g.position, B = g.b, I = g.index, k = P.normalized ? 1 / 32767 : 1, sc = Math.hypot(g.matrix[0], g.matrix[1], g.matrix[2]) * k, at = (v, c) => P.array[P.offset + v * P.stride + c] * sc;
+  for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2], ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2), vx = at(c, 0) - at(a, 0), vy = at(c, 1) - at(a, 1), vz = at(c, 2) - at(a, 2), id = B.array[B.offset + a * B.stride];
+    glass[id] = (glass[id] || 0) + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; }
+}
+function roofTriangle(t, I, W, NY, B, C, ck, clay, exact, real, Nx, Ny, Nz, Ar, slot, isClay, reach, wallOf, tri) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const ux = W[b] - W[a], uy = W[b + 1] - W[a + 1], uz = W[b + 2] - W[a + 2], vx = W[c] - W[a], vy = W[c + 1] - W[a + 1], vz = W[c + 2] - W[a + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const L = Math.hypot(nx, ny, nz); if (L < 1e-6) return;
+    const s = ny * NY[I[t * 3]] < 0 ? -1 / L : 1 / L; nx *= s; ny *= s; nz *= s;
+    Nx[t] = nx; Ny[t] = ny; Nz[t] = nz; Ar[t] = L / 2;
+    if (B) { const id = B.array[B.offset + I[t * 3] * B.stride], y0 = Math.min(W[a + 1], W[b + 1], W[c + 1]), y1 = Math.max(W[a + 1], W[b + 1], W[c + 1]), r = reach.get(id); if (!r) reach.set(id, [y0, y1]); else { if (y0 < r[0]) r[0] = y0; if (y1 > r[1]) r[1] = y1; } }
+    if (Math.abs(ny) < .2 && B && C && L > 4) { const id = B.array[B.offset + I[t * 3] * B.stride], q = C.offset + I[t * 3] * C.stride; let w = wallOf.get(id); if (!w) wallOf.set(id, w = [0, 0, 0, 0]); w[0] += L / 2; for (let k = 0; k < 3; k++) w[k + 1] += C.array[q + k] * ck * L / 2; }
+    if (ny < .28 || Math.max(W[a + 1], W[b + 1], W[c + 1]) < (exact ? 4 : 2.05)) return;
+    const cl = clay ? clay.array[clay.offset + I[t * 3] * clay.stride] * (clay.normalized ? 1 / 255 : 1) : 0;
+    if (cl > .25 && !(real && cl > .75)) return;                    // campus clay tile: clay.js draws it
+    slot[t] = tri.length; tri.push(t); if (cl > .25) isClay[t] = 1;
+  }
+function roofTriangles(nt, I, W, NY, B, C, ck, clay, exact, real, Nx, Ny, Nz, Ar, slot, isClay, reach, wallOf, tri) {
+  for (let t = 0; t < nt; t++) roofTriangle(t, I, W, NY, B, C, ck, clay, exact, real, Nx, Ny, Nz, Ar, slot, isClay, reach, wallOf, tri);
+}
+function weldCorners(n, I, tri, W, X0, Z0, weld, vid) {
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+    const v = I[tri[i] * 3 + k] * 3, key = Math.round((W[v] - X0) * 50) * 4294967296 + Math.round((W[v + 2] - Z0) * 50) * 32768 * 1 + Math.round((W[v + 1] + 20) * 50);
+    let q = weld.get(key); if (q === undefined) weld.set(key, q = weld.size); vid[i * 3 + k] = q;
+  }
+}
+function sidesOf(n, nw, vid, edges) {
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+    const a = vid[i * 3 + k], b = vid[i * 3 + (k + 1) % 3]; if (a === b) continue;
+    const key = a < b ? a * nw + b : b * nw + a, l = edges.get(key); if (l) l.push(i * 3 + k); else edges.set(key, [i * 3 + k]);
+  }
+}
+const oneToN = (n) => { const up = new Int32Array(n); for (let i = 0; i < n; i++) up[i] = i; return up; };
+const rootOf = (up, i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+function joinPlanes(n, edges, tri, Nx, Ny, Nz) {
+  const up = oneToN(n);
+  for (const l of edges.values()) for (let q = 1; q < l.length; q++) { const i = (l[0] / 3) | 0, j = (l[q] / 3) | 0; const c = tri[i], d = tri[j]; if (Nx[c] * Nx[d] + Ny[c] * Ny[d] + Nz[c] * Nz[d] > .99955) { const a = rootOf(up, i), b = rootOf(up, j); if (a !== b) up[a] = b; } }
+  return up;
+}
+function planeAdd(i, up, tri, B, C, ck, I, W, Ar, Nx, Ny, Nz, isClay, planes, pid, planeOf) {
+    const r = rootOf(up, i), t = tri[i]; let p = planeOf.get(r);
+    if (!p) { p = { id: planes.length, A: 0, x: 0, z: 0, nx: 0, ny: 0, nz: 0, y0: 1e9, y1: -1e9, c: [0, 0, 0], tris: [], per: 0, b: B ? B.array[B.offset + I[t * 3] * B.stride] : 0, ax: 0, az: 0, clay: 0 }; planeOf.set(r, p); planes.push(p); }
+    pid[i] = p.id; p.tris.push(i); const A = Ar[t], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    if (isClay[t]) p.clay += A;
+    p.A += A; p.x += A * (W[a] + W[b] + W[c]) / 3; p.z += A * (W[a + 2] + W[b + 2] + W[c + 2]) / 3; p.nx += Nx[t] * A; p.ny += Ny[t] * A; p.nz += Nz[t] * A;
+    p.y0 = Math.min(p.y0, W[a + 1], W[b + 1], W[c + 1]); p.y1 = Math.max(p.y1, W[a + 1], W[b + 1], W[c + 1]);
+    if (C) { const q = C.offset + I[t * 3] * C.stride; const c3 = p.c; c3[0] += C.array[q] * ck * A; c3[1] += C.array[q + 1] * ck * A; c3[2] += C.array[q + 2] * ck * A; }
+  }
+function planesOf(n, up, tri, B, C, ck, I, W, Ar, Nx, Ny, Nz, isClay, planes, pid) {
+  const planeOf = new Map();
+  for (let i = 0; i < n; i++) planeAdd(i, up, tri, B, C, ck, I, W, Ar, Nx, Ny, Nz, isClay, planes, pid, planeOf);
+}
+function openSide(l, pid, tri, I, W, planes) {
+    let i = -1; for (const q of l) { const o = pid[(q / 3) | 0]; let alone = true; for (const r of l) if (r !== q && pid[(r / 3) | 0] === o) alone = false; if (!alone) return;
+      i = (q / 3) | 0; const k = q % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, dx = W[b] - W[a], dz = W[b + 2] - W[a + 2], L = Math.hypot(dx, dz), p = planes[o];
+      p.per += Math.hypot(L, W[b + 1] - W[a + 1]); if (L > .5) { const c2 = dx * dx - dz * dz, s2 = 2 * dx * dz, L2 = L * L; p.ax += (c2 * c2 - s2 * s2) / L2; p.az += 2 * c2 * s2 / L2; } }
+  }
+function openSides(edges, pid, tri, I, W, planes) {
+  for (const l of edges.values()) openSide(l, pid, tri, I, W, planes);
+}
+function roofOrNot(p, def, far, nbh, exact, reach) {
+  const wide = 2 * p.A / Math.max(p.per, 1e-3);
+  p.roof = exact ? (p.flat ? p.A >= 40 && wide > 2 : p.A >= 6 && wide > .9) && !painted(p.c) : p.flat ? p.A >= 9 && wide > .85 : p.A >= 1.1 && wide > .22;
+  if (p.clay && p.flat) p.roof = false;          // (a level piece in tile colour: a ridge or an edge. clay.js gives it the tile's middle colour)
+  // shop awnings and canopies (narrow, low, with the building going on above them) are not roofs: they keep their own cloth and colour
+  const rc = !far && !nbh && p.roof && reach.get(p.b);
+  if (rc && p.y0 - rc[0] < 5.5 && p.y1 < rc[1] - .25 && !(def.homes && def.homes[p.b] === 1) && (p.flat ? wide < 2.2 : p.ny / Math.sqrt(Math.max(1 - p.ny * p.ny, 1e-9)) * (p.y1 - p.y0) < 1.9)) p.roof = false;
+  p.th = p.ax || p.az ? Math.atan2(p.az, p.ax) / 4 : 0; p.g = p.id;
+}
+function houseLook(h, f, def, nbh, exact, real, measured) {
+  if (f) { h.small = f[0]; h.big = f[1]; }
+  h.x /= h.A; h.z /= h.A;
+  let ax = 0, az = 0; for (const p of h.planes) { ax += p.ax; az += p.az; } h.th = Math.atan2(az, ax) / 4;
+  const c = [0, 0, 0]; let big = 0, ny = 0; for (const p of h.planes) { for (let k = 0; k < 3; k++) c[k] += p.c[k] * p.A / h.A; ny += p.ny * p.A / h.A; if (p.A > big) { big = p.A; h.best = p; } }
+  const home = nbh || (def.homes ? def.homes[h.best.b] === 1 : false);
+  const lk = exact ? exactLook(c, h.x, h.z) : pitchedLook(c, h.x, h.z, ny, home || h.A < 260, h.A);
+  // a measured, crumpled surface: one low roof, not many small slopes. Its folds are mostly shallow, or its slopes face every way
+  // (a real hipped roof has slopes along the building's two directions only)
+  let sq = 0, sA = 0; for (const p of h.planes) if (p.ny < .99) { const az = 4 * (Math.atan2(p.nz, p.nx) - h.th); sq += Math.cos(az) * p.A; sA += p.A; } h.square = sA > 0 ? sq / sA : 1; if (h.square < 0) { h.square = -h.square; h.th += Math.PI / 4; }     // (long hips had turned the axis by 45 degrees)
+  const facets = h.planes.length > 8 && h.A > 120 && ((h.small || 0) > (h.big || 0) * 1.15 || h.square < .66 && h.planes.length > 20) || ny > .985 && !home && h.A > 120;
+  // true tones: slopes marked as clay are clay, whatever else touches them; the others go by their own colour
+  if (real) { const n = [0, 0, 0], cl = [0, 0, 0]; let nA = 0, cA = 0, mA = 0, nm = null, cm = null, cmA = 0; h.clay = false;
+    for (const p of h.planes) { const m = measured(p.b, p.x, p.z, p.y0); if (p.clay) { cA += p.A; if (m) { cmA += p.A; for (let k = 0; k < 3; k++) cl[k] += m[k] * p.A; } } else { nA += p.A; for (let k = 0; k < 3; k++) n[k] += p.c[k] * p.A; if (m && p.A > mA) { mA = p.A; nm = m; } } }
+    if (cmA > 0) cm = cl.map((v) => v / cmA); if (cA) h.clayLook = tileLook(cm); if (nA) h.other = realPitched(nm, n.map((v) => v / nA), h.x, h.z); h.clay = cA > h.A * .4; }
+  h.home = home; h.look = real ? (h.clay ? h.clayLook : h.other || h.clayLook) : lk; h.seed = (hash2(Math.round(h.x / 2), Math.round(h.z / 2)) * 499) | 0;
+  for (const p of h.planes) {
+    p.house = h; p.kind = lk.kind; p.seed = h.seed;
+    if (real) { const e = p.clay ? h.clayLook : h.other, k = .95 + .10 * hash2(Math.round(p.nx * 9) + h.seed, Math.round(p.nz * 9) + p.id % 3); p.kind = e.kind; p.col = e.col.map((v) => v * k); continue; }
+    if (facets) { const f = h.low || (h.low = flatLook(c, h.x, h.z, false)); p.kind = f.kind; p.col = f.col; p.low = true; p.g = h.best.id; continue; }
+    const k = .955 + .09 * hash2(Math.round(p.nx * 9) + h.seed, Math.round(p.nz * 9) + p.id % 3); p.col = lk.col.map((v) => v * k);
+  }
+}
+function joinAt(x, z, id, X0, Z0, gw, gh, cells, last, hu) { const i = ((x - X0) / .9) | 0, j = ((z - Z0) / .9) | 0; if (i < 0 || j < 0 || i >= gw || j >= gh) return; const key = j * gw + i, q = cells[key]; if (q === 0) cells[key] = id + 1; else if (q !== id + 1 && (last[0] !== q || last[1] !== id)) { last[0] = q; last[1] = id; const a = rootOf(hu, q - 1), b = rootOf(hu, id); if (a !== b) hu[a] = b; } }
+function joinTriangle(W, a, b, c, k, id, X0, Z0, gw, gh, cells, last, hu) { for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) { const s = u / k, r = v / k, q = 1 - s - r; joinAt(W[a] * q + W[b] * s + W[c] * r, W[a + 2] * q + W[b + 2] * s + W[c + 2] * r, id, X0, Z0, gw, gh, cells, last, hu); } }
+function joinHouses(pit, bounds, X0, Z0, tri, I, W, hu) {
+  const gw = Math.ceil((bounds[2] - X0 + 60) / .9) + 1, gh = Math.ceil((bounds[3] - Z0 + 60) / .9) + 1, cells = new Int32Array(pit.length ? gw * gh : 0), last = new Int32Array(2).fill(-1);
+    for (const p of pit) for (const i of p.tris) {
+      const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, L = Math.max(Math.hypot(W[b] - W[a], W[b + 2] - W[a + 2]), Math.hypot(W[c] - W[a], W[c + 2] - W[a + 2]), Math.hypot(W[c] - W[b], W[c + 2] - W[b + 2])), k = Math.min(40, Math.ceil(L / .8));
+      joinTriangle(W, a, b, c, k, p.id, X0, Z0, gw, gh, cells, last, hu);
+    }
+}
+function foldOne(l, planes, pid, tri, I, W, hu, folds) { if (l.length < 2) return; const i = (l[0] / 3) | 0, p = planes[pid[i]], o = planes[pid[(l[1] / 3) | 0]]; if (p === o || !p.roof || !o.roof || p.flat && o.flat) return;
+    const d = p.nx * o.nx + p.ny * o.ny + p.nz * o.nz, k = l[0] % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, L = Math.hypot(W[b] - W[a], W[b + 1] - W[a + 1], W[b + 2] - W[a + 2]), r = rootOf(hu, (p.flat ? o : p).id), f = folds.get(r) || [0, 0]; f[d > .972 ? 0 : 1] += L; folds.set(r, f); }
+function foldsOf(edges, planes, pid, tri, I, W, hu, folds) {
+  for (const l of edges.values()) foldOne(l, planes, pid, tri, I, W, hu, folds);
+}
+function topOne(l, planes, pid) { if (l.length < 2) return; let any = false; for (const q of l) { const p = planes[pid[(q / 3) | 0]]; if (p.flat && p.roof) any = true; } if (!any) return; const ids = l.map((q) => planes[pid[(q / 3) | 0]]), f = ids.find((p) => p.flat && p.roof && !p.top && p.A < 90), h = f && ids.find((p) => p.house && !p.low && p.kind < 4)?.house; if (h && !h.clay && f.A < h.A * .45 && f.y0 > h.y0 + .3) { f.top = h; } }
+function topsOf(edges, planes, pid) {
+  for (const l of edges.values()) topOne(l, planes, pid);
+}
+function nearOf(roofs, tri, I, W) {
+  const G = 4, near = new Map();
+  for (const p of roofs) for (const i of p.tris) { const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const x0 = Math.floor(Math.min(W[a], W[b], W[c]) / G), x1 = Math.floor(Math.max(W[a], W[b], W[c]) / G), z0 = Math.floor(Math.min(W[a + 2], W[b + 2], W[c + 2]) / G), z1 = Math.floor(Math.max(W[a + 2], W[b + 2], W[c + 2]) / G);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 400) continue;
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 100003 + z, l = near.get(k); if (l) l.push(i); else near.set(k, [i]); } }
+  return near;
+}
+function roofAt(near, pid, tri, I, W, x, z, y, me) { const G = 4; const l = near.get(Math.floor(x / G) * 100003 + Math.floor(z / G)); if (!l) return null; let best = null, bd = .5;
+        for (const i of l) { if (pid[i] === me) continue; const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, d = (W[b] - W[a]) * (W[c + 2] - W[a + 2]) - (W[b + 2] - W[a + 2]) * (W[c] - W[a]); if (Math.abs(d) < 1e-5) continue;
+          const u = ((x - W[a]) * (W[c + 2] - W[a + 2]) - (z - W[a + 2]) * (W[c] - W[a])) / d, v = ((W[b] - W[a]) * (z - W[a + 2]) - (W[b + 2] - W[a + 2]) * (x - W[a])) / d; if (u < -.002 || v < -.002 || u + v > 1.002) continue;
+          const yy = W[a + 1] + u * (W[b + 1] - W[a + 1]) + v * (W[c + 1] - W[a + 1]); if (Math.abs(yy - y) < bd) { bd = Math.abs(yy - y); best = { i, y: yy }; } } return best; }
+const fold = (p, o) => p.nx * o.nx + p.ny * o.ny + p.nz * o.nz < .982;
+function sideKinds(edges, near, pid, planes, tri, I, W, Nx, Ny, Nz, typ) {
+  for (const l of edges.values()) for (const q of l) sideKind(q, l, near, pid, planes, tri, I, W, Nx, Ny, Nz, typ);
+}
+function sideKind(q, l, near, pid, planes, tri, I, W, Nx, Ny, Nz, typ) {
+  const i = (q / 3) | 0, k = q % 3, p = planes[pid[i]]; if (!p.roof || p.flat || p.low) return;
+  const t = tri[i], a = I[t * 3 + k] * 3, b = I[t * 3 + (k + 1) % 3] * 3, c = I[t * 3 + (k + 2) % 3] * 3;
+  let other = -1, flush = false; for (const r of l) if (r !== q) { const j = (r / 3) | 0; if (pid[j] === p.id) flush = true; else if (planes[pid[j]].roof && other < 0) other = r; }
+  if (flush) return;
+  const mx = (W[a] + W[b]) / 2, my = (W[a + 1] + W[b + 1]) / 2, mz = (W[a + 2] + W[b + 2]) / 2;
+  if (other >= 0) { const j = (other / 3) | 0, o = I[tri[j] * 3 + (other % 3 + 2) % 3] * 3, d = Nx[t] * (W[o] - mx) + Ny[t] * (W[o + 1] - my) + Nz[t] * (W[o + 2] - mz); typ[q] = !fold(p, planes[pid[j]]) ? 0 : d < -.015 ? EDGE.RIDGE : d > .015 ? EDGE.VALLEY : 0; return; }
+  // an open side: does another roof go on just past it?
+  let ex = W[b] - W[a], ez = W[b + 2] - W[a + 2]; const el = Math.hypot(ex, ez) || 1; let ox = ez / el, oz = -ex / el; if (ox * (W[c] - mx) + oz * (W[c + 2] - mz) > 0) { ox = -ox; oz = -oz; }
+  const D = .22, ye = my - (Nx[t] * ox + Nz[t] * oz) * D / Ny[t], hit = roofAt(near, pid, tri, I, W, mx + ox * D, mz + oz * D, ye, p.id);
+  if (hit) { typ[q] = !fold(p, planes[pid[hit.i]]) && Math.abs(hit.y - ye) < .12 ? 0 : hit.y < ye - .02 ? EDGE.RIDGE : hit.y > ye + .02 ? EDGE.VALLEY : 0; return; }
+  const dy = Math.abs(W[b + 1] - W[a + 1]) / Math.hypot(el, W[b + 1] - W[a + 1]);
+  typ[q] = dy < .1 ? (W[c + 1] > my ? EDGE.EAVE : EDGE.RIDGE) : EDGE.RAKE;
+}
+function notRoof(nt, slot, planes, pid, I, own) {
+  for (let t = 0; t < nt; t++) if (slot[t] < 0 || !planes[pid[slot[t]]].roof) for (let k = 0; k < 3; k++) own[I[t * 3 + k]] = -2;
+}
+function sideCorners(i, t, ty, rf, nv, typ, I, W, Ar, nidx, src, Rf, Re) {
+  const A = [0, 1, 2].map((k) => I[t * 3 + k] * 3), len = (a, b) => Math.hypot(W[a] - W[b], W[a + 1] - W[b + 1], W[a + 2] - W[b + 2]), h = [0, 1, 2].map((k) => 2 * Ar[t] / Math.max(1e-3, len(A[k], A[(k + 1) % 3])));
+  for (let k = 0; k < 3; k++) {     // corner k: on side k (k,k+1) and side k-1; its height over side k+1
+    const d = [0, 1, 2].map((s) => (typ[i * 3 + s] ? (s === (k + 1) % 3 ? clamp(Math.round(h[s] / STEP), 1, 254) : 0) : NO));
+    nidx[t * 3 + k] = nv + src.length; src.push(I[t * 3 + k]); Rf.push(...rf); Re.push(...d, ty); }
+}
+function roofCorners(p, rf, far, nv, tri, typ, I, W, Ar, own, rf0, re0, nidx, src, Rf, Re) {
+  const axis = Math.round(((p.low ? p.house.th : p.flat ? p.th : p.house ? p.house.th : 0) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2) * 10000);
+  for (const i of p.tris) {
+    const t = tri[i], ty = typ[i * 3] + 5 * typ[i * 3 + 1] + 25 * typ[i * 3 + 2];
+    if (far || p.flat || p.low || ty === 0) {
+      const re = p.flat || p.low ? [axis >> 8, axis & 255, 0, 0] : [NO, NO, NO, 0];
+      for (let k = 0; k < 3; k++) { const v = I[t * 3 + k];
+        if (own[v] === -1 || own[v] === p.id) { own[v] = p.id; rf0.set(rf, v * 4); if (re0) re0.set(re, v * 4); }
+        else if (!far) { nidx[t * 3 + k] = nv + src.length; src.push(v); Rf.push(...rf); Re.push(...re); } }
+    } else {
+      sideCorners(i, t, ty, rf, nv, typ, I, W, Ar, nidx, src, Rf, Re);
+    }
+  }
+}
+function softOnes(roofs, tri, vid, nidx, many, Nx, Ny, Nz, Ar) {
+  const soft = [];
+  const round = new Map(), low = roofs.filter((p) => p.low); for (const p of low) for (const i of p.tris) for (let k = 0; k < 3; k++) { const q = vid[i * 3 + k], l = round.get(q); if (l) l.push(i); else round.set(q, [i]); }
+    const done = new Uint8Array(many); for (const p of low) for (const i of p.tris) for (let k = 0; k < 3; k++) { const o = nidx[tri[i] * 3 + k]; if (done[o]) continue; done[o] = 1; let x = 0, y = 0, z = 0; for (const j of round.get(vid[i * 3 + k])) { const t = tri[j]; if (Nx[t] * p.nx + Ny[t] * p.ny + Nz[t] * p.nz > .9) { x += Nx[t] * Ar[t]; y += Ny[t] * Ar[t]; z += Nz[t] * Ar[t]; } } y *= 1.6; const l = Math.hypot(x, y, z) || 1; soft.push(o, x / l, y / l, z / l); }
+  return soft;
+}
+function boundsOf(flats, tri, I, W) {
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const p of flats) for (const i of p.tris) for (let k = 0; k < 3; k++) { const v = I[tri[i] * 3 + k] * 3; x0 = Math.min(x0, W[v]); x1 = Math.max(x1, W[v]); z0 = Math.min(z0, W[v + 2]); z1 = Math.max(z1, W[v + 2]); }
+  return [x0, z0, x1, z1];
+}
+function paintTop(a, b, c, W, { x0, z0, cell, w, h }, topY, top, g) { const ax = (W[a] - x0) / cell - .5, az = (W[a + 2] - z0) / cell - .5, bx = (W[b] - x0) / cell - .5, bz = (W[b + 2] - z0) / cell - .5, cx = (W[c] - x0) / cell - .5, cz = (W[c + 2] - z0) / cell - .5, d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax); if (Math.abs(d) < 1e-7) return;
+  const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), i1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.ceil(Math.min(az, bz, cz))), j1 = Math.min(h - 1, Math.floor(Math.max(az, bz, cz)));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = ((i - ax) * (cz - az) - (j - az) * (cx - ax)) / d, v = ((bx - ax) * (j - az) - (bz - az) * (i - ax)) / d; if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue; const o = j * w + i, y = W[a + 1] + u * (W[b + 1] - W[a + 1]) + v * (W[c + 1] - W[a + 1]); if (y > topY[o]) { topY[o] = y; top[o] = g; } } }
+function paintObs(a, b, c, W, { x0, z0, cell, w, h }, obs) { const ax = (W[a] - x0) / cell - .5, az = (W[a + 2] - z0) / cell - .5, bx = (W[b] - x0) / cell - .5, bz = (W[b + 2] - z0) / cell - .5, cx = (W[c] - x0) / cell - .5, cz = (W[c + 2] - z0) / cell - .5, d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax); if (Math.abs(d) < 1e-7) return;
+  const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), i1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.ceil(Math.min(az, bz, cz))), j1 = Math.min(h - 1, Math.floor(Math.max(az, bz, cz)));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = ((i - ax) * (cz - az) - (j - az) * (cx - ax)) / d, v = ((bx - ax) * (j - az) - (bz - az) * (i - ax)) / d; if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue; const o = j * w + i, y = W[a + 1] + u * (W[b + 1] - W[a + 1]) + v * (W[c + 1] - W[a + 1]); if (y > obs[o]) obs[o] = y; } }
+function paintFlats(flats, tri, I, W, Q, topY, top) { for (const p of flats) for (const i of p.tris) { const t = tri[i]; paintTop(I[t * 3] * 3, I[t * 3 + 1] * 3, I[t * 3 + 2] * 3, W, Q, topY, top, p.g); } }
+function markAt(x, z, y, { x0, z0, cell, w, h }, obs) { const i = Math.floor((x - x0) / cell), j = Math.floor((z - z0) / cell); if (i >= 0 && j >= 0 && i < w && j < h) { const o = j * w + i; if (y > obs[o]) obs[o] = y; } }
+function standOne(t, Ny, slot, pid, flatIds, I, W, Q, obs) { if (Ny[t] < .2 || (slot[t] >= 0 && flatIds.has(pid[slot[t]]))) return; const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3; if (W[a + 1] < 2.2) return;
+    paintObs(a, b, c, W, Q, obs); markAt(W[a], W[a + 2], W[a + 1], Q, obs); markAt(W[b], W[b + 2], W[b + 1], Q, obs); markAt(W[c], W[c + 2], W[c + 1], Q, obs); markAt((W[a] + W[b] + W[c]) / 3, (W[a + 2] + W[b + 2] + W[c + 2]) / 3, W[a + 1], Q, obs); }
+function standing(nt, Ny, slot, pid, flatIds, I, W, Q, obs) {
+  for (let t = 0; t < nt; t++) standOne(t, Ny, slot, pid, flatIds, I, W, Q, obs);
+}
+function rimSide(i0, i1, j0, j1, ax, az, dx, dz, L2, x0, z0, cell, w, top, g, dist) {
+  for (let j = j0; j <= j1; j++) for (let i2 = i0; i2 <= i1; i2++) { const o = j * w + i2; if (top[o] !== g) continue; const x = x0 + (i2 + .5) * cell - ax, z = z0 + (j + .5) * cell - az, s = clamp((x * dx + z * dz) / L2, 0, 1), d = Math.hypot(x - dx * s, z - dz * s); if (d < dist[o]) dist[o] = d; }
+}
+const aloneIn = (l, q, planes, pid, g) => { let alone = true; for (const r of l) if (r !== q && planes[pid[(r / 3) | 0]].g === g) alone = false; return alone; };
+function rimOne(q, l, planes, pid, flatIds, tri, I, W, R, x0, z0, cell, w, h, top, dist) { const p = planes[pid[(q / 3) | 0]]; if (!flatIds.has(p.id)) return; if (!aloneIn(l, q, planes, pid, p.g)) return;
+    const i = (q / 3) | 0, k = q % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, ax = W[a], az = W[a + 2], dx = W[b] - ax, dz = W[b + 2] - az, L2 = dx * dx + dz * dz; if (L2 < 1e-6) return;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - R - x0) / cell)), i1 = Math.min(w - 1, Math.ceil((Math.max(ax, ax + dx) + R - x0) / cell)), j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - R - z0) / cell)), j1 = Math.min(h - 1, Math.ceil((Math.max(az, az + dz) + R - z0) / cell));
+    rimSide(i0, i1, j0, j1, ax, az, dx, dz, L2, x0, z0, cell, w, top, p.g, dist); }
+function rims(edges, planes, pid, flatIds, tri, I, W, { x0, z0, cell, w, h }, top, dist) {
+  const R = 5;
+  for (const l of edges.values()) for (const q of l) rimOne(q, l, planes, pid, flatIds, tri, I, W, R, x0, z0, cell, w, h, top, dist);
+}
+function greyTone(grey, { x0, z0, cell, w, h }, tone) {
+  const [gx, gz, gw, gh] = grey.box, sx = grey.w / gw, sz = grey.h / gh; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = Math.floor((x0 + (i + .5) * cell - gx) * sx), z = Math.floor((z0 + (j + .5) * cell - gz) * sz); if (x >= 0 && z >= 0 && x < grey.w && z < grey.h) tone[j * w + i] = grey.array[z * grey.w + x]; }
+}
+function darkSpots(w, h, top, raw, dist) {
+  const blobs = new Map(), seen = new Uint8Array(w * h), st = [];
+  for (let o = 0; o < w * h; o++) { if (seen[o] || top[o] < 0 || raw[o] > 134) continue; seen[o] = 1; st.length = 0; st.push(o); const cells = [], p = top[o]; let minD = 9;
+    while (st.length) { const q = st.pop(); cells.push(q); minD = Math.min(minD, dist[q]); const i = q % w; for (const r of [i > 0 ? q - 1 : -1, i < w - 1 ? q + 1 : -1, q - w, q + w]) if (r >= 0 && r < w * h && !seen[r] && top[r] === p && raw[r] <= 142) { seen[r] = 1; st.push(r); } }
+    if (cells.length >= 3 && cells.length < 260 && minD > .5) { (blobs.get(p) || blobs.set(p, []).get(p)).push(cells); } }
+  return blobs;
+}
+function toneRound(s, w, h, i, j) { let a = 0, k = 0; for (let dj = -4; dj <= 4; dj += 2) for (let di = -4; di <= 4; di += 2) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue; const v = s[jj * w + ii]; if (v > 146) { a += v; k++; } } return k ? a / k : 165; }
+function liftSpots(s, tone, w, h) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if (s[o] > 146) continue; tone[o] = toneRound(s, w, h, i, j); }
+}
+function toneAndRim(n, rg, tone, top, dist) {
+  for (let o = 0; o < n; o++) { rg[o * 2] = tone[o]; rg[o * 2 + 1] = top[o] < 0 ? 0 : Math.round(clamp(dist[o] / 5, 0, 1) * 255); }
+}
+function freeCells(n, free, top, obs, topY) {
+  for (let o = 0; o < n; o++) free[o] = top[o] >= 0 && obs[o] < topY[o] + .1 ? 99 : 0;
+}
+function stepsDown(w, h, free) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if (!free[o]) continue; let v = Math.min(i ? free[o - 1] : 0, j ? free[o - w] : 0) + 1; if (i && j) v = Math.min(v, free[o - w - 1] + 1.41); if (j && i < w - 1) v = Math.min(v, free[o - w + 1] + 1.41); free[o] = Math.min(free[o], v); }
+}
+function stepsUp(w, h, free) {
+  for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const o = j * w + i; if (!free[o]) continue; let v = Math.min(i < w - 1 ? free[o + 1] : 0, j < h - 1 ? free[o + w] : 0) + 1; if (i < w - 1 && j < h - 1) v = Math.min(v, free[o + w + 1] + 1.41); if (j < h - 1 && i) v = Math.min(v, free[o + w - 1] + 1.41); free[o] = Math.min(free[o], v); }
+}
+function unitsThere(w, h, top, obs, topY, dist, cell) {
+  const isl = new Map(), sn = new Uint8Array(w * h), st = [];
+  for (let o = 0; o < w * h; o++) { if (sn[o] || top[o] < 0 || obs[o] < topY[o] + .25 || obs[o] > topY[o] + 7) continue; sn[o] = 1; st.length = 0; st.push(o); let k = 0, edge = false; const p = top[o];
+    while (st.length) { const q = st.pop(); k++; if (dist[q] < .45) edge = true; const i = q % w; for (const r of [i > 0 ? q - 1 : -1, i < w - 1 ? q + 1 : -1, q - w, q + w]) if (r >= 0 && r < w * h && !sn[r] && top[r] === p && obs[r] > topY[r] + .25) { sn[r] = 1; st.push(r); } }
+    if (k < 500 && !edge) { const v = isl.get(p) || [0, 0]; v[0]++; v[1] += k * cell * cell; isl.set(p, v); } }
+  return isl;
+}
+function kitPlaces(nk2, pos, inv, quant, Kp) {
+  let over = false;
+  for (let i = 0; i < nk2; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]; for (let k = 0; k < 3; k++) { const v = inv[k] * x + inv[k + 4] * y + inv[k + 8] * z + inv[k + 12]; Kp[i * 3 + k] = v; if (quant && Math.abs(v) > 1) over = true; } }
+  return over;
+}
+function kitPosition(nk2, arr, o, st, Kp, plain, mx) {
+  for (let i = 0; i < nk2; i++) for (let k = 0; k < 3; k++) arr[(o + i) * st + k] = plain ? Kp[i * 3 + k] : Math.round(Kp[i * 3 + k] * mx);
+}
+function kitNormal(nk2, arr, o, st, rot, nrm, one) {
+  for (let i = 0; i < nk2; i++) { const x = nrm[i * 3], y = nrm[i * 3 + 1], z = nrm[i * 3 + 2]; for (let k = 0; k < 3; k++) arr[(o + i) * st + k] = Math.round((rot[k * 3] * x + rot[k * 3 + 1] * y + rot[k * 3 + 2] * z) * one); }
+}
+function kitBuilding(nk2, arr, o, st, b) {
+  for (let i = 0; i < nk2; i++) arr[(o + i) * st] = b[i];
+}
+function kitShade(nk2, arr, o, st, s, one) {
+  for (let i = 0; i < nk2; i++) for (let k = 0; k < s; k++) arr[(o + i) * st + k] = one;
+}
+function kitColour(nk2, arr, o, st, s, rf, one) {
+  for (let i = 0; i < nk2; i++) for (let k = 0; k < s; k++) arr[(o + i) * st + k] = k < 3 ? Math.round((rf[i * 4 + k] / 255) ** 2 * one) : one;
+}
+function softNormal(soft, arr, st, rot, one) {
+  for (let i = 0; i < soft.length; i += 4) for (let k = 0; k < 3; k++) arr[soft[i] * st + k] = Math.round((rot[k * 3] * soft[i + 1] + rot[k * 3 + 1] * soft[i + 2] + rot[k * 3 + 2] * soft[i + 3]) * one);
+}
+function kitIndex(index, from, idx, nv, add) { for (let i = 0; i < idx.length; i++) index[from + i] = idx[i] + nv + add; }
+function highest(pos) { let top = -1e9; for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]); return top; }
 export function buildRoofs(msg) {
   const { def, meshes, grey } = msg, glass = {}, out = { meshes: [], tex: null, stats: { roofs: 0, kit: 0, tris: 0, houses: 0 } };
   const far = !!def.horizon, nbh = !!def.neighborhood, exact = !!def.exact;      // exact: a building modelled by hand. Its own colours stay, and no equipment is added.
@@ -117,9 +378,7 @@ export function buildRoofs(msg) {
   const measured = (b, x, z, y) => { let best = null, bd = 2.2; for (const e of real.get(b) || []) { const d = Math.hypot(e[0] - x, e[1] - z) + 1.5 * Math.abs(e[2] - y); if (d < bd) { bd = d; best = e[3]; } } return best; };
   const tileSeed = [...String(def.id)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261);
   let kitDone = false;
-  for (const g of msg.glassMeshes || []) { const P = g.position, B = g.b, I = g.index, k = P.normalized ? 1 / 32767 : 1, sc = Math.hypot(g.matrix[0], g.matrix[1], g.matrix[2]) * k, at = (v, c) => P.array[P.offset + v * P.stride + c] * sc;
-    for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2], ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2), vx = at(c, 0) - at(a, 0), vy = at(c, 1) - at(a, 1), vz = at(c, 2) - at(a, 2), id = B.array[B.offset + a * B.stride];
-      glass[id] = (glass[id] || 0) + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2; } }
+  for (const g of msg.glassMeshes || []) glassArea(g, glass);
   for (const m of meshes) {
     const P = m.attrs.position, N = m.attrs.normal, C = m.attrs.color, B = m.attrs._building, clay = m.attrs.v2clay, I = m.index, e = m.matrix, nv = P.count, nt = I.length / 3;
     const pk = P.normalized ? 1 / (P.array instanceof Int8Array ? 127 : P.array instanceof Int16Array ? 32767 : 1) : 1, nk = N.normalized ? 1 / (N.array instanceof Int8Array ? 127 : 32767) : 1;
@@ -130,103 +389,32 @@ export function buildRoofs(msg) {
     const tri = [], Nx = new Float32Array(nt), Ny = new Float32Array(nt), Nz = new Float32Array(nt), Ar = new Float32Array(nt), slot = new Int32Array(nt).fill(-1), isClay = new Uint8Array(real ? nt : 0);
     const reach = new Map();       // building -> its lowest and highest point
     const wallOf = new Map();      // building -> [area, r, g, b] of its walls
-    for (let t = 0; t < nt; t++) {
-      const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
-      const ux = W[b] - W[a], uy = W[b + 1] - W[a + 1], uz = W[b + 2] - W[a + 2], vx = W[c] - W[a], vy = W[c + 1] - W[a + 1], vz = W[c + 2] - W[a + 2];
-      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const L = Math.hypot(nx, ny, nz); if (L < 1e-6) continue;
-      const s = ny * NY[I[t * 3]] < 0 ? -1 / L : 1 / L; nx *= s; ny *= s; nz *= s;
-      Nx[t] = nx; Ny[t] = ny; Nz[t] = nz; Ar[t] = L / 2;
-      if (B) { const id = B.array[B.offset + I[t * 3] * B.stride], y0 = Math.min(W[a + 1], W[b + 1], W[c + 1]), y1 = Math.max(W[a + 1], W[b + 1], W[c + 1]), r = reach.get(id); if (!r) reach.set(id, [y0, y1]); else { if (y0 < r[0]) r[0] = y0; if (y1 > r[1]) r[1] = y1; } }
-      if (Math.abs(ny) < .2 && B && C && L > 4) { const id = B.array[B.offset + I[t * 3] * B.stride], q = C.offset + I[t * 3] * C.stride; let w = wallOf.get(id); if (!w) wallOf.set(id, w = [0, 0, 0, 0]); w[0] += L / 2; for (let k = 0; k < 3; k++) w[k + 1] += C.array[q + k] * ck * L / 2; }
-      if (ny < .28 || Math.max(W[a + 1], W[b + 1], W[c + 1]) < (exact ? 4 : 2.05)) continue;
-      const cl = clay ? clay.array[clay.offset + I[t * 3] * clay.stride] * (clay.normalized ? 1 / 255 : 1) : 0;
-      if (cl > .25 && !(real && cl > .75)) continue;                    // campus clay tile: clay.js draws it
-      slot[t] = tri.length; tri.push(t); if (cl > .25) isClay[t] = 1;
-    }
+    roofTriangles(nt, I, W, NY, B, C, ck, clay, exact, !!real, Nx, Ny, Nz, Ar, slot, isClay, reach, wallOf, tri);
     const n = tri.length;
     // weld the corners (2 cm)
     const weld = new Map(), vid = new Int32Array(n * 3);
     const X0 = def.bounds[0] - 60, Z0 = def.bounds[1] - 60;
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
-      const v = I[tri[i] * 3 + k] * 3, key = Math.round((W[v] - X0) * 50) * 4294967296 + Math.round((W[v + 2] - Z0) * 50) * 32768 * 1 + Math.round((W[v + 1] + 20) * 50);
-      let q = weld.get(key); if (q === undefined) weld.set(key, q = weld.size); vid[i * 3 + k] = q;
-    }
+    weldCorners(n, I, tri, W, X0, Z0, weld, vid);
     const nw = weld.size, edges = new Map();
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
-      const a = vid[i * 3 + k], b = vid[i * 3 + (k + 1) % 3]; if (a === b) continue;
-      const key = a < b ? a * nw + b : b * nw + a, l = edges.get(key); if (l) l.push(i * 3 + k); else edges.set(key, [i * 3 + k]);
-    }
+    sidesOf(n, nw, vid, edges);
     // planes: neighbours that lie in one plane
-    const up = Int32Array.from({ length: n }, (_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-    const same = (i, j) => { const a = tri[i], b = tri[j]; return Nx[a] * Nx[b] + Ny[a] * Ny[b] + Nz[a] * Nz[b] > .99955; };
-    for (const l of edges.values()) for (let q = 1; q < l.length; q++) { const i = (l[0] / 3) | 0, j = (l[q] / 3) | 0; if (same(i, j)) { const a = root(i), b = root(j); if (a !== b) up[a] = b; } }
-    const planeOf = new Map(), planes = [], pid = new Int32Array(n);
-    for (let i = 0; i < n; i++) {
-      const r = root(i), t = tri[i]; let p = planeOf.get(r);
-      if (!p) { p = { id: planes.length, A: 0, x: 0, z: 0, nx: 0, ny: 0, nz: 0, y0: 1e9, y1: -1e9, c: [0, 0, 0], tris: [], per: 0, b: B ? B.array[B.offset + I[t * 3] * B.stride] : 0, ax: 0, az: 0, clay: 0 }; planeOf.set(r, p); planes.push(p); }
-      pid[i] = p.id; p.tris.push(i); const A = Ar[t], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
-      if (isClay[t]) p.clay += A;
-      p.A += A; p.x += A * (W[a] + W[b] + W[c]) / 3; p.z += A * (W[a + 2] + W[b + 2] + W[c + 2]) / 3; p.nx += Nx[t] * A; p.ny += Ny[t] * A; p.nz += Nz[t] * A;
-      p.y0 = Math.min(p.y0, W[a + 1], W[b + 1], W[c + 1]); p.y1 = Math.max(p.y1, W[a + 1], W[b + 1], W[c + 1]);
-      if (C) { const q = C.offset + I[t * 3] * C.stride; for (let k = 0; k < 3; k++) p.c[k] += C.array[q + k] * ck * A; }
-    }
+    const up = joinPlanes(n, edges, tri, Nx, Ny, Nz);
+    const planes = [], pid = new Int32Array(n); planesOf(n, up, tri, B, C, ck, I, W, Ar, Nx, Ny, Nz, isClay, planes, pid);
     for (const p of planes) { p.x /= p.A; p.z /= p.A; const l = Math.hypot(p.nx, p.ny, p.nz); p.nx /= l; p.ny /= l; p.nz /= l; p.c = p.c.map((v) => v / p.A); p.flat = p.ny > .9985; p.clay = p.clay > p.A / 2; }
     // open sides: length of the outline, and the building's main direction from it (fourfold, weighted by length)
-    for (const l of edges.values()) {
-      let i = -1; for (const q of l) { const o = pid[(q / 3) | 0]; let alone = true; for (const r of l) if (r !== q && pid[(r / 3) | 0] === o) alone = false; if (!alone) continue;
-        i = (q / 3) | 0; const k = q % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, dx = W[b] - W[a], dz = W[b + 2] - W[a + 2], L = Math.hypot(dx, dz), p = planes[o];
-        p.per += Math.hypot(L, W[b + 1] - W[a + 1]); if (L > .5) { const c2 = dx * dx - dz * dz, s2 = 2 * dx * dz, L2 = L * L; p.ax += (c2 * c2 - s2 * s2) / L2; p.az += 2 * c2 * s2 / L2; } }
-    }
-    const roofs = [];
-    for (const p of planes) {
-      const wide = 2 * p.A / Math.max(p.per, 1e-3);
-      p.roof = exact ? (p.flat ? p.A >= 40 && wide > 2 : p.A >= 6 && wide > .9) && !painted(p.c) : p.flat ? p.A >= 9 && wide > .85 : p.A >= 1.1 && wide > .22;
-      if (p.clay && p.flat) p.roof = false;          // (a level piece in tile colour: a ridge or an edge. clay.js gives it the tile's middle colour)
-      // shop awnings and canopies (narrow, low, with the building going on above them) are not roofs: they keep their own cloth and colour
-      const rc = !far && !nbh && p.roof && reach.get(p.b);
-      if (rc && p.y0 - rc[0] < 5.5 && p.y1 < rc[1] - .25 && !(def.homes && def.homes[p.b] === 1) && (p.flat ? wide < 2.2 : p.ny / Math.sqrt(Math.max(1 - p.ny * p.ny, 1e-9)) * (p.y1 - p.y0) < 1.9)) p.roof = false;
-      p.th = p.ax || p.az ? Math.atan2(p.az, p.ax) / 4 : 0; p.g = p.id;
-      if (p.roof) roofs.push(p);
-    }
+    openSides(edges, pid, tri, I, W, planes);
+    const roofs = []; for (const p of planes) { roofOrNot(p, def, far, nbh, exact, reach); if (p.roof) roofs.push(p); }
     out.stats.roofs += roofs.length;
     // ── 2. houses: pitched planes that touch or overlap on the map are one roof ──
-    const pit = roofs.filter((p) => !p.flat), hu = Int32Array.from({ length: planes.length }, (_, i) => i), hroot = (i) => { while (hu[i] !== i) i = hu[i] = hu[hu[i]]; return i; };
-    { const gw = Math.ceil((def.bounds[2] - X0 + 60) / .9) + 1, gh = Math.ceil((def.bounds[3] - Z0 + 60) / .9) + 1, cells = new Int32Array(pit.length ? gw * gh : 0), last = new Int32Array(2).fill(-1);
-      const join = (x, z, id) => { const i = ((x - X0) / .9) | 0, j = ((z - Z0) / .9) | 0; if (i < 0 || j < 0 || i >= gw || j >= gh) return; const key = j * gw + i, q = cells[key]; if (q === 0) cells[key] = id + 1; else if (q !== id + 1 && (last[0] !== q || last[1] !== id)) { last[0] = q; last[1] = id; const a = hroot(q - 1), b = hroot(id); if (a !== b) hu[a] = b; } };
-      for (const p of pit) for (const i of p.tris) {
-        const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, L = Math.max(Math.hypot(W[b] - W[a], W[b + 2] - W[a + 2]), Math.hypot(W[c] - W[a], W[c + 2] - W[a + 2]), Math.hypot(W[c] - W[b], W[c + 2] - W[b + 2])), k = Math.min(40, Math.ceil(L / .8));
-        for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) { const s = u / k, r = v / k, q = 1 - s - r; join(W[a] * q + W[b] * s + W[c] * r, W[a + 2] * q + W[b + 2] * s + W[c + 2] * r, p.id); }
-      } }
+    const pit = roofs.filter((p) => !p.flat), hu = oneToN(planes.length), hroot = (i) => rootOf(hu, i);
+    joinHouses(pit, def.bounds, X0, Z0, tri, I, W, hu);
     const houses = new Map(), folds = new Map();
-    for (const l of edges.values()) { if (l.length < 2) continue; const i = (l[0] / 3) | 0, p = planes[pid[i]], o = planes[pid[(l[1] / 3) | 0]]; if (p === o || !p.roof || !o.roof || p.flat && o.flat) continue;
-      const d = p.nx * o.nx + p.ny * o.ny + p.nz * o.nz, k = l[0] % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, L = Math.hypot(W[b] - W[a], W[b + 1] - W[a + 1], W[b + 2] - W[a + 2]), r = hroot((p.flat ? o : p).id), f = folds.get(r) || [0, 0]; f[d > .972 ? 0 : 1] += L; folds.set(r, f); }
+    foldsOf(edges, planes, pid, tri, I, W, hu, folds);
     for (const p of pit) { const r = hroot(p.id); let h = houses.get(r); if (!h) houses.set(r, h = { planes: [], A: 0, x: 0, z: 0, best: null, y1: -1e9, y0: 1e9 }); h.planes.push(p); h.A += p.A; h.x += p.x * p.A; h.z += p.z * p.A; h.y1 = Math.max(h.y1, p.y1); h.y0 = Math.min(h.y0, p.y0); }
-    for (const [r, h] of houses) {
-      const f = folds.get(r); if (f) { h.small = f[0]; h.big = f[1]; }
-      h.x /= h.A; h.z /= h.A;
-      let ax = 0, az = 0; for (const p of h.planes) { ax += p.ax; az += p.az; } h.th = Math.atan2(az, ax) / 4;
-      const c = [0, 0, 0]; let big = 0, ny = 0; for (const p of h.planes) { for (let k = 0; k < 3; k++) c[k] += p.c[k] * p.A / h.A; ny += p.ny * p.A / h.A; if (p.A > big) { big = p.A; h.best = p; } }
-      const home = nbh || (def.homes ? def.homes[h.best.b] === 1 : false);
-      const lk = exact ? exactLook(c, h.x, h.z) : pitchedLook(c, h.x, h.z, ny, home || h.A < 260, h.A);
-      // a measured, crumpled surface: one low roof, not many small slopes. Its folds are mostly shallow, or its slopes face every way
-      // (a real hipped roof has slopes along the building's two directions only)
-      let sq = 0, sA = 0; for (const p of h.planes) if (p.ny < .99) { const az = 4 * (Math.atan2(p.nz, p.nx) - h.th); sq += Math.cos(az) * p.A; sA += p.A; } h.square = sA > 0 ? sq / sA : 1; if (h.square < 0) { h.square = -h.square; h.th += Math.PI / 4; }     // (long hips had turned the axis by 45 degrees)
-      const facets = h.planes.length > 8 && h.A > 120 && ((h.small || 0) > (h.big || 0) * 1.15 || h.square < .66 && h.planes.length > 20) || ny > .985 && !home && h.A > 120;
-      // true tones: slopes marked as clay are clay, whatever else touches them; the others go by their own colour
-      if (real) { const n = [0, 0, 0], cl = [0, 0, 0]; let nA = 0, cA = 0, mA = 0, nm = null, cm = null, cmA = 0; h.clay = false;
-        for (const p of h.planes) { const m = measured(p.b, p.x, p.z, p.y0); if (p.clay) { cA += p.A; if (m) { cmA += p.A; for (let k = 0; k < 3; k++) cl[k] += m[k] * p.A; } } else { nA += p.A; for (let k = 0; k < 3; k++) n[k] += p.c[k] * p.A; if (m && p.A > mA) { mA = p.A; nm = m; } } }
-        if (cmA > 0) cm = cl.map((v) => v / cmA); if (cA) h.clayLook = tileLook(cm); if (nA) h.other = realPitched(nm, n.map((v) => v / nA), h.x, h.z); h.clay = cA > h.A * .4; }
-      h.home = home; h.look = real ? (h.clay ? h.clayLook : h.other || h.clayLook) : lk; h.seed = (hash2(Math.round(h.x / 2), Math.round(h.z / 2)) * 499) | 0;
-      for (const p of h.planes) {
-        p.house = h; p.kind = lk.kind; p.seed = h.seed;
-        if (real) { const e = p.clay ? h.clayLook : h.other, k = .95 + .10 * hash2(Math.round(p.nx * 9) + h.seed, Math.round(p.nz * 9) + p.id % 3); p.kind = e.kind; p.col = e.col.map((v) => v * k); continue; }
-        if (facets) { const f = h.low || (h.low = flatLook(c, h.x, h.z, false)); p.kind = f.kind; p.col = f.col; p.low = true; p.g = h.best.id; continue; }
-        const k = .955 + .09 * hash2(Math.round(p.nx * 9) + h.seed, Math.round(p.nz * 9) + p.id % 3); p.col = lk.col.map((v) => v * k);
-      }
-    }
+    for (const [r, h] of houses) houseLook(h, folds.get(r), def, nbh, exact, real, measured);
     out.stats.houses += houses.size;
     // a small level piece that meets the slopes of a house (the cut-off top of a hipped roof) has the house's own roof
-    for (const l of edges.values()) if (l.length > 1) { const ids = l.map((q) => planes[pid[(q / 3) | 0]]), f = ids.find((p) => p.flat && p.roof && !p.top && p.A < 90), h = f && ids.find((p) => p.house && !p.low && p.kind < 4)?.house; if (h && !h.clay && f.A < h.A * .45 && f.y0 > h.y0 + .3) { f.top = h; } }
+    topsOf(edges, planes, pid);
     // garages: tall enough, big, and no glass at all
     const deckOf = (p) => { const w = wallOf.get(p.b); return !nbh && !far && !exact && p.A > 900 && p.y0 > 5.5 && w && w[0] > 500 && (glass[p.b] || 0) < w[0] * .012; };
     for (const p of roofs) if (p.top) { p.house = p.top; p.kind = p.top.look.kind; p.col = p.top.look.col; p.seed = p.top.seed; } else if (p.flat) { p.deck = deckOf(p); const f = real ? realFlat(measured(p.b, p.x, p.z, p.y0), p.c, p.x, p.z) : flatLook(p.c, p.x, p.z, p.deck); p.kind = f.kind; p.col = f.col; p.seed = (hash2(Math.round(p.x / 3), Math.round(p.z / 3)) * 499) | 0; }
@@ -235,107 +423,46 @@ export function buildRoofs(msg) {
     if (msg.debug) (out.debug ||= []).push(...[...houses.values()].map((h) => ({ home: h.home, y0: h.y0, y1: h.y1, reach: reach.get(h.best.b), run: h.best.ny / Math.sqrt(1 - h.best.ny ** 2 + 1e-9) * (h.best.y1 - h.best.y0), x: h.x, z: h.z, A: h.A, n: h.planes.length, sq: h.square, small: h.small, big: h.big, k: h.low ? h.low.kind : h.look.kind, col: h.low ? h.low.col : h.look.col, pitched: true })), ...roofs.filter((p) => p.flat && !p.top).map((p) => ({ x: p.x, z: p.z, y: p.y0, A: p.A, k: p.kind, col: p.col })));
     // ── 3. what each side of a pitched triangle is ──
     const typ = new Uint8Array(n * 3);
-    if (!far && pit.length) {
-      const G = 4, near = new Map();
-      for (const p of roofs) for (const i of p.tris) { const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
-        const x0 = Math.floor(Math.min(W[a], W[b], W[c]) / G), x1 = Math.floor(Math.max(W[a], W[b], W[c]) / G), z0 = Math.floor(Math.min(W[a + 2], W[b + 2], W[c + 2]) / G), z1 = Math.floor(Math.max(W[a + 2], W[b + 2], W[c + 2]) / G);
-        if ((x1 - x0 + 1) * (z1 - z0 + 1) > 400) continue;
-        for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 100003 + z, l = near.get(k); if (l) l.push(i); else near.set(k, [i]); } }
-      const at = (x, z, y, me) => { const l = near.get(Math.floor(x / G) * 100003 + Math.floor(z / G)); if (!l) return null; let best = null, bd = .5;
-        for (const i of l) { if (pid[i] === me) continue; const t = tri[i], a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3, d = (W[b] - W[a]) * (W[c + 2] - W[a + 2]) - (W[b + 2] - W[a + 2]) * (W[c] - W[a]); if (Math.abs(d) < 1e-5) continue;
-          const u = ((x - W[a]) * (W[c + 2] - W[a + 2]) - (z - W[a + 2]) * (W[c] - W[a])) / d, v = ((W[b] - W[a]) * (z - W[a + 2]) - (W[b + 2] - W[a + 2]) * (x - W[a])) / d; if (u < -.002 || v < -.002 || u + v > 1.002) continue;
-          const yy = W[a + 1] + u * (W[b + 1] - W[a + 1]) + v * (W[c + 1] - W[a + 1]); if (Math.abs(yy - y) < bd) { bd = Math.abs(yy - y); best = { i, y: yy }; } } return best; };
-      const fold = (p, o) => p.nx * o.nx + p.ny * o.ny + p.nz * o.nz < .982;
-      for (const l of edges.values()) for (const q of l) {
-        const i = (q / 3) | 0, k = q % 3, p = planes[pid[i]]; if (!p.roof || p.flat || p.low) continue;
-        const t = tri[i], a = I[t * 3 + k] * 3, b = I[t * 3 + (k + 1) % 3] * 3, c = I[t * 3 + (k + 2) % 3] * 3;
-        let other = -1, flush = false; for (const r of l) if (r !== q) { const j = (r / 3) | 0; if (pid[j] === p.id) flush = true; else if (planes[pid[j]].roof && other < 0) other = r; }
-        if (flush) continue;
-        const mx = (W[a] + W[b]) / 2, my = (W[a + 1] + W[b + 1]) / 2, mz = (W[a + 2] + W[b + 2]) / 2;
-        if (other >= 0) { const j = (other / 3) | 0, o = I[tri[j] * 3 + (other % 3 + 2) % 3] * 3, d = Nx[t] * (W[o] - mx) + Ny[t] * (W[o + 1] - my) + Nz[t] * (W[o + 2] - mz); typ[q] = !fold(p, planes[pid[j]]) ? 0 : d < -.015 ? EDGE.RIDGE : d > .015 ? EDGE.VALLEY : 0; continue; }
-        // an open side: does another roof go on just past it?
-        let ex = W[b] - W[a], ez = W[b + 2] - W[a + 2]; const el = Math.hypot(ex, ez) || 1; let ox = ez / el, oz = -ex / el; if (ox * (W[c] - mx) + oz * (W[c + 2] - mz) > 0) { ox = -ox; oz = -oz; }
-        const D = .22, ye = my - (Nx[t] * ox + Nz[t] * oz) * D / Ny[t], hit = at(mx + ox * D, mz + oz * D, ye, p.id);
-        if (hit) { typ[q] = !fold(p, planes[pid[hit.i]]) && Math.abs(hit.y - ye) < .12 ? 0 : hit.y < ye - .02 ? EDGE.RIDGE : hit.y > ye + .02 ? EDGE.VALLEY : 0; continue; }
-        const dy = Math.abs(W[b + 1] - W[a + 1]) / Math.hypot(el, W[b + 1] - W[a + 1]);
-        typ[q] = dy < .1 ? (W[c + 1] > my ? EDGE.EAVE : EDGE.RIDGE) : EDGE.RAKE;
-      }
-    }
+    if (!far && pit.length) sideKinds(edges, nearOf(roofs, tri, I, W), pid, planes, tri, I, W, Nx, Ny, Nz, typ);
 
     // ── 4. new corners for the roof triangles ──
     const own = new Int32Array(nv).fill(-1); // -1 free, -2 used by something that is not a roof, else plane id
-    for (let t = 0; t < nt; t++) if (slot[t] < 0 || !planes[pid[slot[t]]].roof) for (let k = 0; k < 3; k++) own[I[t * 3 + k]] = -2;
+    notRoof(nt, slot, planes, pid, I, own);
     const src = [], nidx = new Uint32Array(I.length); nidx.set(I);
     const Rf = [], Re = [];                    // of the added corners
     const rf0 = new Uint8Array(nv * 4), re0 = far ? null : new Uint8Array(nv * 4);
     const code = (p) => [...p.col.map((v) => clamp(Math.round(Math.sqrt(Math.max(v, 0)) * 255), 0, 255)), p.kind + 16 * (p.seed % 16)];
-    for (const p of roofs) {
-      const rf = code(p), axis = Math.round(((p.low ? p.house.th : p.flat ? p.th : p.house ? p.house.th : 0) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2) * 10000);
-      for (const i of p.tris) {
-        const t = tri[i], ty = typ[i * 3] + 5 * typ[i * 3 + 1] + 25 * typ[i * 3 + 2];
-        if (far || p.flat || p.low || ty === 0) {
-          const re = p.flat || p.low ? [axis >> 8, axis & 255, 0, 0] : [NO, NO, NO, 0];
-          for (let k = 0; k < 3; k++) { const v = I[t * 3 + k];
-            if (own[v] === -1 || own[v] === p.id) { own[v] = p.id; rf0.set(rf, v * 4); if (re0) re0.set(re, v * 4); }
-            else if (!far) { nidx[t * 3 + k] = nv + src.length; src.push(v); Rf.push(...rf); Re.push(...re); } }
-        } else {
-          const A = [0, 1, 2].map((k) => I[t * 3 + k] * 3), len = (a, b) => Math.hypot(W[a] - W[b], W[a + 1] - W[b + 1], W[a + 2] - W[b + 2]), h = [0, 1, 2].map((k) => 2 * Ar[t] / Math.max(1e-3, len(A[k], A[(k + 1) % 3])));
-          for (let k = 0; k < 3; k++) {     // corner k: on side k (k,k+1) and side k-1; its height over side k+1
-            const d = [0, 1, 2].map((s) => (typ[i * 3 + s] ? (s === (k + 1) % 3 ? clamp(Math.round(h[s] / STEP), 1, 254) : 0) : NO));
-            nidx[t * 3 + k] = nv + src.length; src.push(I[t * 3 + k]); Rf.push(...rf); Re.push(...d, ty); }
-        }
-      }
-    }
+    for (const p of roofs) roofCorners(p, code(p), far, nv, tri, typ, I, W, Ar, own, rf0, re0, nidx, src, Rf, Re);
 
     // the crumpled ones: light them as one soft surface (corner normals averaged over folds under 26 degrees)
-    const soft = [];
-    if (!far) { const round = new Map(), low = roofs.filter((p) => p.low); for (const p of low) for (const i of p.tris) for (let k = 0; k < 3; k++) { const q = vid[i * 3 + k], l = round.get(q); if (l) l.push(i); else round.set(q, [i]); }
-      const done = new Uint8Array(nv + src.length); for (const p of low) for (const i of p.tris) for (let k = 0; k < 3; k++) { const o = nidx[tri[i] * 3 + k]; if (done[o]) continue; done[o] = 1; let x = 0, y = 0, z = 0; for (const j of round.get(vid[i * 3 + k])) { const t = tri[j]; if (Nx[t] * p.nx + Ny[t] * p.ny + Nz[t] * p.nz > .9) { x += Nx[t] * Ar[t]; y += Ny[t] * Ar[t]; z += Nz[t] * Ar[t]; } } y *= 1.6; const l = Math.hypot(x, y, z) || 1; soft.push(o, x / l, y / l, z / l); } }
+    const soft = far ? [] : softOnes(roofs, tri, vid, nidx, nv + src.length, Nx, Ny, Nz, Ar);
 
     // ── 5. the flat roofs as a grid: tone, distance to the edge, and room for equipment ──
     const kit = { pos: [], nrm: [], rf: [], re: [], b: [], idx: [] };
     function flatWork(flats) {
-      let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
-      for (const p of flats) for (const i of p.tris) for (let k = 0; k < 3; k++) { const v = I[tri[i] * 3 + k] * 3; x0 = Math.min(x0, W[v]); x1 = Math.max(x1, W[v]); z0 = Math.min(z0, W[v + 2]); z1 = Math.max(z1, W[v + 2]); }
+      let [x0, z0, x1, z1] = boundsOf(flats, tri, I, W);
       x0 -= 1.3; z0 -= 1.3; x1 += 1.3; z1 += 1.3;
       const cell = Math.max(CELL, Math.sqrt((x1 - x0) * (z1 - z0) / 360000)), w = Math.ceil((x1 - x0) / cell / 2) * 2, h = Math.ceil((z1 - z0) / cell), top = new Int32Array(w * h).fill(-1), topY = new Float32Array(w * h).fill(-1e9), obs = new Float32Array(w * h).fill(-1e9), dist = new Float32Array(w * h).fill(5);
-      const raster = (a, b, c, f) => { const ax = (W[a] - x0) / cell - .5, az = (W[a + 2] - z0) / cell - .5, bx = (W[b] - x0) / cell - .5, bz = (W[b + 2] - z0) / cell - .5, cx = (W[c] - x0) / cell - .5, cz = (W[c + 2] - z0) / cell - .5, d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax); if (Math.abs(d) < 1e-7) return;
-        const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), i1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.ceil(Math.min(az, bz, cz))), j1 = Math.min(h - 1, Math.floor(Math.max(az, bz, cz)));
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = ((i - ax) * (cz - az) - (j - az) * (cx - ax)) / d, v = ((bx - ax) * (j - az) - (bz - az) * (i - ax)) / d; if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue; f(j * w + i, W[a + 1] + u * (W[b + 1] - W[a + 1]) + v * (W[c + 1] - W[a + 1])); } };
-      const flatIds = new Set(flats.map((p) => p.id)), gOf = (i) => planes[pid[i]].g;
-      for (const p of flats) for (const i of p.tris) { const t = tri[i]; raster(I[t * 3] * 3, I[t * 3 + 1] * 3, I[t * 3 + 2] * 3, (o, y) => { if (y > topY[o]) { topY[o] = y; top[o] = p.g; } }); }
+      const flatIds = new Set(flats.map((p) => p.id)), Q = { x0, z0, cell, w, h };
+      paintFlats(flats, tri, I, W, Q, topY, top);
       // everything else that stands on a roof
-      const mark = (x, z, y) => { const i = Math.floor((x - x0) / cell), j = Math.floor((z - z0) / cell); if (i >= 0 && j >= 0 && i < w && j < h) { const o = j * w + i; if (y > obs[o]) obs[o] = y; } };
-      for (let t = 0; t < nt; t++) { if (Ny[t] < .2 || (slot[t] >= 0 && flatIds.has(pid[slot[t]]))) continue; const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3; if (W[a + 1] < 2.2) continue;
-        raster(a, b, c, (o, y) => { if (y > obs[o]) obs[o] = y; }); for (const v of [a, b, c]) mark(W[v], W[v + 2], W[v + 1]); mark((W[a] + W[b] + W[c]) / 3, (W[a + 2] + W[b + 2] + W[c + 2]) / 3, W[a + 1]); }
+      standing(nt, Ny, slot, pid, flatIds, I, W, Q, obs);
       // the true distance to the outline, for each roof's own cells
-      const R = 5;
-      for (const l of edges.values()) for (const q of l) { const p = planes[pid[(q / 3) | 0]]; if (!flatIds.has(p.id)) continue; let alone = true; for (const r of l) if (r !== q && gOf((r / 3) | 0) === p.g) alone = false; if (!alone) continue;
-        const i = (q / 3) | 0, k = q % 3, a = I[tri[i] * 3 + k] * 3, b = I[tri[i] * 3 + (k + 1) % 3] * 3, ax = W[a], az = W[a + 2], dx = W[b] - ax, dz = W[b + 2] - az, L2 = dx * dx + dz * dz; if (L2 < 1e-6) continue;
-        const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - R - x0) / cell)), i1 = Math.min(w - 1, Math.ceil((Math.max(ax, ax + dx) + R - x0) / cell)), j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - R - z0) / cell)), j1 = Math.min(h - 1, Math.ceil((Math.max(az, az + dz) + R - z0) / cell));
-        for (let j = j0; j <= j1; j++) for (let i2 = i0; i2 <= i1; i2++) { const o = j * w + i2; if (top[o] !== p.g) continue; const x = x0 + (i2 + .5) * cell - ax, z = z0 + (j + .5) * cell - az, s = clamp((x * dx + z * dz) / L2, 0, 1), d = Math.hypot(x - dx * s, z - dz * s); if (d < dist[o]) dist[o] = d; } }
+      rims(edges, planes, pid, flatIds, tri, I, W, Q, top, dist);
       // the measured tone: its dark spots are the shadows of units in the photo. They say where units stand; on the roof itself they are lifted out.
       const tone = new Uint8Array(w * h).fill(180);
-      if (grey) { const [gx, gz, gw, gh] = grey.box, sx = grey.w / gw, sz = grey.h / gh; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = Math.floor((x0 + (i + .5) * cell - gx) * sx), z = Math.floor((z0 + (j + .5) * cell - gz) * sz); if (x >= 0 && z >= 0 && x < grey.w && z < grey.h) tone[j * w + i] = grey.array[z * grey.w + x]; } }
-      const raw = tone.slice(), blobs = new Map(), seen = new Uint8Array(w * h), st = [];
-      for (let o = 0; o < w * h; o++) { if (seen[o] || top[o] < 0 || raw[o] > 134) continue; seen[o] = 1; st.length = 0; st.push(o); const cells = [], p = top[o]; let minD = 9;
-        while (st.length) { const q = st.pop(); cells.push(q); minD = Math.min(minD, dist[q]); const i = q % w; for (const r of [i > 0 ? q - 1 : -1, i < w - 1 ? q + 1 : -1, q - w, q + w]) if (r >= 0 && r < w * h && !seen[r] && top[r] === p && raw[r] <= 142) { seen[r] = 1; st.push(r); } }
-        if (cells.length >= 3 && cells.length < 260 && minD > .5) { (blobs.get(p) || blobs.set(p, []).get(p)).push(cells); } }
+      if (grey) greyTone(grey, Q, tone);
+      const blobs = darkSpots(w, h, top, tone.slice(), dist);
       // lift the spots: each dark cell takes the median-ish tone round it (two passes of a wide mean of the not-dark cells)
-      for (let pass = 0; pass < 2; pass++) { const s = tone.slice(); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if (s[o] > 146) continue; let a = 0, k = 0; for (let dj = -4; dj <= 4; dj += 2) for (let di = -4; di <= 4; di += 2) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue; const v = s[jj * w + ii]; if (v > 146) { a += v; k++; } } tone[o] = k ? a / k : 165; } }
+      for (let pass = 0; pass < 2; pass++) liftSpots(tone.slice(), tone, w, h);
       const rg = new Uint8Array(w * h * 2 + 0);
-      for (let o = 0; o < w * h; o++) { rg[o * 2] = tone[o]; rg[o * 2 + 1] = top[o] < 0 ? 0 : Math.round(clamp(dist[o] / 5, 0, 1) * 255); }
+      toneAndRim(w * h, rg, tone, top, dist);
       out.tex = { array: rg, w, h, box: [x0, z0, w * cell, h * cell] };
       // free room: steps to the nearest cell that is not open roof
       const free = new Float32Array(w * h);
-      for (let o = 0; o < w * h; o++) free[o] = top[o] >= 0 && obs[o] < topY[o] + .1 ? 99 : 0;
-      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const o = j * w + i; if (!free[o]) continue; let v = Math.min(i ? free[o - 1] : 0, j ? free[o - w] : 0) + 1; if (i && j) v = Math.min(v, free[o - w - 1] + 1.41); if (j && i < w - 1) v = Math.min(v, free[o - w + 1] + 1.41); free[o] = Math.min(free[o], v); }
-      for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const o = j * w + i; if (!free[o]) continue; let v = Math.min(i < w - 1 ? free[o + 1] : 0, j < h - 1 ? free[o + w] : 0) + 1; if (i < w - 1 && j < h - 1) v = Math.min(v, free[o + w + 1] + 1.41); if (j < h - 1 && i) v = Math.min(v, free[o + w - 1] + 1.41); free[o] = Math.min(free[o], v); }
+      freeCells(w * h, free, top, obs, topY); stepsDown(w, h, free); stepsUp(w, h, free);
       // units the model already has: small islands standing on the roof (one that touches the edge is a piece of the rim, not a unit)
-      const isl = new Map(), sn = new Uint8Array(w * h);
-      for (let o = 0; o < w * h; o++) { if (sn[o] || top[o] < 0 || obs[o] < topY[o] + .25 || obs[o] > topY[o] + 7) continue; sn[o] = 1; st.length = 0; st.push(o); let k = 0, edge = false; const p = top[o];
-        while (st.length) { const q = st.pop(); k++; if (dist[q] < .45) edge = true; const i = q % w; for (const r of [i > 0 ? q - 1 : -1, i < w - 1 ? q + 1 : -1, q - w, q + w]) if (r >= 0 && r < w * h && !sn[r] && top[r] === p && obs[r] > topY[r] + .25) { sn[r] = 1; st.push(r); } }
-        if (k < 500 && !edge) { const v = isl.get(p) || [0, 0]; v[0]++; v[1] += k * cell * cell; isl.set(p, v); } }
+      const isl = unitsThere(w, h, top, obs, topY, dist, cell);
       if (!exact) for (const p of flats) if (p.flat && !p.low && !p.top && p.A >= 45 && p.y0 > 2.6) flatKit(p, { x0, z0, w, h, cell, top, topY, free, dist, rg }, blobs.get(p.id) || [], isl.get(p.id) || [0, 0]);
     }
 
@@ -459,8 +586,7 @@ export function buildRoofs(msg) {
     const add = src.length, nk2 = kit.pos.length / 3, total = nv + add + nk2, attrs = {};
     if (far) { attrs.aRf = { array: rf0, itemSize: 4, stride: 4, normalized: true }; out.meshes.push({ attrs, index: null, base: I.length }); continue; }
     // world -> the mesh's own numbers
-    const inv = inverse(e), quant = pk !== 1, Kp = new Float32Array(nk2 * 3); let over = false;
-    for (let i = 0; i < nk2; i++) { const x = kit.pos[i * 3], y = kit.pos[i * 3 + 1], z = kit.pos[i * 3 + 2]; for (let k = 0; k < 3; k++) { const v = inv[k] * x + inv[k + 4] * y + inv[k + 8] * z + inv[k + 12]; Kp[i * 3 + k] = v; if (quant && Math.abs(v) > 1) over = true; } }
+    const inv = inverse(e), quant = pk !== 1, Kp = new Float32Array(nk2 * 3), over = kitPlaces(nk2, kit.pos, inv, quant, Kp);
     const rot = [e[0] / det, e[1] / det, e[2] / det, e[4] / det, e[5] / det, e[6] / det, e[8] / det, e[9] / det, e[10] / det];
     for (const [name, a] of Object.entries(m.attrs)) {
       if (name === 'color' && m.palette) continue;      // (read from the palette picture for this work only)
@@ -468,20 +594,17 @@ export function buildRoofs(msg) {
       const f = float ? pk : 1;
       copyOver(arr, st, a, nv, src, f);
       const o = nv + add, mx = T === Int8Array ? 127 : T === Uint8Array ? 255 : T === Int16Array ? 32767 : T === Uint16Array ? 65535 : 1, one = a.normalized ? mx : 1;
-      for (let i = 0; i < nk2; i++) {
-        if (name === 'position') for (let k = 0; k < 3; k++) arr[(o + i) * st + k] = float || !quant ? Kp[i * 3 + k] : Math.round(Kp[i * 3 + k] * mx);
-        else if (name === 'normal') { const x = kit.nrm[i * 3], y = kit.nrm[i * 3 + 1], z = kit.nrm[i * 3 + 2]; for (let k = 0; k < 3; k++) arr[(o + i) * st + k] = Math.round((rot[k * 3] * x + rot[k * 3 + 1] * y + rot[k * 3 + 2] * z) * one); }
-        else if (name === '_building') arr[(o + i) * st] = kit.b[i];
-        else if (name === '_ao') for (let k = 0; k < s; k++) arr[(o + i) * st + k] = one;
-        else if (name === 'color') for (let k = 0; k < s; k++) arr[(o + i) * st + k] = k < 3 ? Math.round((kit.rf[i * 4 + k] / 255) ** 2 * one) : one;
-      }
-      if (name === 'normal') for (let i = 0; i < soft.length; i += 4) for (let k = 0; k < 3; k++) arr[soft[i] * st + k] = Math.round((rot[k * 3] * soft[i + 1] + rot[k * 3 + 1] * soft[i + 2] + rot[k * 3 + 2] * soft[i + 3]) * one);
+      if (name === 'position') kitPosition(nk2, arr, o, st, Kp, float || !quant, mx);
+      else if (name === 'normal') { kitNormal(nk2, arr, o, st, rot, kit.nrm, one); softNormal(soft, arr, st, rot, one); }
+      else if (name === '_building') kitBuilding(nk2, arr, o, st, kit.b);
+      else if (name === '_ao') kitShade(nk2, arr, o, st, s, one);
+      else if (name === 'color') kitColour(nk2, arr, o, st, s, kit.rf, one);
       attrs[name] = { array: arr, itemSize: s, stride: st, normalized: float ? false : a.normalized };
     }
     const rf = new Uint8Array(total * 4), re = new Uint8Array(total * 4); rf.set(rf0); re.set(re0); rf.set(Rf, nv * 4); re.set(Re, nv * 4); rf.set(kit.rf, (nv + add) * 4); re.set(kit.re, (nv + add) * 4);
     attrs.aRf = { array: rf, itemSize: 4, stride: 4, normalized: true }; attrs.aRe = { array: re, itemSize: 4, stride: 4, normalized: false };
-    const big = total > 65535 ? Uint32Array : Uint16Array, index = new big(I.length + kit.idx.length); index.set(nidx); for (let i = 0; i < kit.idx.length; i++) index[I.length + i] = kit.idx[i] + nv + add;
-    let top = -1e9; for (let i = 1; i < kit.pos.length; i += 3) top = Math.max(top, kit.pos[i]);
+    const big = total > 65535 ? Uint32Array : Uint16Array, index = new big(I.length + kit.idx.length); index.set(nidx); kitIndex(index, I.length, kit.idx, nv, add);
+    const top = highest(kit.pos);
     out.stats.tris += kit.idx.length / 3; out.stats.split = (out.stats.split || 0) + add;
     out.meshes.push({ attrs, index, base: I.length, top });
   }

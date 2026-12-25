@@ -25,7 +25,18 @@ const ops = {
   walls(j, go) { const job = wallJob(j), p = panesOf(job, islands, boxes), r = analyse({ ...job, panes: p && p.panes, ...rules(job.kinds) }), out = finish(r, spread(r.glass, p, job)); wallLay(j, out);
     const { color, moved, ...rest } = out; go.push(out.wA.buffer, out.wB.buffer, out.wC.buffer, out.wD.buffer, ...(out.glass ? [out.glass.buffer] : []), ...(out.grown ? [out.grown.buffer] : [])); return rest; },
   roofs({ msg }, go) { const t0 = performance.now(); for (const m of msg.meshes) if (m.pal) { m.attrs.color = paletteOf(m.pal); m.pal = null; } const out = buildRoofs(msg); out.ms = performance.now() - t0; go.push(...transfers(out)); return out; },
-  pack({ g, unit, form }, go) { const p = pack(g, unit, form); if (!p.no) for (const a of [p.P, p.L, p.F, p.T, p.first, p.where.a, p.where.s]) if (a) go.push(a.buffer); return p; },
+  pack({ g, unit, form, batch }, go) {
+    if (batch) {
+      let other = 0
+      const items = batch.map(job => {
+        const result = ops.pack(job,go)
+        if (!result.no || !job.form) return result
+        other++
+        return ops.pack({...job,form:''},go)
+      })
+      return { items, other }
+    }
+    const p = pack(g, unit, form); if (!p.no) for (const a of [p.P, p.L, p.F, p.T, p.first, p.where.a, p.where.s]) if (a) go.push(a.buffer); return p; },
   short({ list }, go) { return list.map((j) => { const r = shortLists(j, FEWER, CUT.TAU); if (r) go.push(r.J.buffer); return r; }); },
   async crowns({ list, three }, go) { return crowns(await import(three), list, go); },
   stems(job, go) { return stems(job, go); },

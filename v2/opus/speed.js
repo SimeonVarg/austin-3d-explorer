@@ -306,10 +306,11 @@ export function install(I) {
     mask = new Int32Array(n); sg = new Int32Array(n); jn = new Int32Array(n); gro = new Float64Array(n); order = new Float64Array(n); wx = new Float64Array(n); wy = new Float64Array(n); wz = new Float64Array(n); wr = new Float64Array(n); trs = new Float64Array(n * 10) }
   room(0)
   const kindOfObject = (o) => o.isGroup ? GROUP : o.isLOD ? LOD : o.isLightProbeGrid ? PROBES : o.isLight ? LIGHT : o.isSprite ? SPRITE : o.isMesh || o.isLine || o.isPoints ? DRAWN : PLAIN
+  // (on its own, not made anew in each build(): V8 compiled each new one again)
+  function walk(o, p, L, XS, P, E, was) { const i = L.length, x = o.__x || (o.__x = new X(o)); L.push(o); XS.push(x); was.push(x.at >= 0 && flat[x.at] === o && x.up === o.parent ? x.at : -1); x.up = o.parent; x.at = i; if (x.kind < 0) x.kind = kindOfObject(o); P.push(p); E.push(0); const c = o.children; for (let j = 0; j < c.length; j++) walk(c[j], i, L, XS, P, E, was); E[i] = L.length }
   function build() {
     const L = [], XS = [], P = [], E = [], was = []; built = speed.graph; root = speed.scene
-    const walk = (o, p) => { const i = L.length, x = o.__x || (o.__x = new X(o)); L.push(o); XS.push(x); was.push(x.at >= 0 && flat[x.at] === o && x.up === o.parent ? x.at : -1); x.up = o.parent; x.at = i; if (x.kind < 0) x.kind = kindOfObject(o); P.push(p); E.push(0); const c = o.children; for (let j = 0; j < c.length; j++) walk(c[j], i); E[i] = L.length }
-    walk(root, -1); const a = { hide, calm, cull, cast, inm, mask, sg, jn, gro, wx, wy, wz, wr, trs }; N = L.length; flat = speed.flat = L; xs = XS; room(N); end.set(E); par.set(P); stats.builds = (stats.builds || 0) + 1; stats.objects = N
+    walk(root, -1, L, XS, P, E, was); const a = { hide, calm, cull, cast, inm, mask, sg, jn, gro, wx, wy, wz, wr, trs }; N = L.length; flat = speed.flat = L; xs = XS; room(N); end.set(E); par.set(P); stats.builds = (stats.builds || 0) + 1; stats.objects = N
     for (let i = 0; i < N; i++) { const w = was[i]; kind[i] = xs[i].kind
       if (w >= 0) { hide[i] = a.hide[w]; calm[i] = a.calm[w]; cull[i] = a.cull[w]; cast[i] = a.cast[w]; inm[i] = a.inm[w]; mask[i] = a.mask[w]; sg[i] = a.sg[w]; jn[i] = a.jn[w]; gro[i] = a.gro[w]; wx[i] = a.wx[w]; wy[i] = a.wy[w]; wz[i] = a.wz[w]; wr[i] = a.wr[w]; for (let k = 0; k < 10; k++) trs[i * 10 + k] = a.trs[w * 10 + k] }
       else { hide[i] = L[i].visible === false ? 1 : 0; jn[i] = -1; for (let k = 0; k < 10; k++) trs[i * 10 + k] = NaN; renew(i, L[i]) } }
@@ -352,7 +353,8 @@ export function install(I) {
       if (f || !same || p <= 0 || cull[i] === 0) calm[i] = 0; else if (calm[i] < LIMIT) calm[i]++ }
     return news }
   // the picture rests: one look at everything, a last frame if something was missed
-  const idle = () => { if (!open || performance.now() - lastWorld < 200) return false; const n = world(true); open = false; return n > 0 }
+  const idle = () => { if (!open || performance.now() - lastWorld < 200 || globalThis.__v2?.flow?.()?.active === true) return false;   // (opus/flow.js draws a picture in parts: on a slow computer this look at everything ran up to three times inside one, 13 to 94 ms each, and the next picture did it again anyway)
+    const n = world(true); open = false; return n > 0 }
 
   // are the corner lists on the card the present ones?
   function same(o, g, x) { const t = g.__gi; if (t === undefined || t.ok !== true || t.gv !== g.__gv) return false
@@ -364,7 +366,7 @@ export function install(I) {
   const planes = (frustum) => { for (let i = 0; i < 6; i++) { const p = frustum.planes[i]; F6[i * 4] = p.normal.x; F6[i * 4 + 1] = p.normal.y; F6[i * 4 + 2] = p.normal.z; F6[i * 4 + 3] = p.constant } }
   const inside = (i) => { const x = wx[i], y = wy[i], z = wz[i], r = -wr[i]; for (let j = 0; j < 24; j += 4) if (F6[j] * x + F6[j + 1] * y + F6[j + 2] * z + F6[j + 3] < r) return false; return true }
 
-  function project(camera, R) {
+  function project(camera, R) { R.turn = (R.turn | 0) + 1   // (three.js fills the same list again for the next picture of this scene: flow.js looks at the number before each part of a picture that it holds)
     list(); remask(); colours(); const mirror = camera.userData.waterMirror === true; ONE.open((mirror ? 'mirror ' : 'city ') + colorSpace + tone, R, mirror)
     const rs = I.renderState(), S = I.screen.elements, cm = camera.layers.mask, sort = renderer.sortObjects, eye = camera.matrixWorld.elements, ex = eye[12], ey = eye[13], ez = eye[14]; planes(I.frustum)
     for (let i = 0; i < N;) { if (hide[i] === 1) { i = end[i]; continue }

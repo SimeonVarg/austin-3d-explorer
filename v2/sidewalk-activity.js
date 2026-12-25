@@ -1,4 +1,5 @@
-import {pathFor,sample} from './footfall.js';
+import { bring } from './opus/again.js';
+const { pathFor,sample } = await bring(() => import('./footfall.js'), './footfall.js');
 const file=async (name)=>{
  const r=await fetch(new URL('./north/'+name,import.meta.url));
  if(!r.ok)throw Error(name+' '+r.status);

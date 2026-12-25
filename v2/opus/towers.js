@@ -356,7 +356,7 @@ export function towerRange(def, top) {
 // Beyond its own range a building is a plain box; all of them were one cream with one window grid. Each now wears what its own
 // detailed model shows from its four sides (tools/bakeskin.mjs -> towers-far.bin, 16 bytes a building: wall colour, glass colour,
 // window width, height, sill, storey, bay), so the skyline keeps its real mix and nothing changes colour when the model arrives.
-let SKIN = null, skinAsked = false, waiting = [];
+let SKIN = null, skinAsked = false, waiting = [];   // (blocks with measured colours, box-paint.bin, come from city-worker.js with 16-bit numbers and keep them, the tall ones too; 8 bits = the list is off, ?boxpaint=0, or did not arrive)
 const fnv = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 export function towerSkins(city) {
   if (!OPUS) return;
@@ -387,7 +387,7 @@ function dress() {
       const lin = (v) => Math.round(255 * (v / 255) ** 2), w = [lin(D[o + 4]), lin(D[o + 5]), lin(D[o + 6])], roofy = C.length ? 1 : 0;
       for (let i = s; i < e; i++) {
         S[i * 4 + 3] = top > 20 ? Math.min(255, Math.max(1, Math.round(top / st))) : 1; if (Math.abs(nrm.getY(i)) > .5) continue;
-        if (top > TALL) { C[i * 3] = w[0]; C[i * 3 + 1] = w[1]; C[i * 3 + 2] = w[2]; }             // (lower walls get their colour from opus/walls-far.js)
+        if (top > TALL && C.BYTES_PER_ELEMENT === 1) { if (top > TALL) { C[i * 3] = w[0]; C[i * 3 + 1] = w[1]; C[i * 3 + 2] = w[2]; } }             // (lower walls get their colour from opus/walls-far.js)
         if (F[i * 2] < 0) continue;
         G[i * 4] = D[o + 7]; G[i * 4 + 1] = D[o + 8]; G[i * 4 + 2] = D[o + 9]; G[i * 4 + 3] = h & 255;
         if (keep) continue;

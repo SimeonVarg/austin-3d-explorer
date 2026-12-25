@@ -14,7 +14,7 @@ export async function takeOut(manifest, base, hide) {
     const t = byId.get(b.tile), n = t ? (t.buildings || []).indexOf(key) : -1
     if (n >= 0) (t.shapeCut ||= []).push(n)
     const X = g.foot.map((p) => p[0]), Z = g.foot.map((p) => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z)
-    for (const o of manifest.tiles) { const q = o.bounds; if (o !== t && (o.horizon || o.attachment) && q && q[0] < x1 && q[2] > x0 && q[1] < z1 && q[3] > z0) (o.shapeFoot ||= []).push(g.foot) }
+    for (const o of manifest.tiles) { const q = o.bounds; if (o !== t && (o.horizon || o.attachment || g.street?.includes(o.id)) && q && q[0] < x1 && q[2] > x0 && q[1] < z1 && q[3] > z0) { (o.shapeFoot ||= []).push(g.foot); if (g.street?.includes(o.id) && o.lod1 && o.bytes && !o.coatOff) { o.coatOff = true; o.bytes = [o.bytes[0] + 1, ...o.bytes.slice(1)] } } }   // street: tiles with a whole street of small houses that has houses on this lot
     manifest.buildings[key] = {...b, name: '', map_ids: [], top: 0}          // the tile no longer switches the block on and off
     manifest.buildings['gone-' + key] = {map_ids: g.map_ids, top: .01}       // the outline is flat from now on
     hide?.(g.map_ids)

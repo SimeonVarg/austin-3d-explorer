@@ -1,5 +1,6 @@
 // The Drag and campus precincts. Static, illustrative street activity from a
 // library of anonymous Blender poses. No coordinates of real people are used.
+import { bring } from './opus/again.js';   // (a part that did not arrive is asked for again: without it nobody walked for the whole visit)
 function poses(buffer,portrait=false) {
   const dv=new DataView(buffer), catalog=[];
   if(dv.getUint32(0)!==(portrait?0x55545032:0x55545031) || dv.getUint32(4,true)!==32)throw Error('model header');
@@ -122,7 +123,7 @@ export function installCampus({THREE:T,scene,camera,show,redraw}){
     if(!walking||!portraits||!all||initializing)return;
     initializing=true;
     try{
-      const {buildWalkers}=await import('./sidewalk-activity.js');
+      const {buildWalkers}=await bring(() => import('./sidewalk-activity.js'), './sidewalk-activity.js');
       const run=await buildWalkers(T,camera,all,portraits,colours);
       for(const cell of cells.values()){
         if(cell.mesh){

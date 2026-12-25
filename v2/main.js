@@ -1,3 +1,4 @@
+import {bring} from './opus/again.js';   // (before everything else: a file that did not arrive is asked for again)
 import {speed} from './opus/speed.js';   // (first: it must know the materials from the start)
 import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
@@ -35,7 +36,7 @@ import { ORIGIN, setOrigin, toLocal, toLonLat } from './geo.js';
 import { TileStreamer, TILES, FAR, setAOPixelScale } from './tiles.js';
 import { COVER, objectArrays, outlinesNear } from './covers.js';
 import { BAKE, lend, away, listOf } from './opus/bake.js';   // (?bake=1: work on a block's lists in a worker, without a copy)
-import { MapLite, MarkerLayer, MercatorCoordinate } from './maplite.js';
+import { MapLite, MarkerLayer, MercatorCoordinate, easePose } from './maplite.js';
 import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
 import { installGround } from './ground.js';
@@ -50,7 +51,7 @@ import { FILM, filmFits, filmPlan, installFilm } from './film.js';
 import { GLIDE, installGlide } from './glide.js';
 import { GROUND_LOOK } from './street-look.js';
 
-{ const q = new URLSearchParams(location.search); if (q.get('opus') === '1') TILES.MAX_DECODES = +(q.get('decodes') || 6); }   // more blocks on their way at once: the work on each waits between two pictures (opus/pace.js), so the city is full in half the time
+{ const q = new URLSearchParams(location.search); if (q.get('opus') === '1') TILES.MAX_DECODES = +(q.get('decodes') || 8); }   // more blocks on their way at once: the work on each waits between two pictures (opus/pace.js), so the city is full in half the time
 const params = new URLSearchParams(location.search);
 // exact-photo pilot: put the sun where it stood in a photograph (?sunaz=242.4&sunel=20.2); absent = the app's own sun
 if (params.get('sunaz')) LOOK.SUN_AZIMUTH_DEG = +params.get('sunaz');
@@ -324,7 +325,10 @@ const status = (msg, done = false) => { statusEl.textContent = msg; statusEl.cla
 // ── renderer ───────────────────────────────────────────────────────────
 const canvas = $('view');
 let renderer;
-const DPR = Math.min(devicePixelRatio || 1, PHONE ? QUALITY.MAX_PIXEL_RATIO_PHONE : QUALITY.MAX_PIXEL_RATIO);
+// Dots of the canvas for each point of the page. resize() works it out again each time (23 Dec): it was read once, and at a browser zoom of 50 % the page is
+// twice as wide and twice as high, so the canvas had four times the dots of the screen.
+const screenDots = () => Math.min(devicePixelRatio || 1, PHONE ? QUALITY.MAX_PIXEL_RATIO_PHONE : QUALITY.MAX_PIXEL_RATIO);
+let DPR = screenDots();
 // The steady picture (steady.js): a full-size picture is kept and small shifted frames are added into it. It smooths edges over
 // frames, so the canvas has no multisampling of its own (on the owner's Mac that alone is 10 ms of a 32 ms motion frame), and the
 // canvas never changes size. It is for a GPU that CANNOT hold the full size in motion: a device that learned a motion scale
@@ -343,13 +347,23 @@ const steadyProbe = (() => { try { const g = document.createElement('canvas').ge
 // fast part; steady 2.03 / 0.93 / 1.78 and 2.16 / 0.93 / 3.47, with a smear on fast ground, for 10 % more frames a second.
 // It had been on there since #674 (2026-11-11): every number for #674 was taken at 1440 x 900 and 2x, a screen he does not use.
 const STEADY_SHRINKS = Math.max(QUALITY.ADAPT.MIN_SCALE, QUALITY.ADAPT.MIN_PIXEL_RATIO / DPR) < 0.999;
-const STEADY_ON = !GLIDE.ON && steadyProbe.can && (params.has('steady') ? params.get('steady') !== '0' : FAST && STEADY_SHRINKS && (steadyLearned == null ? QUALITY.STEADY_GPU.test(steadyProbe.gpu) : steadyLearned));
+// (23 Dec) Never with the lens (?optics=1, street-lens.js): it has no lens and no smooth flight (opus/flow.js), so built-in Intel graphics on a screen with more
+// than one dot for a point got another picture than everybody else, and a whole new city for each picture of a flight.
+const LENS_LOOK = !PHONE && !GLIDE.ON && params.get('optics') === '1' && +params.get('contact') > 0;
+const STEADY_ON = !GLIDE.ON && steadyProbe.can && (params.has('steady') ? params.get('steady') !== '0' : !LENS_LOOK && FAST && STEADY_SHRINKS && (steadyLearned == null ? QUALITY.STEADY_GPU.test(steadyProbe.gpu) : steadyLearned));
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY.MSAA && !STEADY_ON && !GLIDE.ON, powerPreference: 'high-performance',
+  // (with the lens the city is smoothed in a picture of its own, and the canvas only gets that one as a whole: its own smoothing did nothing and cost 32 bytes for each dot. ?canvasaa=1 = as before)
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY.MSAA && !STEADY_ON && !GLIDE.ON && (!LENS_LOOK || params.get('canvasaa') === '1'), powerPreference: 'high-performance',
     reversedDepthBuffer: params.get('revdepth') !== '0' });
   renderer.noisePicture = params.get('opus') === '1' && params.get('nz') !== '0';   // (22 Dec) one small picture for all noise patterns: tools/patch-waitless.mjs
+  // The trees (trees.js, trees-real.js) ask the canvas whether the edges of their leaves are smoothed. With the lens they are, in its own picture: the answer stays yes.
+  { const gl = renderer.getContext(); if (LENS_LOOK && !STEADY_ON && QUALITY.MSAA && !gl.getContextAttributes().antialias) { const ask = gl.getContextAttributes.bind(gl); gl.getContextAttributes = () => ({ ...ask(), antialias: true }); } }
+  // (24 Dec) The first corner of a triangle gives its flat values, not the last one (?corner=0 = the last one, as before). Direct3D and Metal work that way by themselves; for the
+  // other rule the browser puts a step of its own between the corners and the dots of each such triangle: a whole picture took 67 ms with it and 50 without it, and looked the same.
+  if (params.get('opus') === '1' && params.get('corner') !== '0') { const x = renderer.getContext().getExtension('WEBGL_provoking_vertex'); if (x) x.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); }
 } catch (e) {
   status('This map needs WebGL 2, which this browser does not offer.');
+  try { window.loaderWebglFailed?.(); } catch (x) {}   // (js/loader.js says so on the loading screen, which stayed for ever)
   throw e;
 }
 // THE ORDER OF THE OPAQUE DRAWS: nearest first (2026-11-11). three.js orders opaque draws by material, so that it changes state
@@ -418,12 +432,13 @@ if (waitless) renderer.debug.checkShaderErrors = params.get('shcheck') === '1'; 
 const MOST = +params.get('most') || 0, CORES = navigator.hardwareConcurrency || 4;
 // (23 Dec) What a visitor would see as a hole is never left out because others are being built: the photograph on the ground, the plain ground under it, the far land, water, sky, streets and
 // walks (material.v2must: three.js getProgram, lateReady). In 5 of 14 visits the ground was missing for 3 to 15 s after the loading screen: one slow program that was not in the list held it back.
-const MUST = /^(aerial |horizon land|water|ribbon |near |opus (street base|plazas|pools))/;
+// (24 Dec) ... and the plain houses: beside a busy page a whole opening flight went over a city without one house
+const MUST = /^(aerial |horizon land|water|ribbon |near |buildings |opus (street base|plazas|pools))/;
 function mustShow() {
   const set = (m) => { for (const q of Array.isArray(m) ? m : [m]) if (q) q.v2must = true; }, all = (o, on) => { on = on || MUST.test(o.name); if (on && o.material) set(o.material); if (!tiles || o !== tiles.group) for (const c of o.children) all(c, on); };
   set(ground.material); set(dome.material); for (const o of scene.children) all(o, false);
 }
-const inUse = (m) => { const p = renderer.properties.get(m).currentProgram; return !!p && !!p.used && p.used(); };
+const inUse = (m) => { const p = renderer.properties.get(m).currentProgram; return !!p && !!p.used && p.used() && !refused.has(p); };
 // has the ground really been drawn? (the photograph; without its index, or without one picture of it, the plain ground)
 function groundIn() {
   const g = window.__v2ground ? window.__v2ground.stats() : null, L = scene.getObjectByName('aerial ground')?.children || [];
@@ -431,7 +446,21 @@ function groundIn() {
   return L.some((m) => m.visible && m.count !== 0 && inUse(m.material));
 }
 let skyTry = 0;
+// (24 Dec) A card refuses a program that asks for too much (more than 16 pictures, for one). three.js then draws nothing and says nothing: at sunset the whole ground was missing. So every program is
+// looked at once, after its first use (the browser has the answer by then). A refused one is told in the console and does not count as drawn (inUse), and the ground goes on with its plain photograph
+const refused = new Set(), looked = new WeakSet(); let lookAt = 0;
+function lookPrograms(now) {
+  if (now - lookAt < 250) return; lookAt = now; const gl = renderer.getContext(); if (gl.isContextLost()) return;
+  for (const p of renderer.info.programs) {
+    if (looked.has(p) || p.program === undefined || !p.used()) continue; looked.add(p); if (gl.getProgramParameter(p.program, gl.LINK_STATUS) || gl.isContextLost()) continue;
+    refused.add(p); dirty = true; let why = ''; try { why = [gl.getProgramInfoLog(p.program), gl.getShaderInfoLog(p.vertexShader), gl.getShaderInfoLog(p.fragmentShader)].filter(Boolean).join(' | '); } catch (e) {}
+    console.error('[v2] the card refuses the program "' + p.name + '" (' + String(p.cacheKey).slice(0, 60) + '): ' + why.replace(/\s+/g, ' ').slice(0, 300));
+  }
+  if (refused.size) for (const o of scene.getObjectByName('aerial ground')?.children || []) { const M = o.material; if (M && !M.userData.plain && refused.has(renderer.properties.get(M).currentProgram)) { M.userData.plain = true; M.needsUpdate = true; dirty = true; } }
+}
+globalThis.__refused = refused;
 function waitlessStep(now) {
+  lookPrograms(now);
   waitless.most = MOST || (warmBusy() ? 1 : veilUp ? Math.max(2, Math.min(4, CORES >> 2)) : wasMoving ? 1 : 2);
   if (skyDue !== null && now - skyTry > 150) { skyTry = now; skyIn(); }
   for (const p of waitless.building) if (p.program === undefined || p.used() || p.isReady()) waitless.building.delete(p);
@@ -625,7 +654,8 @@ scene.add(diffuseProbe);
 const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(...sunRGB.map((v) => v / sunMax), THREE.LinearSRGBColorSpace), sunMax);
 sun.castShadow = true;
 const SHADOW_SIZE = PHONE ? LOOK.SHADOW_MAP_SIZE_PHONE : LOOK.SHADOW_MAP_SIZE;
-sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+let shadowSize = SHADOW_SIZE;   // (dots of the shadow picture now: a slow card gets half as many each way, setCard)
+sun.shadow.mapSize.set(shadowSize, shadowSize);
 sun.shadow.radius = LOOK.SHADOW_RADIUS;
 // The shadow box's size, fitted to the view (LOOK.SHADOW_FIT): one of a fixed ladder of sizes, chosen with hysteresis.
 const SHADOW_LADDER = [];
@@ -636,12 +666,17 @@ function setShadowExtent(rung) {
   const c = sun.shadow.camera, depth = SUN_DISTANCE_M * 2;
   Object.assign(c, { left: -shadowExtent, right: shadowExtent, top: shadowExtent, bottom: -shadowExtent, near: 1, far: depth });
   c.updateProjectionMatrix();
-  const texel = (2 * shadowExtent) / SHADOW_SIZE;
+  const texel = (2 * shadowExtent) / shadowSize;
   shadowStep = texel * LOOK.SHADOW_STEP_TEXELS;
   // a reversed depth buffer flips the sign of the shadow bias (measured: a negative bias self-shadows every Blender roof when reversed)
   sun.shadow.bias = -(LOOK.SHADOW_BIAS_M / depth) * (renderer.capabilities.reversedDepthBuffer ? -1 : 1);
   sun.shadow.normalBias = texel * LOOK.SHADOW_NORMAL_BIAS_TEXELS;
   shadowKey = '';
+}
+function setShadowSize(n) {   // (three.js gives the picture its new size when it is drawn the next time)
+  if (n === shadowSize) return;
+  shadowSize = n; sun.shadow.mapSize.set(n, n); if (shadowRung >= 0) setShadowExtent(shadowRung);
+  sun.shadow.needsUpdate = true;
 }
 // The point the shadow box follows (LOOK.SHADOW_AIM). The flycam's focus is a GROUND point at most FOCUS_PITCH_DEG's lead ahead: at a
 // person's eye height that is ~10 m in front of the feet, so the box (90 m at that distance) never reached a tower 200 m away, and the
@@ -1016,7 +1051,7 @@ const needed = [], notNeeded = [];
 function sortCasters(root, cam) {
   viewPM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   viewFrustum.setFromProjectionMatrix(viewPM, cam.coordinateSystem, cam.reversedDepth);
-  const margin = (2 * shadowExtent / SHADOW_SIZE) * LOOK.SHADOW_VIEW_CULL_MARGIN_TEXELS;
+  const margin = (2 * shadowExtent / shadowSize) * LOOK.SHADOW_VIEW_CULL_MARGIN_TEXELS;
   if (speed.on) return speed.F.casters(viewFrustum, margin, sunDir, inMap, needed, notNeeded);   // (opus/speed.js)
   let missing = false;
   const visit = (o) => {
@@ -1354,7 +1389,7 @@ installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = tr
 // the water (water.js): Lady Bird Lake and the rest as a moving mirror. OFF unless ?water=1 until the owner accepts it.
 let water = null;
 if (params.get('water') === '1') {
-  import('./water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE, light: () => waterLight,
+  bring(() => import('./water.js'), './water.js').then((m) => m.installWater({ THREE, scene, camera, renderer, sun, dome, phone: PHONE, light: () => waterLight,
     holdShadows: (on) => { shadowHold = on; }, redraw: () => { dirty = true; } }))
     .then((w) => { water = w; }).catch((e) => console.warn('[v2 water]', e.message));
 }
@@ -1366,6 +1401,7 @@ function geometryOf(t, normals) {
   g.setAttribute('color', new THREE.BufferAttribute(t.col, 3, true));
   if (t.fac) g.setAttribute('fac', new THREE.BufferAttribute(t.fac, 2));
   if (t.fac) g.setAttribute('hz', new THREE.BufferAttribute(new Uint8Array(t.pos.length / 3), 1, true));   // buildings: the haze fade
+  if (t.fac) g.attributes.position.stays = g.attributes.hz.stays = true;   // (opus/lean.js: these two are rewritten whenever a block comes; to ask the card for them made the page wait until the card had done all its work. 12 MB)
   g.setIndex(new THREE.BufferAttribute(t.idx, 1));
   g.computeBoundingSphere(); g.computeBoundingBox();
   return g;
@@ -1389,6 +1425,7 @@ function addBridges(list) {
   for (const t of list) {
     const m = new THREE.Mesh(geometryOf(t, true), bridgeMaterial);
     m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key;
+    for (const a of [m.geometry.attributes.position, m.geometry.attributes.normal, m.geometry.index]) a.stays = true;   // (the cars and the deck lamps read the decks later)
     cityGroup.add(m); city.bridges.push(m);
   }
 }
@@ -1517,7 +1554,7 @@ const cityReady = new Promise((resolve) => {
     else if (m.type === 'sidewalks') { addRibbons(m.tiles, ORDER.SIDEWALKS, city.sidewalks); timings.sidewalks = performance.now() - timings.start; }
     else if (m.type === 'bridges') addBridges(m.tiles);
     else if (m.type === 'buildings') { addBuildings(m.tiles); timings.buildings = performance.now() - timings.start; status('Buildings in, planting trees…'); }
-    else if (m.type === 'collide') { field.setFootprints(m.data); applyBlenderTops(); coverLate(); labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1; }
+    else if (m.type === 'collide') { { const t = performance.now(); field.setFootprints(m.data); const u = performance.now(); applyBlenderTops(); coverStats.lists = [Math.round(t), Math.round(u - t), Math.round(performance.now() - u)]; } coverLate(); labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1; }
     else if (m.type === 'trees') { addTrees(m.data); timings.trees = performance.now() - timings.start; }
     else if (m.type === 'log') console.info('[v2 city]', m.msg);
     else if (m.type === 'error') console.error('[v2 city]', m.msg);
@@ -1538,7 +1575,7 @@ const tilesReady = (async () => {
       onShow: (ids) => setHidden(ids, true), onHide: (ids) => setHidden(ids, false), onFade: fadeBuildings,
       // the camera's collision tops from the model (#529), and the plain blocks the model stands over (covers.js)
       prepare: async (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); { const w = breathe(); if (w) await w; } { const c = clayPrepare(obj, def, renderer); if (c) await c; } { const w = breathe(); if (w) await w; } nightGlass(obj); if (def.attachment || def.landscape) return; { const w = breathe(); if (w) await w; } if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); { const w = breathe(); if (w) await w; } if (BAKE.on) await coverAway(obj, def, s); else coverOf(obj, def, s); },
-      onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.dirty = true; }, onAnimate: () => { dirty = true; } });
+      onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.pendingLayout = true; }, onAnimate: () => { dirty = true; } });
     if (params.get('fade') === '0') t.instant = true;
     // which colours of which campus buildings are clay tile roof (v2/clay.js); before the first tile
     if (LOOK.CLAY.ON) {
@@ -1603,7 +1640,8 @@ function coverDone(data) {
   if (J && J.s.obj !== J.obj && Object.values(J.s.jobs || {}).some(Boolean)) { setTimeout(() => coverDone(data), 120); return; }   // (the tile is not in its place yet: until Dec 22 such an answer was lost, and the plain block stayed inside the model)
   coverJobs.delete(job);
   if (error) console.warn('[v2 covers]', error);
-  if (!J || J.s.obj !== J.obj) return;                      // the tile was dropped (or loaded again) meanwhile
+  const aside = !!(J && J.s.parked && (J.s.parked.full === J.obj || J.s.parked.far === J.obj));   // (24 Dec: out of sight but still on the card. Its answer was thrown away too, and the plain block stood in the model when it came back)
+  if (!J || (J.s.obj !== J.obj && !aside)) return;          // the tile was dropped (or loaded again) meanwhile
   const s = J.s, own = new Set(s.mapIds.flatMap((id) => idKeys(id)));
   const under = covered.filter((c) => c.share >= COVER.HIDE_SHARE);
   const extra = under.filter((c) => !idKeys(c.id).some((k) => own.has(k))).map((c) => c.id);
@@ -1616,10 +1654,10 @@ function coverDone(data) {
       l.max = Math.max(...l.map((r) => r.top ??= r.h.reduce((m, v) => (v > m ? v : m), 0))); modelGrid.set(k, l);
     }
   }
-  labels.dirty = true; labels.occGen = (labels.occGen || 0) + 1;   // the names ask again who hides them
+  labels.pendingLayout = true; labels.occGen = (labels.occGen || 0) + 1;   // the names ask again who hides them
   if (!extra.length) return;
   s.mapIds = [...new Set([...s.mapIds, ...extra])];
-  if (J.obj.parent) setHidden(extra, true);                 // already swapped in: hide them now
+  if (aside) coverStats.aside = (coverStats.aside || 0) + extra.length; else if (J.obj.parent) setHidden(extra, true);                 // already swapped in: hide them now
 }
 const isHiddenId = (id) => idKeys(id).some((k) => city.hidden.has(k));
 // The highest point of a Blender model on screen at (x, z) (0 = none): the names hide behind the models' real shapes, not behind
@@ -1644,8 +1682,22 @@ function outlineHidden(e) {
   }
   return !!e.mapId && isHiddenId(e.mapId);
 }
-function coverLate() {
-  for (const s of coverWait) { coverWait.delete(s); if (s.obj) coverOf(s.obj, s.def, s); }
+// (24 Dec: one block at a time, between two pictures. All of them in one go could stop the page, for their lists come back from the card, and a block that was still being made was forgotten)
+let coverRuns = false;
+async function coverLate() {
+  if (coverRuns) return; coverRuns = true; const L = coverStats.late = { n: 0, ms: 0, most: 0, at: Math.round(performance.now()) };
+  for (let k = 0; coverWait.size && k < 240; k++) {
+    let open = 0;
+    for (const s of [...coverWait]) {
+      if (!s.obj && Object.values(s.jobs || {}).some(Boolean)) { open++; continue; }
+      const w = breathe(); if (w) await w; const obj = s.obj, L0 = globalThis.__lean; if (!obj) { coverWait.delete(s); continue; }
+      const far = []; if (L0?.soon) obj.traverse((o) => { const g = o.isMesh && o.geometry, p = g && g.attributes.position; if (!p) return; for (const [a, i] of [[p.isInterleavedBufferAttribute ? p.data : p, false], [g.index, true]]) { const v = a && L0.soon(a, i); if (v?.then) far.push(v.then((x) => { if (x) a.array = x; })); } });   // (lists the page has let go come back from the card without a wait: opus/lean.js)
+      if (far.length) { L.back = (L.back || 0) + far.length; await Promise.all(far); } if (s.obj !== obj) { open++; continue; } coverWait.delete(s);
+      const t = performance.now(); try { coverOf(s.obj, s.def, s); } catch (e) { console.warn('[v2 covers]', e.message); } const d = performance.now() - t; L.n++; L.ms += d; if (d > L.most) L.most = d;
+    }
+    if (open) await new Promise((r) => setTimeout(r, 250));
+  }
+  coverRuns = false;
 }
 // a name's point inside an outline that a Blender model hides: the model's top there (labels.js lifts the name onto it)
 function coverLift(x, z) {
@@ -1847,10 +1899,59 @@ let dirty = true, frames = 0, wasMoving = false;
 const frameLog = { on: false, dts: [], cpu: [], scales: [], last: 0 };
 function resize() {
   const w = innerWidth, h = innerHeight;
+  DPR = card.set ? Math.min(screenDots(), Math.max(CARD.DPR, card.dpr), Math.sqrt(CARD.DOTS / Math.max(1, w * h))) : screenDots();
+  adapt.floor = Math.min(1, Math.max(A.MIN_SCALE, A.MIN_PIXEL_RATIO / DPR)); adapt.scale = Math.max(adapt.scale, adapt.floor); adapt.motionScale = Math.max(adapt.motionScale, adapt.floor);
   renderer.setDrawingBufferSize(w, h, DPR * (steady ? 1 : adapt.scale));   // = setPixelRatio + setSize(w, h, false), with one canvas resize (the steady picture's canvas keeps its full size: the small frame is a target of its own)
   setAOPixelScale(adapt.scale, steady ? 1 : adapt.scale);   // (the AO's near/far steps follow the full-resolution pixel; in the steady picture every rule does, by v2PxD)
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  dirty = true;
+  dirty = true; sized = true;   // (a new size empties the canvas: the next picture may not wait)
+}
+let sized = false;
+
+// ── how long does this computer need for one picture of the city? (23 Dec: for laptops with built-in graphics) ──
+// Two clocks. opus/flow.js measures the pictures it draws in motion (stats.keyMs, from the start to the end of one). Here the whole pictures are measured, behind the
+// loading screen and at rest: a mark is put behind the last command of a picture, and each call of the browser asks whether the card has come to it. The best of the last
+// five counts: a strong card that was busy with something else shows its real speed once, a weak one never does.
+// Only the time decides, never the name of the card. A computer under SLOW_MS sees and does exactly what it did before.
+const CARD = {
+  ON: params.get('opus') === '1' && params.get('card') !== '0', SLOW: params.get('card') === 'slow',   // ?card=0 = nothing of this, ?card=slow = as on a slow card (tests)
+  SLOW_MS: 250, FAST_MS: 150, MOVING_MS: 600,   // slow: a whole picture takes longer than the first number (an RTX 3050 Ti laptop card: 95 to 110), or a picture in motion longer than the third. Under the second: it was a mistake
+  PIC_MS: 500, DPR: 1.25, DOTS: 5e6,            // the canvas of a slow card: as many dots as it draws in so many ms, but not fewer than DPR for a point of the page (or what the screen has), and never more than DOTS
+  SHADOW: 2048, PARK: 60,                       // its shadow picture (4096), and how many blocks out of sight stay on the card (420)
+  FAR_MS: 4000,                                 // ?speedrule=1 only: so slow that the visitor gets the lighter city (best.js)
+  GAP_MS: 42, SHARE: .1,           // in motion: when the pictures of the screen come slower than the first number, the loading gets this share of the time, so many ms at most
+};
+const card = { slow: CARD.SLOW, set: false, dpr: 0, whole: 0, last: [], marks: [], done: 0, gap: 16.7, call: 0, backs: 0, best: Infinity };
+// ms for one picture of the city, by the slower one of the two clocks
+const cityMs = () => Math.max(flow !== null && flow.stats.keys > 2 ? flow.stats.keyMs : 0, card.whole);
+function cardMark(t0) {
+  if (!CARD.ON || card.marks.length > 5) return;
+  const gl = renderer.getContext(), mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (mark) card.marks.push({ mark, t0 });
+}
+function cardDrop() { if (!card.marks.length) return; const gl = renderer.getContext(); for (const m of card.marks) gl.deleteSync(m.mark); card.marks.length = 0; }
+function cardAsk() {
+  const gl = renderer.getContext(); let n = 0, from = 0;
+  while (card.marks.length && gl.getSyncParameter(card.marks[0].mark, gl.SYNC_STATUS) === gl.SIGNALED) { const m = card.marks.shift(); gl.deleteSync(m.mark); if (n++ === 0) from = Math.max(m.t0, card.done); }
+  const now = performance.now();
+  if (n > 0) { card.done = now; const L = card.last; L.push((now - from) / n); if (L.length > 5) L.shift(); if (L.length > 2) { card.whole = Math.min(...L); card.best = Math.min(card.best, card.whole); } }
+  else if (card.marks.length && now - card.marks[0].t0 > 15000) cardDrop();   // (a card that forgot everything never answers)
+  if (n > 0 || flow !== null) cardSays();
+}
+function cardSays() {
+  if (CARD.SLOW || (veilUp && !veilLast) || warmBusy()) return;
+  const moving = flow !== null && flow.stats.keys > 6 ? flow.stats.keyMs : 0;
+  if (!card.slow) card.slow = card.whole > CARD.SLOW_MS || moving > CARD.MOVING_MS;
+  // (one way back in a visit: the computer was busy with something else. As if the canvas had all its dots)
+  else if (card.backs === 0 && !veilUp && card.last.length > 4 && moving < CARD.SLOW_MS && card.whole * (screenDots() / DPR) ** 2 < CARD.FAST_MS) { card.slow = false; card.backs++; }
+}
+// what a slow card gets; called just before a whole picture, never in motion (a new size empties the canvas)
+function setCard() {
+  card.set = card.slow; card.last.length = 0; card.dpr = DPR * Math.sqrt(CARD.PIC_MS / Math.max(CARD.PIC_MS / 9, card.whole));
+  if (card.set && params.get('speedrule') === '1' && card.whole > CARD.FAR_MS) {   // (off, a last way out: the lighter city, now and for the next two weeks. best.js reads the date; ?look=best = the full city all the same)
+    try { localStorage.setItem('v2-too-slow', String(Date.now())); location.replace(location.pathname + '?look=plain' + location.hash); } catch (e) {}
+  }
+  resize(); setShadowSize(card.set ? Math.min(SHADOW_SIZE, CARD.SHADOW) : SHADOW_SIZE);
+  if (tiles) tiles.parkMost = card.set ? CARD.PARK : null;
 }
 
 // ── adaptive resolution, in motion only (QUALITY.ADAPT) ────────────────
@@ -1886,7 +1987,7 @@ const steady = STEADY_ON ? installSteady({ THREE, renderer, scene, camera }) : n
 const lensPass= !PHONE && !STEADY_ON && !GLIDE.ON && params.get('optics')==='1' ?
   streetLens(THREE,renderer,camera,scene,params,lens) : null;
 // smooth flight (opus/flow.js): the city is drawn in parts, and every picture of the screen shows the last complete one, moved to the camera
-const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
+const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, content: () => tiles ? tiles.stats.loaded + tiles.stats.disposed + (tiles.fading.size ? .5 : 0) : 0, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
 let inFlow = false; const REST_MS = 1000 / (+(params.get('resthz') ?? 15) || Infinity), REST_ALL_MS = params.has('resthz') ? REST_MS : 1000 / 30;
 const REST_ON = !lensPass && !STEADY_ON && (params.has('rest') ? params.get('rest') !== '0' : FAST && !navigator.webdriver);
 const rest = REST_ON ? installRest({ THREE, renderer, scene, camera }) : null;
@@ -1937,10 +2038,12 @@ function adaptFrame(now, moved) {
   } else return;
   setScale(adapt.motionScale);
 }
-addEventListener('resize', resize);
+let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); if (card.slow && flow !== null && !veilUp) sizing = setTimeout(resize, 200); else resize(); });
 resize();
+// (the window goes to a screen with other dots: the browser sends no "resize" for that when its size in points stays the same)
+(function screenChange() { try { matchMedia('(resolution: ' + (devicePixelRatio || 1) + 'dppx)').addEventListener('change', () => { screenChange(); if (Math.abs(screenDots() - DPR) > 1e-3) resize(); }, { once: true }); } catch (e) {} })();
 
-let veilUp = true;
+let veilUp = true, waitingForOpening = false;
 // (23 Dec) Nobody sees the pictures behind the loading screen, but they took a fifth of the page's time there, and the buildings and the ground waited for it. So there is only
 // one each VEIL_MS; the ground's pictures go on without one (ground.js step). The last few before the screen lifts are whole ones again (veilLast, see the gate), so that the
 // flight starts with everything on the card. ?veilold=1 = as before
@@ -1949,26 +2052,38 @@ const VEIL_MS = params.get('opus') === '1' && params.get('veilold') !== '1' ? +(
 const CAP_MS = +params.get('cap') > 0 ? 1000 / +params.get('cap') : 0; let shownAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (waitingForOpening) return;
   if (waitless) waitlessStep(now);
   if (CAP_MS && wasMoving && now - shownAt < CAP_MS - 5) return;
-  shownAt = now;
+  const gap = Math.min(500, now - shownAt); shownAt = now;
+  if (card.marks.length || flow !== null) cardAsk();
+  if (flow !== null) flow.regain?.(now, map);   // (opus/follow.js: hand, keys and flights move the camera that is wanted; the one that is shown goes after it. A stop of the computer is taken out of the flight's clock here, before the map moves)
+  // (24 Dec) opus/flow.js moves the clock of a flight on when the computer is late; the loader's clock (tiles.js wayPace) goes with it, or it takes every block for late and makes five at once
+  { const E = map.ease; if (tiles && tiles.wayOn && tiles.wayFrom && E?.data?.introLeg) { const k = Math.max(0, Math.min(1, (now - E.t0) / E.ms)), c = E.data.part || 1; tiles.wayFrom = now - (E.data.introLeg === 2 ? INTRO.leg1Ms + c * k * INTRO.leg2Ms : k * INTRO.leg1Ms); } }
   const flying = stepFlight(now);
   const easing = map.step(now);
   const turned = controls.update();
-  const moved = turned || flying || easing;
+  let moved = turned || flying || easing;
+  if (veilUp) veilUp = !!$('veil') && !$('veil').classList.contains('lift');
+  if (flow !== null) { if (veilUp || filmPlaying || frameLog.on) flow.away?.(); else if (flow.follow?.(now, moved, map)) moved = true; }
   const moving = moved || (frameLog.on && frameLog.orbit);   // the verify scripts' timed orbit is camera motion too
   inFlow = flow !== null && !veilUp && !filmPlaying && !frameLog.on && flow.wants(now);
   if (flow === null) adaptFrame(now, moving); else if (frames > 2) flow.warm();
   if (!moving && wasMoving && (steady || SHADOW_MOVE_MULT > 1 || shadowWaits)) { if (steady) steadySoft = true; else dirty = true; }   // the camera stopped: draw the still with the still's shadow box, and with a fresh shadow map
   wasMoving = moving; shadowMovingNow = moving;
-  if (veilUp) veilUp = !!$('veil') && !$('veil').classList.contains('lift');
   if (VEIL_MS && tiles && !!tiles.veiled !== veilUp && params.get('fade') !== '0') tiles.instant = tiles.veiled = veilUp;   // (behind the loading screen no block fades in)
   paceFrame(moving, veilUp);   // (opus/pace.js: how long the other jobs may work before the next picture)
+  // On a slow page 6 ms for each picture is next to nothing, and the buildings did not come while the camera moved: there they get a share of the time.
+  if (moving) card.gap += (gap - card.gap) * .1; const slowPage = CARD.ON && moving && !veilUp && card.gap > CARD.GAP_MS; if (slowPage) pace.ms = Math.min(pace.moving, card.gap * CARD.SHARE);
+  // A slow card: the camera does not breathe after each touch (it never came to a sharp, still picture), a block comes without a fade (one drawn picture showed it pale)
+  if (card.slow && FLY.TUNE.BOB_TIMEOUT > 0 && !(controls.bobGain > .01)) FLY.TUNE.BOB_TIMEOUT = 0;
+  if (tiles) tiles.quick = CARD.ON && cityMs() > 300;
   if (moved) { markers.update(); if (!easing) map.fire('move'); }
   if (frameLog.on && frameLog.orbit) { orbitStep(); }
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
+    { const F = introFlight.flight; if (F && F.state === 'flying' && !map.ease?.data?.introLeg) { F.state = 'cancelled'; F.cancelledBy = 'another flight'; } }   // (a place or a home chosen in the last half second of the first leg: the second leg began and was replaced at once, the state stayed 'flying' for ever, and the loader went on waiting for blocks of the flight)
     if (tiles.wayOn && !/^(primed|flying)$/.test(introFlight.flight?.state)) tiles.wayOn = false;   // (the opening flight is over or was cut short)
     if (inFlow) {} else if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
   }
@@ -1979,16 +2094,15 @@ function frame(now) {
   }
   if (!BAKE.on || !veilUp || veilLast) labels.update(now);   // (behind the screen nobody sees the names: only with the last pictures)
   if (inFlow) {   // (opus/flow.js: what changes in the city changes between two drawn pictures, never inside one)
-    flow.frame(now, () => {
-      if (tiles) tiles.update(now);
-      water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); movingCars?.update(now); opusCars?.update(now); campus?.step(now); rapid?.reflect?.(renderer);
-      dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); });
-    pace.ms = Math.max(1.5, Math.min(pace.ms, 9 - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
+    flow.frame(now, Object.assign(() => { dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); }, { pieces:
+      [() => { if (tiles) tiles.update(now); }, () => { water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); }, () => { movingCars?.update(now); campus?.step(now); }, () => { opusCars?.update(now); }, () => { rapid?.reflect?.(renderer); }] }));   // (one after the other between two drawn pictures: a slow computer gives each a picture of the screen of its own)
+    pace.ms = Math.max(1.5, Math.min(pace.ms, (slowPage ? 6 : 9) - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
     if (rest) { rest.reset(); restFrom = now; }
-    dirty = true;   // (the first picture of the rest is a whole one)
+    dirty = true; restAt = -1e9; cardDrop();   // (the first picture of the rest is a whole one, at once)
     adapt.lastDraw = now; frames++; return;
   }
-  if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && now - flow.lastMove > 1500 && restWaits(now)) return;
+  if (flow !== null && !moving && !veilUp && !frameLog.on && !filmPlaying && !inFlow && !sized && flow.idle?.(now)) return;   // (at rest: the picture of all around, for the next turn)
+  if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && !sized && (card.slow ? restPause(now) : now - flow.lastMove > 1500 && restWaits(now))) return;
   // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
   // on as a running mean instead: a plain frame each time would stop the still for good over any view with the lake in it
   const waterMoving = !!(water && water.update(now));
@@ -2024,6 +2138,8 @@ function frame(now) {
   }
   if (rest) { rest.reset(); restFrom = now; }
   const changed = dirty && !moving;   // (the content changed with the camera at rest: the steady picture starts its still again)
+  if (card.slow !== card.set && !moving) setCard();
+  sized = false;
   dirty = false; steadySoft = false;
   followShadow(moving);
   dome.position.copy(camera.position);
@@ -2031,12 +2147,23 @@ function frame(now) {
   if (steady) { steady.render(adapt.scale, moving || adapt.scale < 1, changed); if (steady.more()) steadySoft = true; }
   else if(lensPass)lensPass.render();
   else renderer.render(scene, camera);
-  adapt.lastDraw = now; adapt.movingDraw = moving;
+  if (flow !== null && !moving && (!veilUp || veilLast)) cardMark(t0);
+  adapt.lastDraw = restAt = now; adapt.movingDraw = moving;
   if (!frames) { try { window.loaderSceneReady?.(); } catch (e) {} }
   if (frameLog.on) { frameLog.cpu.push(performance.now() - t0); frameLog.scales.push(adapt.scale); if (frameLog.last) frameLog.dts.push(now - frameLog.last); frameLog.last = now; }
   frames++;
 }
 requestAnimationFrame(frame);
+// (24 Dec) A laptop's graphics card that gets nothing to do falls asleep, and the first move after it waited .86 s for it to wake up (2 of 3 rests of 60 s; with a small sign every 3 s: .06 s).
+// So at rest the page gives the card one empty order every AWAKE_MS, up to AWAKE_LONG after the last touch (then it may sleep: power). A hand that comes back wakes it before its first real order. ?awake=0 = off
+const AWAKE_MS = params.get('awake') === '0' ? 0 : +(params.get('awake') || 2500), AWAKE_LONG = 5 * 60000;
+if (AWAKE_MS && renderer.getContext().fenceSync) {
+  const gl = renderer.getContext(); let told = 0, touched = performance.now();
+  const tell = () => { if (document.hidden || gl.isContextLost()) return; told = performance.now(); const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (s) gl.deleteSync(s); };
+  setInterval(() => { if (performance.now() - touched < AWAKE_LONG) tell(); }, AWAKE_MS);
+  const hand = () => { touched = performance.now(); if (touched - told > 2 * AWAKE_MS) tell(); };
+  for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart']) addEventListener(e, hand, { passive: true, capture: true });
+}
 
 // At rest only cars, people and water move: 15 pictures a second while blocks still come in, 30 when all of them stand (laptop, Sixth Street: card 43 | 79 %, 73 | 78 C).
 // Where one picture takes the card too long for 30 (the longest time between two calls of the browser says it), it stays at 15: more would only be heat. ?resthz=15 = always 15, ?resthz=0 = as many as it can
@@ -2049,6 +2176,12 @@ function restWaits(now) {
   restMs = all && restNeeds < (restMs < REST_MS ? 50 : 36) ? REST_ALL_MS : REST_MS;
   return false;
 }
+
+// A slow card at rest: the steps over 400 ms were thrown away above, so the slowest cards were asked for the most pictures, one behind the other, and
+// a touch had to wait for all of them. Now the next one is begun when the card is done with the last one, and the card rests two thirds of the time (1.5 s at most).
+// The first picture after a move, and the one after a click or a key, comes at once.
+let restAt = -1e9; for (const k of ['pointerup', 'keyup']) addEventListener(k, () => { restAt = -1e9; }, { capture: true, passive: true });
+const restPause = (now) => card.marks.length > 0 || now - restAt < Math.min(3 * card.whole, card.whole + 1500) - 5;
 
 // (23 Dec) A first visit: while the card builds the programs the browser asks for no picture for up to 8 s at a time, and the loading, which goes on with
 // each picture, stood still with it. So behind the screen a clock starts the blocks when no picture has come for a while (no work for the card in it).
@@ -2084,15 +2217,25 @@ window.CityLighting = { get stats() { return { draws: frames > 0 && !warmBusy() 
 const INTRO_EASE = [(t) => 0.5 - 0.5 * Math.cos(Math.PI * t), (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)];
 // (23 Dec, with opus/flow.js) The second leg turns the camera by 160 degrees around the city. The curve above flies it at 2.5 km a second in the middle: no computer draws that well,
 // the towers and the stadium tore apart. The same way with an even speed: it gathers speed for 30 % of the time, holds it, and slows down for 30 %.
-if (flow !== null && params.get('evenleg') !== '0') { const A = .3, V = 1 / (1 - A), up = (t) => V * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)); INTRO_EASE[1] = (t) => t < A ? up(t) : t > 1 - A ? 1 - up(1 - t) : V * (t - A / 2); INTRO.leg2Ms = +(params.get('leg2') || 9000); }
+if (flow !== null && params.get('evenleg') !== '0') { const A = .27, V = 1 / (1 - A), up = (t) => V * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)); INTRO_EASE[1] = (t) => t < A ? up(t) : t > 1 - A ? 1 - up(1 - t) : V * (t - A / 2); 
+  // The bank travels over four kilometres. Give it the larger share
+  // of the original fifteen seconds. The loader uses the same schedule.
+  if (!FILM.ON && !params.has('leg2')) INTRO.leg1Ms = 4500;
+  INTRO.leg2Ms = +(params.get('leg2') || (15000 - INTRO.leg1Ms)); }
 // where a flight of the page will be at that time (for the next drawn picture)
-if (flow !== null && params.get('flowahead') !== '0') { const P = new THREE.Vector3(), Q = new THREE.Quaternion(), T = new THREE.Vector3(), lerp = (a, b, e) => a + (b - a) * e;
-  flow.ahead = (time, p, q) => { const E = map.ease; if (!E) return false; const e = E.easing(Math.max(0, Math.min(1, (time - E.t0) / E.ms))); P.copy(camera.position); Q.copy(camera.quaternion); T.copy(controls.target);
-    map.setPose({ center: [lerp(E.from.center.lng, E.to.center.lng, e), lerp(E.from.center.lat, E.to.center.lat, e)], zoom: lerp(E.from.zoom, E.to.zoom, e), pitch: lerp(E.from.pitch, E.to.pitch, e), bearing: lerp(E.from.bearing, E.to.bearing, e) });
-    p.copy(camera.position); q.copy(camera.quaternion); camera.position.copy(P); camera.quaternion.copy(Q); controls.target.copy(T); return true; }; }
-// The flight's pose at a time (ms from its start): the same poses, lengths and easings as the live legs below, worked out
-// the way maplite's easeTo does it (each leg starts from the camera's own reading of the pose before it). The film (film.js)
-// is drawn at these poses, and a person who takes the camera during the film gets the live camera at the film's pose.
+if (flow !== null && params.get('flowahead') !== '0') {
+  const target = new THREE.Vector3(), orient = new THREE.Matrix4()
+  flow.ahead = (time, p, q) => {
+    const E = map.ease
+    if (!E) return false
+    const u = Math.max(0, Math.min(1, (time - E.t0) / E.ms))
+    map.positionOf(easePose(E, E.easing(u)), p, target)
+    q.setFromRotationMatrix(orient.lookAt(p, target, camera.up))
+    return true
+  }
+}
+
+const bankRise = flow && !FILM.ON ? 16 : 0;
 function introPoseAt() {
   const w = (d) => ((d % 360) + 540) % 360 - 180, ll = (c) => ({ lng: c[0], lat: c[1] }), keep = map.pose();
   map.setPose(INTRO.start); const f1 = map.pose();
@@ -2100,11 +2243,11 @@ function introPoseAt() {
   map.setPose({ ...t1, center: [t1.center.lng, t1.center.lat] }); const f2 = map.pose();
   const t2 = { center: ll(INTRO.end.center), zoom: INTRO.end.zoom, pitch: INTRO.end.pitch, bearing: f2.bearing + w(INTRO.end.bearing - f2.bearing) };
   map.setPose({ ...keep, center: [keep.center.lng, keep.center.lat] });
-  const legs = [{ from: f1, to: t1, ms: INTRO.leg1Ms, ease: INTRO_EASE[0] }, { from: f2, to: t2, ms: INTRO.leg2Ms, ease: INTRO_EASE[1] }];
+  const legs = [{ from: f1, to: t1, ms: INTRO.leg1Ms, ease: INTRO_EASE[0] }, { from: f2, to: t2, data: { rise: bankRise }, ms: INTRO.leg2Ms, ease: INTRO_EASE[1] }];
   return (ms) => { let L = legs[0], k = ms / L.ms; if (ms > L.ms) { L = legs[1]; k = Math.min(1, (ms - legs[0].ms) / L.ms); }
-    const e = L.ease(Math.max(0, k)), lerp = (a, b) => a + (b - a) * e;
-    return { center: [lerp(L.from.center.lng, L.to.center.lng), lerp(L.from.center.lat, L.to.center.lat)], zoom: lerp(L.from.zoom, L.to.zoom), pitch: lerp(L.from.pitch, L.to.pitch), bearing: lerp(L.from.bearing, L.to.bearing) }; };
+    return easePose(L, L.ease(Math.max(0, k))); };
 }
+const SLOW_LEG = { FIRST_MS: 11000, FLIGHT_MS: 23000, LEAST_MS: 7000, QUICK: 1.5, GOALS: [1, .75, .54, .25] };   // the opening flight on a slow card: its first leg takes this long at most, the whole flight this long, the second leg at least this long, and it may go this much quicker than the card would like. GOALS: how far along the second leg it may come to rest, each one looked at: 1 = the old end; .75 = the stadium in front on the left, the campus in the middle, downtown behind; .54 = the stadium in front, the campus behind it; .25 = the campus in the middle, the highway on the right
 function primeIntro() {
   const F = introFlight.flight = { state: 'primed', leg: 0, cancelledBy: null };
   map.jumpTo(INTRO.start);
@@ -2113,19 +2256,28 @@ function primeIntro() {
   const leg = (n) => {
     F.leg = n;
     if (n === 1) map.easeTo({ ...INTRO.crest, duration: INTRO.leg1Ms, essential: true, easing: INTRO_EASE[0] }, { introLeg: 1 });
-    else map.easeTo({ ...INTRO.end, duration: INTRO.leg2Ms, essential: true, easing: INTRO_EASE[1] }, { introLeg: 2 });
+    else {   // (a slow card, by its measured pictures: opus/flow.js way(). It gets more time for the way. Where the flight would take longer than FLIGHT_MS, its goal is nearer: the same way, but it comes to rest earlier on it. Never a jump: 24 Dec)
+      const way = flow?.way?.() ?? 1; let to = INTRO.end, ms = INTRO.leg2Ms * way, part = 1;
+      if (way > 1) {
+        const been = performance.now() - F.from, left = Math.max(SLOW_LEG.LEAST_MS, SLOW_LEG.FLIGHT_MS - been), late = Math.max(1, (been - 400) / (F.firstMs || INTRO.leg1Ms));   // (late: flow.js holds the flight's clock while a picture is late. So much longer than planned the first leg was, and so will the second be)
+        const full = ms; part = SLOW_LEG.GOALS.find((g) => g * full * late <= left * SLOW_LEG.QUICK) || SLOW_LEG.GOALS.at(-1); ms = Math.min(part * full, left / late); F.late = late;
+        if (part < 1) { const a = map.pose(), b = INTRO.end, m = (x, y) => x + (y - x) * part, turn = ((b.bearing - a.bearing) % 360 + 540) % 360 - 180; to = { center: [m(a.center.lng, b.center[0]), m(a.center.lat, b.center[1])], zoom: m(a.zoom, b.zoom), pitch: m(a.pitch, b.pitch), bearing: a.bearing + turn * part }; }
+      }
+      F.goal = to; F.part = part; F.legMs = ms; F.wayAt = way;
+      map.easeTo({ ...to, duration: ms, essential: true, easing: INTRO_EASE[1] }, { introLeg: 2, part, rise: bankRise * part });
+    }
   };
   map.on('moveend', (e) => {
     if (F.state !== 'flying' || e.introLeg !== F.leg) return;
-    const p = map.pose(), want = F.leg === 1 ? INTRO.crest : INTRO.end;
+    const p = map.pose(), want = F.leg === 1 ? INTRO.crest : F.goal;
     if (Math.abs(p.zoom - want.zoom) > 1e-3) { F.state = 'cancelled'; F.cancelledBy = 'camera moved'; return; }
     if (F.leg === 1) leg(2); else F.state = 'done';
   });
-  return { fly: () => { if (F.state === 'primed') { F.state = 'flying'; leg(1); } }, cancel };
+  return { fly: () => { if (F.state === 'primed') { F.state = 'flying'; F.from = performance.now(); leg(1); } }, cancel };
 }
 let intro = null;
 // The blocks that the opening flight will see, for the loader (tiles.js setWay). ?way=0 = as before, ?waypx= the smallest plain box that counts (at a window 900 high)
-const WAY = { ON: VEIL_MS > 0 && FAST && params.get('way') !== '0', PX: +(params.get('waypx') || 25), LEAD_MS: 1500, LAST_MS: +(params.get('waylast') || 1000), PER_S: +(params.get('wayrate') || (BAKE.on ? 16 : 12)), MAX_MS: +(params.get('waymax') || 45000), FIRST_MS: 4000, MORE_MS: 12000 };
+const WAY = { ON: VEIL_MS > 0 && FAST && params.get('way') !== '0', PX: +(params.get('waypx') || 25), LEAD_MS: 1500, LAST_MS: +(params.get('waylast') || 1000), PER_S: +(params.get('wayrate') || (BAKE.on ? 16 : 12)), MAX_MS: +(params.get('waymax') || 45000), FIRST_MS: 4000, MORE_MS: 12000, TREES_MS: +(params.get('waytrees') || 12000), HOUSES_MS: +(params.get('wayhouses') || 45000) };
 function askWay() {
   if (!WAY.ON || !tiles || introFlight.flight?.state !== 'primed') return;
   const t0 = performance.now(), poseAt = introPoseAt(), views = [], m = new THREE.Matrix4(), tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
@@ -2141,20 +2293,59 @@ function askWay() {
 // (opus/bake.js: a busy or slower computer makes fewer: in the flight it was half of what came behind the screen. So the best five seconds behind the screen say what the flight can count on)
 const waySeen = []; let wayBest = 0;
 function wayRate(ms) { const n = tiles?.stats.loaded || 0, L = waySeen; if (!BAKE.on || !tiles?.wayOn) return; L.push([ms, n]); while (ms - L[0][0] > 5000) L.shift(); const d = ms - L[0][0]; if (d > 4000) wayBest = Math.max(wayBest, (n - L[0][1]) / d * 1000); }
-const wayClear = (soon = 0) => { const per = BAKE.on && wayBest ? Math.min(WAY.PER_S, Math.max(5, wayBest * .6)) : WAY.PER_S; return tiles.wayLeft().every((s, i) => s.way.first + soon >= WAY.LEAD_MS + (i + 1) * 1000 / per); };
+const wayClear = (soon = 0) => { const per = BAKE.on && wayBest ? Math.min(WAY.PER_S, Math.max(5, wayBest * .24)) : WAY.PER_S; return tiles.wayLeft().every((s, i) => s.way.first + soon >= WAY.LEAD_MS + (i + 1) * 1000 / per); };
 // (a busy or slow computer: when the longest time is over, the screen still waits for the blocks of the flight's first seconds, MORE_MS at most. Without this half of the campus stood there as plain boxes)
+// The trees come all at once. When the time is over and they are not there yet, the screen waits up to TREES_MS more for them: a flight over bare fields that turn green in one moment is worse (24 Dec)
+let treesFrom = 0;
+const treesIn = (ms) => { const t = window.__v2trees?.stats(); return !!window.__v2treesReal || params.get('trees') !== 'real' || !!(t && (t.error || t.realError)) || ms - (treesFrom ||= ms) >= WAY.TREES_MS; };
 const firstStands = () => !tiles.wayLeft().some((s) => s.way.first < WAY.FIRST_MS);
-function liftVeil(reason) {
+// (24 Dec) Never a flight without houses. When the time is over the screen waits up to HOUSES_MS more for them. Two steps, in this order:
+// boxesIn = the streets and every house of the city stand in the scene: the message 'buildings' of city-worker.js has come and addBuildings has joined the boxes (a house whose block is there already stands as its model).
+// housesIn = and they can be seen: the program of the boxes has drawn a picture, and nothing of the streets and of the blocks on the first leg was left out of the last picture because its program was not built yet (waitless).
+const boxesIn = (ms) => city.buildings.length > 0 || cityDone || ms >= WAY.MAX_MS + WAY.HOUSES_MS;
+const leftOut = (m) => { const q = renderer.properties.get(m), p = q.currentProgram; return q.__version !== undefined && !(p && (p.used() || p.isReady())); };
+function housesIn() {
+  if (!waitless) return true; if (city.buildings.length && !inUse(buildingMaterial)) return false;
+  for (const r of [...city.roads, ...city.sidewalks]) if (leftOut(r.material)) return false;
+  for (const s of tiles?.way || []) if (s.way.first <= INTRO.leg1Ms) for (const o of [s.full, s.far]) if (o && o.visible) { let out = false; o.traverse((c) => { if (!out && c.material) out = Array.isArray(c.material) ? c.material.some(leftOut) : leftOut(c.material); }); if (out) return false; }
+  return true;
+}
+// The five sides for the opening panorama are queued after the last readback.
+// Let the GPU finish them while the loading UI is still interactive.
+async function finishOpening() {
+  const gl = renderer.getContext();
+  if (!gl.fenceSync || gl.isContextLost()) return;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  const start = performance.now();
+  try {
+    gl.flush();
+    while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - start < 1500) {
+      await new Promise(requestAnimationFrame);
+    }
+  } finally {
+    gl.deleteSync(fence);
+    timings.openingWait = Math.round(performance.now() - start);
+  }
+}
+async function liftVeil(reason) {
   const veil = $('veil');
-  if (!veil || veil.classList.contains('lift')) return;
+  if (waitingForOpening || !veil || veil.classList.contains('lift')) return;
+  if (intro) intro.fly();
+  if (flow !== null && flow.ahead !== null && introFlight.flight?.state === 'flying' && map.ease) try {   // (opus/flow.js: the flight's first drawn picture is ready before it starts)
+    const E = map.ease, p = new THREE.Vector3(), q = new THREE.Quaternion(), LEAD = 350;
+    if (flow.ahead(E.t0 + LEAD, p, q)) { flow.first(p, q, LEAD, () => { followShadow(true); dome.position.copy(camera.position); }); E.ms = Math.max(E.ms, Math.min(SLOW_LEG.FIRST_MS, E.ms * (flow.way?.() ?? 1))); introFlight.flight.firstMs = E.ms;
+      if (flow.stats.roomMs > 0) {
+        waitingForOpening = true;
+        try { await finishOpening(); } finally { waitingForOpening = false; }
+        if (!veil.isConnected) return;
+      }
+      if (E === map.ease) E.t0 = introFlight.flight.from = performance.now(); } } catch (e) { console.warn('[v2 flow]', e); }
   try { window.loaderDone?.({ reason }); } catch (e) {}
   timings.reveal = performance.now() - timings.start; timings.revealReason = reason;
   veil.classList.add('lift'); if (BAKE.on && tiles) tiles.wayFrom = performance.now();
   setTimeout(() => veil.remove(), INTRO.liftMs + 200);
-  if (intro) intro.fly();
-  if (flow !== null && flow.ahead !== null && introFlight.flight?.state === 'flying' && map.ease) try {   // (opus/flow.js: the flight's first drawn picture is ready before it starts)
-    const E = map.ease, p = new THREE.Vector3(), q = new THREE.Quaternion(), LEAD = 350;
-    if (flow.ahead(E.t0 + LEAD, p, q)) { flow.first(p, q, LEAD, () => { followShadow(true); dome.position.copy(camera.position); }); E.t0 = performance.now(); } } catch (e) { console.warn('[v2 flow]', e); }
+
 }
 function skipIntro() {
   if (intro) intro.cancel('skipped');
@@ -2222,13 +2413,15 @@ if (INTRO.on) {
     const rest = ((!tiles || tiles.active === 0) && (!g || (g.missing === 0 && g.loading === 0 && g.waitingUpload === 0))) || ms - inViewAt >= INTRO.restWaitMs;
     const enough = params.get('opus') === '1' && !warmBusy() && tiles && tiles.stats.loaded >= 150 && (!g || (g.missing === 0 && g.loading === 0)) && ms >= 8000;   // (a second visit: the programs are there after 14 s; the first visit shows about 110 blocks when the screen lifts)
     const way = !!(tiles && tiles.wayOn), clear = way && !warmBusy() && frames > 0 && ms >= 8000 && wayClear(BAKE.on && !veilLast ? WAY.LAST_MS : 0) && (!g || (g.missing === 0 && g.loading === 0)) && (!!window.__v2treesReal || ms >= INTRO.maxVeilMs);   // (the blocks of the flight and the real trees)
-    if (way ? clear || (ms >= WAY.MAX_MS && (firstStands() || ms >= WAY.MAX_MS + WAY.MORE_MS)) : enough || (inView && rest && !warmBusy()) || ms >= (warmBusy() ? 45000 : INTRO.maxVeilMs)) {
-      if (VEIL_MS && !veilLast) { veilLast = ms; veilFrom = frames; timings.last = Math.round(performance.now()); return; }   // (some whole pictures first: every program used once, every ground picture on the card)
-      // (the ground must have been drawn, in five whole pictures, also when the longest time is over. After 20 s more one picture waits for it: waitless.force)
-      if (VEIL_MS && waitless && (frames - veilFrom < 5 || !groundIn() || !skyIn()) && !waitless.force) { if (ms - veilLast < 20000) return; waitless.force = true; forced = frames; skyIn(true); dirty = true; return; }
+    if (way ? clear || (ms >= WAY.MAX_MS && (firstStands() || ms >= WAY.MAX_MS + WAY.MORE_MS) && boxesIn(ms) && treesIn(ms)) : enough || (inView && rest && !warmBusy()) || ms >= (warmBusy() ? 45000 : INTRO.maxVeilMs)) {
+      if (VEIL_MS && !veilLast) { cardDrop(); card.last.length = 0; veilLast = ms; veilFrom = frames; timings.last = Math.round(performance.now()); return; }   // (some whole pictures first: every program used once, every ground picture on the card)
+      // (the ground and the houses must have been drawn, in five whole pictures, also when the longest time is over. After 20 s more, for the ground and the houses HOUSES_MS after the longest time, one picture waits for them: waitless.force)
+      const seen = !VEIL_MS || !waitless || (groundIn() && housesIn()); if (!seen && !timings.unseen) timings.unseen = Math.round(performance.now());
+      if (VEIL_MS && waitless && (frames - veilFrom < 5 || !seen || !skyIn()) && !waitless.force) { if (ms - veilLast < 20000 || (!seen && ms < WAY.MAX_MS + WAY.HOUSES_MS)) return; waitless.force = true; forced = frames; skyIn(true); dirty = true; return; }
       if (forced === frames && ms - veilLast < 60000) return;
       if (waitless) waitless.force = false;
       if (VEIL_MS && ms - veilLast < 2500 && (frames - veilFrom < 5 || (waitless && waitless.pending.size))) return;
+      if (card.slow && !card.set && ms - veilLast < 60000) { dirty = true; return; }   // (a slow card: the smaller canvas before the screen lifts)
       clearInterval(gate); if (way) { timings.wayLeft = tiles.wayLeft().length; timings.wayBest = Math.round(wayBest); } liftVeil(ms >= (way ? WAY.MAX_MS : INTRO.maxVeilMs) ? 'ceiling' : 'ready'); }
   }, 200);
 } else {
@@ -2263,6 +2456,7 @@ const labels = new Labels({ camera, canvas, container: $('markers'), scene, phon
   field, obstacles: () => markers.pinRects(), liftOf: coverLift, modelHeightAt, outlineHidden });   // names hide behind buildings, keep off the finder's pins
 labels.protectSkyline = params.get('lake') === '1';
 markers.onPins = () => { labels.dirty = true; };
+map.unhurried = () => CARD.ON && flow !== null && (card.slow || cityMs() > 400);   // (maplite.js: a long way takes longer where the city is drawn slowly)
 Promise.all([tilesReady, routeReady, setupDone]).then(([man, cat]) => {
   labels.add(blenderItems(man));
   labels.add(homeItems(homesList, man));
@@ -2289,20 +2483,23 @@ function showCard(it) {
     map.easeTo({ center: [lng, lat], zoom: 17.4 - Math.max(0, Math.log2(need / near || 0)), pitch: 62, duration: 1400, essential: true });
   };
   const w = cardEl.querySelector('[data-a="walks"]');
-  if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => window.finderSelect?.(it.home.id), 50); };
+  // (walks: with "Bus" chosen in the finder there was no way on foot to show, so it goes back to both)
+  if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => { if (window.finderState?.()?.mode === 'bus') document.querySelector('.fd-mode[data-mode="either"]')?.click(); window.finderSelect?.(it.home.id); }, 50); };
 }
 // a click (not a drag) on the city picks the building under it
 let downAt = null;
-canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });   // (the time of the finger: on a busy page this line runs late)
 canvas.addEventListener('pointerup', (e) => {
   if (!downAt) return;
-  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y), ms = performance.now() - downAt.t; downAt = null;
-  if (moved < 6 && ms < 500) labels.pick(e.clientX, e.clientY);
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y), ms = e.timeStamp - downAt.t; downAt = null;
+  if (moved < 6 && ms < 500) labels.pick(e.clientX, e.clientY, true);   // (true: without a stop of the page, opus/pick.js)
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !cardEl.hidden) labels.close(); });
+// (24 Dec) flycam.js takes the pointer for itself, so a click on the city left the last button (Bus in the finder) in use, and the finder kept W for itself: the city could not be flown any more
+renderer.domElement.addEventListener('pointerdown', () => { const a = document.activeElement; if (a && a !== document.body && a !== renderer.domElement) a.blur(); }, true);
 
 // the old app's apartment finder (js/finder.js, unchanged), on maplite.js
-import('./finder-boot.js').catch((e) => console.warn('[v2] finder', e.message));
+bring(() => import('./finder-boot.js'), './finder-boot.js').catch((e) => console.warn('[v2] finder', e.message));
 
 // ── hooks for the verify scripts (read-only, plus a timed orbit) ──────
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
@@ -2342,6 +2539,7 @@ window.__v2 = {
   pick: (x, y) => labels.pick(x, y), openCard: (name) => { const it = labels.items.find((i) => i.name === name); if (it) labels.open(it); return !!it; }, requestRoute, drawRoute, redraw: () => { dirty = true; },
   pickApartment: (name) => { const i = apartments.findIndex((a) => a.name === name); if (i >= 0) { aptSel.value = String(i); return update(true); } },
   pickBuilding: (code) => { const i = buildings.findIndex((b) => b.code === code); if (i >= 0) { clsSel.value = String(i); return update(true); } },
+  card: () => ({ slow: card.slow, set: card.set, whole: Math.round(card.whole), last: card.last.map(Math.round), best: Math.round(card.best), city: Math.round(cityMs()), gap: Math.round(card.gap), backs: card.backs, shadow: shadowSize, parkMost: tiles ? tiles.parkMost : null, parked: tiles && tiles.parked ? tiles.parked.size : 0, dpr: DPR, pace: pace.ms }),
   info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
     dpr: renderer.getPixelRatio(), size: [renderer.domElement.width, renderer.domElement.height], reversedDepth: renderer.capabilities.reversedDepthBuffer, frames, steady: steady ? { ...steady.stats } : null,
     shadow: { cache: SHADOW_CACHE, ...shadowStats, extent: shadowExtent, aim: LOOK.SHADOW_AIM.ON && shadowFocus() === shadowAim.p, aimMs: +shadowAim.ms.toFixed(3) }, adapt: { on: adapt.on, floor: adapt.floor, learnedFloor: adapt.learnedFloor, scale: adapt.scale, motionScale: adapt.motionScale, changes: adapt.changes } }),
@@ -2354,5 +2552,5 @@ window.__v2 = {
 };
 
 if (params.get('lake') === '1') {
-  import('./lake.js').then(({installLake}) => installLake(window.__v2));
+  bring(() => import('./lake.js'), './lake.js').then(({installLake}) => installLake(window.__v2));
 }

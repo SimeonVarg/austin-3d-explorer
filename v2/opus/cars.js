@@ -31,6 +31,10 @@ export const INK = ['f2f2ee', 'e6e4dc', 'c4c7c9', 'a9adb0', '7d8287', '5d6266', 
 
 // how many of a hundred are painted so (the bake uses the same list)
 const SHARE = [17, 8, 11, 8, 10, 9, 9, 11, 5, 3.5, 3.5, 2, 3, 1, 1.5, 1], KIND = [.27, .61, .72, .89, 1];
+// a driving car's number (0-1) gives its model, its paint, and how that paint reads in the sun (white, cream and pale silver are one)
+const modelOf = (h) => (h < KIND[0] ? 0 : h < KIND[1] ? 1 : h < KIND[2] ? 2 : h < KIND[3] ? 3 : 4), inkOf = (h) => { let s = (h * 7919 % 1) * 103.5, k = 0; while (k < 15 && s > SHARE[k]) s -= SHARE[k++]; return k; };
+const READS = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 7], looksOf = (h) => [READS[inkOf(h)], modelOf(h)];
+const MIX = q.get('carmix') !== '0';      // the list is made so that cars beside each other differ in paint and model (lanes/cars/build/mixcars.mjs, Dec 23). ?carmix=0: both by chance alone, by the same shares as before (another draw than the old list, which is in opus-proof/backup-small/faults1-street)
 const HALF = [[4.68, 1.79], [4.47, 1.826], [4.118, 1.752], [5.15, 1.937], [4.836, 1.859]];
 // the far copy's outline, metres along the car (+x = front): [rear, tail top, rear glass foot, roof rear, roof front, windscreen foot, bonnet front, front], heights
 const SHAPE = [
@@ -179,6 +183,7 @@ async function readPlaces(buf) {
     { const w = rest(); if (w) await w; }
     const i = d.getInt16(o, true), j = d.getInt16(o + 2, true), m = d.getUint16(o + 4, true), kind = d.getUint16(o + 6, true), y = d.getFloat32(o + 8, true); o += 12;
     const X = new Uint16Array(buf.slice(o, o + 2 * m)), Z = new Uint16Array(buf.slice(o + 2 * m, o + 4 * m)), A = new Uint8Array(buf, o + 4 * m, m), K = new Uint8Array(buf, o + 5 * m, m); o += 6 * m;
+    if (!MIX) for (let k = 0; k < m; k++) { const h = Math.imul(X[k] * 31 + Z[k], 2654435761) >>> 0, u = (h & 4095) / 4096; let s = (h >>> 12 & 4095) / 4096 * 103.5, e = 0; while (e < 15 && s > SHARE[e]) s -= SHARE[e++]; K[k] = KIND.findIndex((v) => u < v) << 4 | e; }
     // sorted by model, so a whole far cell is copied in five pieces
     const order = Array.from({ length: m }, (_, k) => k).sort((a, b) => (K[a] >> 4) - (K[b] >> 4)), from = new Uint16Array(6);
     const at = new Float32Array(m * 4), ink = new Uint8Array(m * 4), size = new Uint8Array(m * 4);
@@ -250,7 +255,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     if (q.get('opuscarts') !== '0') { cartsAt = cartCell(CARS.PAINT); state.carts = cartsAt.n; carts = new Batch(root, cartShape(), farPaint, 'Campus carts', cartsAt.n); carts.mesh.castShadow = true; carts.mesh.customDepthMaterial = shade; }      // on Speedway, where no car goes
     try { roads &&= readLanes(roads); } catch (e) { console.warn('Opus traffic', e.message); roads = null; }
     if (roads) {   // cars that drive: the same shapes and paint in lists of their own, filled anew whenever they move
-      drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M) }); state.traffic = drive.state;
+      drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M), paints: MIX ? looksOf : null }); state.traffic = drive.state;
       const set = (name, f, room) => each((m) => new Batch(root, f(m), name === 'near' ? [paint, glass] : name === 'mid' ? paint : farPaint, names[m] + ' driving ' + name, room));
       moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', (m) => geo[2 * m], 60), far: set('far', (m) => farShape(m), 200), tiny: set('tiny', (m) => farShape(m, true), 400), contact: new Batch(root, plane, contact.mesh.material, 'Driving contact', 400) };
       moving.lamps = new Lamps(root, 16000); if (NIGHT) { moving.beam = new Batch(root, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT * 255); return [c.r, c.g, c.b]; });
@@ -308,7 +313,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     const t0 = performance.now(), ox = root.position.x, oz = root.position.z; for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
     camera.getWorldDirection(dir); const wide = Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + .03); cone.set(Math.cos(wide), Math.sin(wide), 0);
     drive.show((x, y, z, a, h, d, v) => {
-      const m = h < KIND[0] ? 0 : h < KIND[1] ? 1 : h < KIND[2] ? 2 : h < KIND[3] ? 3 : 4; let s = (h * 7919 % 1) * 103.5, k = 0; while (k < 15 && s > SHARE[k]) s -= SHARE[k++]; const c = moving.ink[k];
+      const m = modelOf(h), c = moving.ink[inkOf(h)];
       one.at[0] = x; one.at[1] = z; one.at[2] = y; one.at[3] = a; one.ink[0] = c[0]; one.ink[1] = c[1]; one.ink[2] = c[2]; one.ink[3] = h * 977 % 1 * 255;
       (d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX ? moving.near : d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }

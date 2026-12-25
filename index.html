@@ -25,10 +25,11 @@
        cache a preview by image URL, so give the file a new name when the
        picture changes. Keep the description under about 155 characters. -->
   <meta name="description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; The whole city, flyable, in a browser tab." />
-  <meta property="og:title" content="Austin 3D Explorer" />
+  <meta property="og:title" content="Austin 3D Explorer, the first map" />
   <meta property="og:description" content="Apartment hunting by the real walk to class, not the listing's &quot;5 min.&quot; The whole city, flyable, in a browser tab." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://flyover-utx.vercel.app/" />
+  <link rel="canonical" href="https://flyover-utx.vercel.app/v1/" />
+  <meta property="og:url" content="https://flyover-utx.vercel.app/v1/" />
   <meta property="og:site_name" content="Austin 3D Explorer" />
   <meta property="og:image" content="https://flyover-utx.vercel.app/share-card.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
@@ -81,6 +82,7 @@
   <div id="hud">
     <div id="hud-title">Austin 3D Explorer</div>
     <div id="hud-snapshot"></div>
+    <a id="hud-new" href="/" style="display:inline-block;padding:2px 6px;font-size:12px;color:#ffc65c;pointer-events:auto">Open the new 3D map</a>
   </div>
   <div id="controls-hint">
     <span class="desktop-hint">WASD move &nbsp;|&nbsp; drag to look &nbsp;|&nbsp; Q/E or wheel for altitude &nbsp;|&nbsp; Shift boost &nbsp;|&nbsp; R reset &nbsp;|&nbsp; P photo &nbsp;|&nbsp; T tour &nbsp;|&nbsp; G graphics</span>
@@ -121,6 +123,7 @@
   <!-- First, and before anything that can block: it owns the load screen. -->
   <script src="js/loader.js"></script>
   <script src="js/explore.js"></script>
+  <script>/* a phone has no title at the top: the link to the new map stands in the Explore menu too */ (function () { var p = document.getElementById("explore-panel"), a = document.createElement("a"); if (!p) return; a.id = "explore-new"; a.href = "/"; if (/\.github\.io$/.test(location.hostname)) a.href = document.getElementById("hud-new").href = "v2/"; a.textContent = "Open the new 3D map"; a.style.cssText = "display:block;margin-top:12px;padding:12px 0;text-align:center;color:#ffc65c"; p.appendChild(a); })();</script>
   <script src="js/graphics.js"></script>
   <script src="js/sky.js"></script>
   <script src="js/pattern-lowpass.js"></script>

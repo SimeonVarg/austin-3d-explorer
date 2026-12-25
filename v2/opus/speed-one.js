@@ -12,7 +12,7 @@ import * as THREE from 'three'
 import { CUT, scaleStep } from './light.js'
 import { lean } from './lean.js'
 
-const STEP = 16, WINDOW = 2048, MOST = WINDOW / STEP                      // numbers of four for each building, for each call (32 KB), buildings in a call
+let WINDOW = 2048, MOST = 128; const STEP = 16                       // numbers of four for each building, for each call (32 KB), buildings in a call
 const CORNER = '(qK < 1.5 ? (qK < .5 ? qP0 : qP1) : (qK < 2.5 ? qP2 : qP3))', MAIN = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/
 export const MANY = new Set(['qR', 'qN', 'qF', 'qT', 'qj'])                      // what the stores bring
 
@@ -39,6 +39,12 @@ class Store {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); try { while (n > 0) { const l = Math.floor(at / L), y = Math.floor(at % L / W), x = at % W, h = x || n < W ? 1 : Math.min(this.H - y, Math.floor(n / W)), w = h > 1 || !x && n >= W ? W : Math.min(n, W - x), k = w * h, b = new T(k * 4)
       gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, 0, l); gl.readPixels(x, y, w, h, whole ? gl.RGBA_INTEGER : gl.RGBA, !whole ? gl.FLOAT : T === Int32Array ? gl.INT : gl.UNSIGNED_INT, b)
       for (let i = 0; i < k; i++) for (let p = 0; p < parts; p++) { const q = (o + i) * parts + p; if (q < A.length) A[q] = b[i * 4 + p] } at += k; o += k; n -= k } } finally { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(f) } }
+  // the same without waiting (lean.js card): the numbers go into a buffer on the card first, and come from there when the card is done
+  later(at, C, n, parts) { const { gl } = this.c, W = this.W, L = W * this.H, whole = this.inner !== gl.RGBA32F, T = !whole ? Float32Array : this.inner === gl.RGBA16I ? Int32Array : Uint32Array, all = Math.ceil(n / parts)
+    return lean.card(gl, (b) => { const was = readsFrom(gl), f = gl.createFramebuffer(); let m = all, o = 0; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, all * 16, gl.STREAM_READ)
+      try { while (m > 0) { const l = Math.floor(at / L), y = Math.floor(at % L / W), x = at % W, h = x || m < W ? 1 : Math.min(this.H - y, Math.floor(m / W)), w = h > 1 || !x && m >= W ? W : Math.min(m, W - x), k = w * h
+        gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, 0, l); gl.readPixels(x, y, w, h, whole ? gl.RGBA_INTEGER : gl.RGBA, !whole ? gl.FLOAT : T === Int32Array ? gl.INT : gl.UNSIGNED_INT, o * 16); at += k; o += k; m -= k } }
+      finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(f) } }, new T(all * 4)).then((b) => { if (parts === 4 && b.length === n) return new C(b); const A = new C(n); for (let i = 0; i < all; i++) for (let p = 0; p < parts; p++) { const q = i * parts + p; if (q < n) A[q] = b[i * 4 + p] } return A }) }
   put(at, A, parts) {   // A: the numbers, `parts` of them for a texel
     const { gl, state } = this.c, G = gl.TEXTURE_2D_ARRAY, W = this.W, L = W * this.H; let n = A.length / parts, o = 0; state.bindTexture(G, this.tex, gl.TEXTURE0 + this.c.unit); state.activeTexture(gl.TEXTURE0 + this.c.unit); this.c.plain()   // (three.js does not make the place the present one if the picture is there already)
     while (n > 0) { const l = Math.floor(at / L), y = Math.floor(at % L / W), x = at % W, h = x || n < W ? 1 : Math.min(this.H - y, Math.floor(n / W)), w = h > 1 || !x && n >= W ? W : Math.min(n, W - x)
@@ -63,6 +69,7 @@ class Tables {
 
 export function one(E) {
   const { speed, stats, I, gl, state, MD, HOOK, LIT, FOGU, STD, X, words, ready, slow, stale, refresh, hooked } = E, { renderer } = I, MP = THREE.Material.prototype, O3 = THREE.Object3D.prototype
+  if (gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < WINDOW * 16) { WINDOW = 1024; MOST = WINDOW / STEP }   // (a Mac gives 16 KB: half as many buildings in a call; opus/warm.js changes its texts in the same way)
   const can = MD !== null && gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) >= WINDOW * 16 && gl.getExtension('EXT_color_buffer_float') !== null && speed.pins.length > 8
   const units = can ? [speed.pins.pop(), speed.pins.pop(), speed.pins.pop(), speed.pins.pop()] : [0, 0, 0, 0], c = { gl, state, unit: units[0], plain: () => { state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); state.pixelStorei(gl.UNPACK_ALIGNMENT, 1) } }
   // corners: 4 texels a record (x y z shade), 512 K records in a layer; places in the tables: 1 texel; other numbers: a quarter, 1, 3 or 5 texels
@@ -94,7 +101,7 @@ export function one(E) {
     if (F !== null) { const f = F.array, q = F.stride; let D = f; S.stride = q === 1 ? .25 : Math.ceil(q / 4); const w = S.stride * 4, all = Math.ceil(n * S.stride) * 4; if (q !== w || f.length !== all) { D = new Float32Array(all); for (let i = 0; i < n; i++) for (let k = 0; k < q; k++) D[i * w + k] = f[i * q + k] } S.f = Fl.room(all / 4, Fl.layers ? 1 : 2); Fl.put(S.f.at, D, 4) }
     const there = () => !S.dead; lean.stored(P, (o) => R.get(S.r.at, o, 4), there); lean.stored(L, (o) => Nn.get(S.r.at / 4, o, 2), there)
     if (F !== null) lean.stored(F, (o) => { const q = F.stride, w = S.stride * 4, D = new Float32Array(Math.ceil(n * S.stride) * 4); Fl.get(S.f.at, D, 4); for (let i = 0; i < n; i++) for (let k = 0; k < q; k++) o[i * q + k] = D[i * w + k] }, there); S.lists3 = [P, L, F]
-    for (const t of o.children) { const Z = t.geometry && t.geometry.attributes.position, z = Z && Z.data; if (z && z !== P && z.array === P.array) lean.stored(z, (o) => R.get(S.r.at, o, 4), there), S.lists3.push(z) }   // (the same numbers, for clicks)
+    for (const t of o.children) { const Z = t.geometry && t.geometry.attributes.position, z = Z && Z.data; if (z && z !== P && z.array === P.array) lean.stored(z, Object.assign((o) => R.get(S.r.at, o, 4), { later: (C, n) => R.later(S.r.at, C, n, 4) }), there), S.lists3.push(z) }   // (the same numbers, for clicks)
     if (Fl.tex === null) Fl.grow(1); own.buildings++; own.records += n; wrap()
     const out = () => { g.removeEventListener('dispose', out); leave(S, true) }; g.addEventListener('dispose', out); return S }
   function leave(S, gone) { if (S.dead) return; if (!gone) for (const a of S.lists3) if (a !== null) void a.array; S.dead = true;   // (its lists come back from the store before the place is given away)
@@ -239,7 +246,7 @@ export function one(E) {
   // a few at a time (admit, before start), and the water's mirror takes only some in one picture: the others are in the next one.
   function take1(p, S) { if (S.dead || S.in.has(p) && S.q[p.no].jm === null) return; const ok = enroll(p, S); if (ok === 2) return; if (ok && !S.clear) p.all.push(S); else if (!ok && !S.clear) E.alone(S.o, p.mirror) }
   function admit(list, ms) { const p = list.__pass; if (p === undefined || !p.pend || own.buildings === 0) return false; const t = performance.now(); if (p.took === 0) p.fresh.reverse()
-    while (p.fresh.length > 0) { if (p.mirror && p.took > 60) { p.fresh.length = 0; p.short = true; break } const d = performance.now() - t; if (d > ms) { p.took += d; return true } take1(p, p.fresh.pop()) } p.took += .01 + performance.now() - t; return false }
+    while (p.fresh.length > 0) { if (p.mirror ? p.took > 60 : p.hurry === true && p.took > 120) { p.fresh.length = 0; p.short = true; break } const d = performance.now() - t; if (d > ms) { p.took += d; return true } take1(p, p.fresh.pop()) } p.took += .01 + performance.now() - t; return false }
   // before the first list of a pass: everything solid that is drawn here, and the numbers for the clear things
   function start(list, view) {
     const p = list.__pass; if (p === undefined) return false; if (!p.pend) return list === p.R.opaque && p.calls.length + p.late.length > 0

@@ -17,18 +17,456 @@
       "dependabot/**": false
     }
   },
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "p"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "preset"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "tour"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "autopilot"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "timelapse"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "sliderdemo"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "clip"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "livehere"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "walk"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "from"
+        },
+        {
+          "type": "query",
+          "key": "to"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "home"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "major"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "finder"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "lite"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "debug"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "slopes"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "apartments"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "gltf"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "opus"
+        },
+        {
+          "type": "query",
+          "key": "look"
+        }
+      ],
+      "destination": "/v1/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "destination": "/v3/",
+      "permanent": false
+    },
+    {
+      "source": "/v3",
+      "destination": "/v3/",
+      "permanent": false
+    },
+    {
+      "source": "/v1",
+      "destination": "/v1/",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/v2/aerial-live/:z/:y/:x",
       "destination": "https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/tile/:z/:y/:x"
+    },
+    {
+      "source": "/v3/aerial-live/:z/:y/:x",
+      "destination": "https://maps.austintexas.gov/image/rest/services/MapTiled/AerialImagery_WebMercator/MapServer/tile/:z/:y/:x"
+    },
+    {
+      "source": "/v3/",
+      "destination": "/v2/index.html"
+    },
+    {
+      "source": "/v3/(.*)",
+      "destination": "/v2/$1"
+    },
+    {
+      "source": "/v1/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/v1/(.*)",
+      "destination": "/$1"
     }
   ],
   "headers": [
     {
       "source": "/v2/aerial-live/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400" },
-        { "key": "CDN-Cache-Control", "value": "public, max-age=2592000" }
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "public, max-age=2592000"
+        }
+      ]
+    },
+    {
+      "source": "/v3/aerial-live/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "public, max-age=2592000"
+        }
       ]
     },
     {

@@ -7,8 +7,32 @@ export const pace = { ms: 60, moving: +(q.get('pacems') || 6), still: 26, veil: 
 const LOG = q.has('pacelog') ? (globalThis.__pacelog = []) : null   // (?pacelog=1: names each step that took over 30 ms)
 let veiled = false, from = 0, line = [], spare = 0
 // (behind the loading screen nothing is to be seen: the jobs do not wait for a picture there, which comes late while the card's programs are built)
-const go = () => { if (line.length && performance.now() - from < pace.ms) { line.shift()(); if (line.length) setTimeout(go) } else if (line.length && veiled) setTimeout(slice, 2) }
-const slice = () => { from = performance.now(); go() }
+// A chain of nested timeouts is clamped to 4 ms per job in Chrome.
+// Yield to the browser between jobs, sharing one deadline per frame. Never
+// let several outstanding timers each start a new budget on the same frame.
+let queued = false, reset = false, channel
+function schedule(fresh = false) {
+  reset ||= fresh
+  if (queued) return
+  queued = true
+  if (!channel) {
+    channel = new MessageChannel()
+    channel.port1.onmessage = go
+  }
+  channel.port2.postMessage(0)
+}
+function go() {
+  queued = false
+  if (reset) { from = performance.now(); reset = false }
+  if (!line.length) return
+  if (performance.now() - from >= pace.ms) {
+    if (veiled) setTimeout(() => { if (veiled && line.length) schedule(true) }, 2)
+    return
+  }
+  line.shift()()
+  if (line.length) schedule()
+}
+const slice = () => schedule(true)
 export function rest() {
   if (!ON || pace.now || performance.now() - from < pace.ms) return null
   pace.waits++; if (!spare) spare = setInterval(() => { if (!line.length) { clearInterval(spare); spare = 0 } else if (performance.now() - from > 240) slice() }, 250)   // (a tab in the background makes no pictures: the city still gets ready)
@@ -21,6 +45,6 @@ globalThis.__rest = rest   // (for files that import nothing: opus/light.js)
 export const parts = { open: false, line: [], end() { parts.open = false; for (const r of parts.line.splice(0)) r() } }
 export function between() { return parts.open ? new Promise((r) => parts.line.push(r)) : null }
 // main.js, at the start of each picture
-export function paceFrame(moving, veil) { veiled = veil; pace.ms = veil ? pace.veil : moving ? pace.moving : pace.still; setTimeout(slice) }
+export function paceFrame(moving, veil) { veiled = veil; pace.ms = veil ? pace.veil : moving ? pace.moving : pace.still; slice() }
 // the same steps for a list
 export async function each(list, fn) { let i = 0; for (const x of list) { const w = rest(); if (w) await w; fn(x, i++) } }
