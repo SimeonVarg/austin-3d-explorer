@@ -139,6 +139,7 @@ export async function installHorizon({ THREE, scene, camera, renderer, redraw })
       .replace('#include <project_vertex>', '#include <project_vertex>\n gl_Position = hzClip(gl_Position);');
     let fs = sh.fragmentShader.replace('#include <common>', `#include <common>\n varying vec3 vHzP; varying float vHzUp; uniform sampler2D hzLand, hzForm; vec3 hzLean; vec4 hzTap(vec2 a, vec2 x, vec2 y) { return textureGrad(hzLand, a, x, y); } ${HZ_DECL}`)
       .replace('#include <map_fragment>', `{
+        if (max(abs(vHzP.x - 475.) - 12500., abs(vHzP.z - 895.) - 14600.) < 0. && distance(vHzP, cameraPosition) < ${f(L.NEAR[1])}) discard;   // near the eye the sheets of ground.js lie here with their streets; they write no depth, so this ring, hidden 5 m under them, was painted over them (Dec 25)
         vec2 hzAt = hzUv(vHzP.xz); vec3 hzV = normalize(vHzP - cameraPosition), hzF = texture2D(hzForm, hzAt).rgb, hzN = normalize(vec3((.50196 - hzF.r) * vHzUp, 1., (.50196 - hzF.g) * vHzUp));
         float hzS = max(-dot(hzV, hzN), .001); diffuseColor.rgb = hzPaint(vHzP.xz, vec4(dFdx(hzAt), dFdy(hzAt)), hzV, hzN, hzF.b, hzGrain(vHzP, hzS, 1.), hzLean); }`);
     fs = LIGHT(fs, '1.');
@@ -147,7 +148,7 @@ export async function installHorizon({ THREE, scene, camera, renderer, redraw })
     if (own === fog && HOURS) console.warn('[horizon] haze line not found');
     sh.fragmentShader = fs.replace('#include <fog_fragment>', own);
   };
-  mat.customProgramCacheKey = () => 'horizon-land-2';
+  mat.customProgramCacheKey = () => 'horizon-land-3';
   const ring = new THREE.Mesh(g, mat); ring.name = 'horizon land'; ring.renderOrder = .6; ring.frustumCulled = false; ring.castShadow = ring.receiveShadow = false; ring.raycast = () => {}; ring.userData.noReflect = true;
   ring.matrixAutoUpdate = false; ring.updateMatrix(); scene.add(ring);
   // ── the far lights ──
