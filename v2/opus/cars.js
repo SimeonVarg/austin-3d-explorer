@@ -224,7 +224,7 @@ class Lamps {
 
 export function installCars({ scene, camera, redraw, sun, moment }) {
   if (!CARS.ON) return null;
-  const root = new THREE.Group(); root.name = 'Cars (opus)'; scene.add(root);
+  const root = new THREE.Group(); root.name = 'Cars (opus)'; scene.add(root); const drv = new THREE.Group(); drv.name = 'Driving cars (opus)'; scene.add(drv);      // the driving ones by themselves: opus/cars-over.js
   const NIGHT = (globalThis.__hours?.hour.night ?? 0) > .01;      // after sunset the sky is the only light: a car gets as much of it as the road below it (open-sky.js), or white cars shine
   const state = { ready: false, cars: 0, near: 0, mid: 0, far: 0, tiny: 0, lists: 0, ms: 0, on: true };
   const last = { p: new THREE.Vector3(1e9, 0, 0), d: new THREE.Vector3(), pr: 0 }, dir = new THREE.Vector3(), cone = new THREE.Vector3();
@@ -256,9 +256,9 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     try { roads &&= readLanes(roads); } catch (e) { console.warn('Opus traffic', e.message); roads = null; }
     if (roads) {   // cars that drive: the same shapes and paint in lists of their own, filled anew whenever they move
       drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M), paints: MIX ? looksOf : null }); state.traffic = drive.state;
-      const set = (name, f, room) => each((m) => new Batch(root, f(m), name === 'near' ? [paint, glass] : name === 'mid' ? paint : farPaint, names[m] + ' driving ' + name, room));
-      moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', (m) => geo[2 * m], 60), far: set('far', (m) => farShape(m), 200), tiny: set('tiny', (m) => farShape(m, true), 400), contact: new Batch(root, plane, contact.mesh.material, 'Driving contact', 400) };
-      moving.lamps = new Lamps(root, 16000); if (NIGHT) { moving.beam = new Batch(root, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT * 255); return [c.r, c.g, c.b]; });
+      const set = (name, f, room) => each((m) => new Batch(drv, f(m), name === 'near' ? [paint, glass] : name === 'mid' ? paint : farPaint, names[m] + ' driving ' + name, room));
+      moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', (m) => geo[2 * m], 60), far: set('far', (m) => farShape(m), 200), tiny: set('tiny', (m) => farShape(m, true), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
+      moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT * 255); return [c.r, c.g, c.b]; });
     }
     ({ cells, cars: state.cars } = await readPlaces(places)); state.ready = true; redraw();
   }).catch((e) => { state.failed = true; console.warn('Opus cars', e.message); });
@@ -303,14 +303,15 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
   // the driving cars: they go on while the lens moves (the picture is drawn anyway) and, with the lens at rest, only when some are close
   const slow = matchMedia('(prefers-reduced-motion: reduce)'), one = { x: 0, z: 0, at: new Float32Array(4), ink: new Uint8Array(4) }, size = { x: 0, z: 0, at: one.at, ink: new Uint8Array(4) };
   function flowOn() { const p = camera.position; return p.y < 235 && p.x > -1410 && p.x < 190 && p.z > -1600 && p.z < 680; }      // flow.js drives its own there
-  function road(now, did) {
+  function road(now, did, force = false) {
+    if (over.on && !force) return false;
     if (!drive) return false; const p = camera.position, still = !did && seen.p.equals(p) && seen.q.equals(camera.quaternion), gap = Math.min(.25, (now - then) / 1000);
     const live = !slow.matches && p.y < CARS.LIVE_Y && drive.state.nearest < CARS.LIVE_M;
     const M = moment?.(), night = 1 - THREE.MathUtils.smoothstep(M?.el ?? 60, -3, 8), dusk = Math.round(night * 50) !== lit;
-    if (still && !dusk && (!live || gap < .03)) return false; if (!still && !did && p.y > 110 && gap < .06) return false;      // from high up every second or third picture is enough
+    if (!force && still && !dusk && (!live || gap < .03)) return false; if (!force && !still && !did && p.y > 110 && gap < .06) return false;      // from high up every second or third picture is enough
     lit = Math.round(night * 50);
     then = now; seen.p.copy(p); seen.q.copy(camera.quaternion); if (!slow.matches) drive.step(gap);
-    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
+    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
     camera.getWorldDirection(dir); const wide = Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + .03); cone.set(Math.cos(wide), Math.sin(wide), 0);
     drive.show((x, y, z, a, h, d, v) => {
       const m = modelOf(h), c = moving.ink[inkOf(h)];
@@ -321,10 +322,12 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
     for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.put(); moving.contact.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
   }
+  const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };
   const api = {
+    over,
     state, root,
     update(now = performance.now()) { if (!state.ready || !state.on) return false; const boxes = dropBoxes(scene, now, state), did = lists(false), went = road(now, did); if (did && boats) { const b = boats.geometry.boundingSphere; boats.visible = state.on && camera.position.distanceTo(b.center) < b.radius + 1100; } return did || went || boxes; },
-    set(v) { if (v != null) { state.on = !!v; root.visible = state.on; if (boats) boats.visible = state.on; if (sun) sun.shadow.needsUpdate = true; redraw(); } return { ...state }; },
+    set(v) { if (v != null) { state.on = !!v; root.visible = state.on; if (!over.on) drv.visible = state.on; if (boats) boats.visible = state.on; if (sun) sun.shadow.needsUpdate = true; redraw(); } return { ...state }; },
   };
   window.__cars = api; return api;
 }

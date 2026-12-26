@@ -326,8 +326,9 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     }
     // lane lines (dashed: only the painted pieces)
     const painted = [];   // ?opus=1: the same pieces for the ground's far picture
+    let turn = 0;   // (a row is a few strokes: 32 of them in one step. Each step waits in line with all other jobs of the city)
     for (const l of d.lanes) {
-      await step();
+      if (!(turn++ & 31)) await step();
       const [colour, style, phase, s0] = l, pts = pairs(l, 4), kind = colour ? 'yellow' : 'white';
       if (pts.length < 2) continue;
       if (!style) { strip(kind, pts, -N.LANE_W_M / 2, N.LANE_W_M / 2, N.PAINT_Y_M); if (STREET) for (let i = 1; i < pts.length; i++) painted.push([colour ? 1 : 0, ...pts[i - 1], ...pts[i]]); continue; }
@@ -391,10 +392,10 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       mats.basin=nearMaterial('#292826',{grain:.09,roughness:.67,opaqueDepth:true});
     }
     const ORDER = { basin:.981, loam:.98, orange:.943, outline:.943, boards:.976, patio:.977, laneSurface:.917, drive:.918, asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
-    let draws = 0, tris = 0;
+    let draws = 0, tris = 0; turn = 0;
     for (const b of buckets.values()) for (const [kind, B] of Object.entries(b)) {
       if (!B.idx.length || (STREET && REPLACED.has(kind))) continue;
-      await step();
+      if (B.idx.length > 6000 || !(turn++ & 7)) await step();
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nrm, 3));

@@ -153,5 +153,5 @@ export function traffic({T,camera,scene,params,moment}){
     if(seconds===null||Number.isFinite(seconds))hold=seconds;
     return {...stats,hold};
   }
-  return {update,state};
+  return {update,state,root};
 }

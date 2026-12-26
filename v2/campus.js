@@ -224,6 +224,6 @@ export function installCampus({THREE:T,scene,camera,show,redraw}){
     if(value!==undefined && enabled!==!!value){enabled=!!value;update();redraw();}
     return {ready:!!library,enabled,failed,count,active,close,requested,missing,portraits:!!portraits,batches:group.children.length};
   }
-  return {update,set,step:now=>walkers?.update(now,enabled),
+  return {update,set,step:now=>walkers?.update(now,enabled),walkers:()=>enabled?walkers:null,
     walk:t=>walkers?.state(t)??{ready:false,error:walkError||missing,requested,walking}};
 }

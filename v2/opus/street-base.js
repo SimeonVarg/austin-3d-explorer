@@ -56,6 +56,7 @@ export async function streetLanes(lanes) {
         if (L > 1e-6 && t0 < t1) { if (r.length === 4) r.push(l[i] + dx * t0, l[i + 1] + dz * t0); r.push(l[i] + dx * t1, l[i + 1] + dz * t1); }
         s += L; }
       if (r.length >= 8) out.push(r); } }
+  if (F.add && new URLSearchParams(location.search).get('laneplan') !== '0') out.push(...F.add);      // the clean plan: lines between the lanes the cars drive in (opus-proof/road/lines.py)
   return out;
 }
 
