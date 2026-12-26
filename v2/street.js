@@ -6,7 +6,7 @@
 // pixel and flicker; beyond that the aerial photograph shows the same paint, mipmapped.
 import { STREET_LOOK as S, SIDEWALK_LOOK as SWL } from './street-look.js';
 import { loadSafeStreet } from './street-data.js';
-import { STREET, streetMarksNear, paintRange } from './opus/street-base.js';   // ?opus=1 only
+import { STREET, streetMarksNear, paintRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { hour, hourPaint } from './opus/hours.js';
 import { pavementSky } from './open-sky.js';
 
@@ -199,7 +199,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     // (street lamps: v2/lamps.js draws them, from v2/data/lamps.json, with models built in Blender; 2026-10-31)
     // ── bus stops and benches (OpenStreetMap): a shelter (roof, back and side glass on posts), a bench, a stop sign post ──
     if (osm && osm.stops) {
-      const st = unflat(osm.stops, 5), bn = unflat(osm.benches || [], 3);
+      const st = unflat(osm.stops, 5).filter(([x, z]) => !stopGone(x, z)), bn = unflat(osm.benches || [], 3);
       // facing angle = toward the road; a shelter's open side faces it, set 0.8 m back from the stop point
       const back = (x, z, a, d) => [x - Math.cos(a) * d, z - Math.sin(a) * d];
       const shel = st.filter((s) => s[3]).map(([x, z, a]) => { const [bx, bz] = back(x, z, a, 0.8); return [bx, bz, a, 1, 1, 1]; });

@@ -8,13 +8,14 @@ import { analyseMid } from './walls-mid-data.js';
 import { buildRoofs, transfers } from './roofs-core.js';
 import { pack, FEWER, CUT } from './light.js';
 import { work as parts } from './parts.js';
+import { opened } from './n1.js';
 import { midJob, wallJob, wallLay, clayMarks, paletteOf, shortLists, openGlb } from './bake-lists.js';
 import { crowns, stems } from './bake-trees.js';
 const stops = new Map(); let mesh = null;
 const ops = {
   async file({ url, buf, zip, dec, no }, go) {
     if (!buf) { const c = new AbortController(); stops.set(no, c); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(url + ' ' + r.status); buf = await r.arrayBuffer(); } finally { stops.delete(no); } }
-    if (zip && new Uint8Array(buf, 0, 1)[0] === 31) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    if (zip && new Uint8Array(buf, 0, 1)[0] === 31) buf = opened(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     mesh ||= import(dec).then(async (m) => { await m.MeshoptDecoder.ready; return m.MeshoptDecoder; });
     const r = openGlb(buf, await mesh); if (!r) { go.push(buf); return { raw: buf, bytes: buf.byteLength }; }
     go.push(...r.views); return r;

@@ -75,7 +75,7 @@ function geometry(model, ti, L, palette) {
   for (let i = 0; i < n; i++) {
     const p = model.part[i], name = PARTS[p];
     c.set(palette[partColor[p]] || partColor[p]).convertSRGBToLinear(); col.set([c.r, c.g, c.b], i * 3);
-    lamp.set([p, L.AXIS[ti][name], L.THICK[ti][name], L.ROUGHNESS[name]], i * 4);
+    lamp.set([p, (model.axis || L.AXIS[ti])[name], (model.thick || L.THICK[ti])[name], L.ROUGHNESS[name]], i * 4);      // a model may bring its own
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(model.pos, 3));
@@ -114,7 +114,12 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
     mesh.name = 'lamps ' + model.name; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
     mesh.renderOrder = 2; mesh.count = 0;
     group.add(mesh);
-    return { mesh, aVar, rows: mine, tris: model.tris };
+    const T = { mesh, aVar, rows: mine, tris: model.tris };
+    if (model.far && mine.length) {               // a plain form for the lamps beyond far.from_m (the campus: 170 lamps in reach, most of them far)
+      const f = new THREE.InstancedMesh(geometry({ ...model, ...model.far }, ti, L, models.palette), mat, mine.length), v = new THREE.InstancedBufferAttribute(new Float32Array(mine.length), 1);
+      f.geometry.setAttribute('aVar', v); f.name = mesh.name + ' far'; f.frustumCulled = false; f.receiveShadow = true; f.renderOrder = 2; f.count = 0; group.add(f); T.far = { mesh: f, aVar: v, r2: model.far.from_m ** 2 };
+    }
+    return T;
   });
   scene.add(group);
 
@@ -128,14 +133,14 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
     last.copy(cam.position); stats.inReach = 0;
     const r2 = reach * reach, cx = cam.position.x, cz = cam.position.z;
     for (const t of types) {
-      let n = 0;
+      let n = 0, m = 0; const F = t.far;
       for (const r of t.rows) {
         const dx = r[0] - cx, dz = r[2] - cz;
         if (dx * dx + dz * dz > r2) continue;
         Q.setFromAxisAngle(UP, -r[3]);       // our angle turns +x toward +z; three's +y rotation turns +x toward -z
-        M4.compose(P.set(r[0], r[1], r[2]), Q, ONE); t.mesh.setMatrixAt(n, M4); t.aVar.array[n] = r[5]; n++;
+        M4.compose(P.set(r[0], r[1], r[2]), Q, ONE); if (F && dx * dx + dz * dz > F.r2) { F.mesh.setMatrixAt(m, M4); F.aVar.array[m++] = r[5]; continue; } t.mesh.setMatrixAt(n, M4); t.aVar.array[n] = r[5]; n++;
       }
-      t.mesh.count = n; t.mesh.instanceMatrix.needsUpdate = true; t.aVar.needsUpdate = true; stats.inReach += n;
+      t.mesh.count = n; t.mesh.instanceMatrix.needsUpdate = true; t.aVar.needsUpdate = true; stats.inReach += n + m; if (F) { F.mesh.count = m; F.mesh.instanceMatrix.needsUpdate = F.aVar.needsUpdate = true; }
     }
   }
   // before the scene is projected (so the new matrices and counts are what is drawn this frame); only for the app's own camera
@@ -150,7 +155,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
   };
   const api = {
     group, set(on) { group.visible = !!on; last.set(Infinity, 0, 0); redraw(); },
-    stats: () => ({ ...stats, visible: group.visible, drawn: types.map((t) => t.mesh.count), trisInReach: types.reduce((a, t) => a + t.mesh.count * t.tris, 0) }),
+    stats: () => ({ ...stats, visible: group.visible, drawn: types.map((t) => t.mesh.count + (t.far ? t.far.mesh.count : 0)), trisInReach: types.reduce((a, t) => a + t.mesh.count * t.tris + (t.far ? t.far.mesh.count * t.far.mesh.geometry.attributes.position.count / 3 : 0), 0) }),
   };
   window.__v2lamps = api;
   redraw();

@@ -301,18 +301,22 @@ export async function shopWalk(buf) {
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), F = []; for (let i = 0, o = 4; i < n; i++, o += 8) F.push([D.getInt16(o, true) / 8, D.getInt16(o + 2, true) / 8, b[o + 4] / 256 * 2 * Math.PI, b[o + 5] / 16, b[o + 6] / 100, b[o + 7] / 16]);
   const P6 = await sixthPosts(); if (P6) for (let i = 0; i < P6.lamps.length; i += 6) { const a = P6.lamps[i + 3], o = P6.model.arm_m; F.push([P6.lamps[i] + Math.cos(a) * o, P6.lamps[i + 2] + Math.sin(a) * o, a, -1, num('hpost', 1), P6.model.light_m]); }
   const PL = await pathLamps(); if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) F.push([PL.lamps[i], PL.lamps[i + 2], 0, -1, num('hpath', .5), PL.model.light_m]);     // those on the ground; the ones on a deck shine there (deckPools)     // -1: a street lamp, written into the lamp channel
-  const RAD = 16, need = new Map(), slot = (i, j) => buf[(j * 4096 + i) * 4 + 1] >= 3, reach = (f) => (f[3] < 0 ? 24 : RAD), cells = (f) => { const [x, z] = f, RAD = reach(f), o = []; for (let i = Math.floor((x - RAD) / 48 + 96); i <= Math.floor((x + RAD) / 48 + 96); i++) for (let j = Math.floor((z - RAD) / 48 + 96); j <= Math.floor((z + RAD) / 48 + 96); j++) if (i >= 0 && j >= 0 && i < 192 && j < 192) o.push([i, j]); return o; };
+  // the campus lamps (-2: as -1, but their light ends after 16 m). The map was full before them, so their squares come on top of it: at most 3 rows, 3 MB
+  const CL = await campusLamps(), own = CL ? [...CL.lamps, ...CL.old, ...CL.twins] : [], C6 = []; for (let i = 0; i < own.length; i += 6) C6.push([own[i], own[i + 2], 0, -2, num('hcamp', .6), CL.model.light_m]); if (CL?.lights) for (const [x, z, h, g, far] of CL.lights) C6.push([x, z, 0, -2, g, h, far]);     // lights: posts and light masts that a ground model draws itself (place, height, strength, how far)
+  const RAD = 16, need = new Map(), slot = (i, j) => buf[(j * 4096 + i) * 4 + 1] >= 3, reach = (f) => (f[3] === -1 ? 24 : f[6] || RAD), cells = (f) => { const [x, z] = f, RAD = reach(f), o = []; for (let i = Math.floor((x - RAD) / 48 + 96); i <= Math.floor((x + RAD) / 48 + 96); i++) for (let j = Math.floor((z - RAD) / 48 + 96); j <= Math.floor((z + RAD) / 48 + 96); j++) if (i >= 0 && j >= 0 && i < 192 && j < 192) o.push([i, j]); return o; };
   let top = 3 * 64; for (let j = 0; j < 192; j++) for (let i = 0; i < 192; i++) if (slot(i, j)) top = Math.max(top, buf[(j * 4096 + i) * 4 + 1] * 64 + buf[(j * 4096 + i) * 4] + 1);
   for (const f of F) for (const [i, j] of cells(f)) if (!slot(i, j)) need.set(j * 192 + i, (need.get(j * 192 + i) || 0) + f[4] * (f[3] < 0 ? 9 : f[3] || 1));
-  const rows = Math.min(64, Math.max(buf.length / 16384 / 64, Math.ceil((top + need.size) / 64))), out = new Uint8Array(rows * 64 * 16384); out.set(buf);
+  const rows = Math.min(64, Math.max(buf.length / 16384 / 64, Math.ceil((top + need.size) / 64))), extra = new Set(C6.flatMap(cells).filter(([i, j]) => !slot(i, j)).map(([i, j]) => j * 192 + i)), all = Math.max(rows, Math.ceil((Math.min(rows * 64, top + need.size) + extra.size) / 64)), out = new Uint8Array(all * 64 * 16384); out.set(buf);
   if (PL?.drop) {      // the map holds the old street masts of Pfluger, 42 in two rows on the water: they lit the new deck, and the park under its ends, like a stage. A quarter of it stays
     const M = new Map(), R = 20; for (let q4 = 0; q4 < PL.drop.length; q4 += 2) { const x = PL.drop[q4], z = PL.drop[q4 + 1]; for (let i = Math.floor((x - R) / 48 + 96); i <= Math.floor((x + R) / 48 + 96); i++) for (let j = Math.floor((z - R) / 48 + 96); j <= Math.floor((z + R) / 48 + 96); j++) { if (!slot(i, j)) continue; const key = j * 192 + i; let S = M.get(key); if (!S) M.set(key, (S = new Float32Array(4096)));
       for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) { const r2 = ((i - 96 + (u - 1.5) / 60) * 48 - x) ** 2 + ((j - 96 + (v - 1.5) / 60) * 48 - z) ** 2; if (r2 < R * R) S[v * 64 + u] = Math.max(S[v * 64 + u], (1 - r2 / (R * R)) ** .5); } } }
     for (const [key, S] of M) { const at = (Math.floor(key / 192) * 4096 + key % 192) * 4, sx = out[at] * 64, sy = out[at + 1] * 64; for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) out[((sy + v) * 4096 + sx + u) * 4] *= 1 - .5 * S[v * 64 + u]; }
   }
-  for (const [k] of [...need].sort((a, b) => b[1] - a[1])) { if (top >= rows * 64) break; /* brightest first: room for 4096 cells */ const at = ((Math.floor(k / 192) * 4096) + k % 192) * 4; out[at] = top % 64; out[at + 1] = Math.floor(top / 64); const sx = (top % 64) * 64, sy = Math.floor(top / 64) * 64; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const p = ((sy + y) * 4096 + sx + x) * 4; out[p + 2] = out[p + 3] = 128; } top++; }
+  const give = (k) => { const at = ((Math.floor(k / 192) * 4096) + k % 192) * 4; if (out[at + 1] >= 3) return; out[at] = top % 64; out[at + 1] = Math.floor(top / 64); const sx = (top % 64) * 64, sy = Math.floor(top / 64) * 64; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const p = ((sy + y) * 4096 + sx + x) * 4; out[p + 2] = out[p + 3] = 128; } top++; };
+  for (const [k] of [...need].sort((a, b) => b[1] - a[1])) { if (top >= rows * 64) break; /* brightest first: room for 4096 cells */ give(k); }
+  for (const k of extra) give(k);
   const E = new Map();      // sums first, so a hundred lights do not lose their small shares to rounding
-  for (const f of F) { const [x, z, a, w, g, y] = f, RAD = reach(f), nx = Math.cos(a), nz = Math.sin(a), post = w < 0, lamp = w < .01, h = lamp ? Math.max(1.2, y) : 1.6;
+  for (const f of [...F, ...C6]) { const [x, z, a, w, g, y] = f, RAD = reach(f), nx = Math.cos(a), nz = Math.sin(a), post = w < 0, lamp = w < .01, h = lamp ? Math.max(1.2, y) : 1.6;
     for (const [i, j] of cells(f)) { const at = (j * 4096 + i) * 4; if (out[at + 1] < 3) continue; const key = j * 192 + i; let S = E.get(key); if (!S) E.set(key, (S = new Float32Array(64 * 64 * 4)));
       const at0 = (c, k) => ((c - (k - 96) * 48) / 48) * 60 + 1.5, u0 = Math.max(0, Math.floor(at0(x - RAD, i))), u1 = Math.min(63, Math.ceil(at0(x + RAD, i))), v0 = Math.max(0, Math.floor(at0(z - RAD, j))), v1 = Math.min(63, Math.ceil(at0(z + RAD, j)));
       for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) { const px = (i - 96 + (u - 1.5) / 60) * 48 - x, pz = (j - 96 + (v - 1.5) / 60) * 48 - z, r2 = px * px + pz * pz; if (r2 > RAD * RAD) continue; const d = px * nx + pz * nz, s = px * -nz + pz * nx, rim = (1 - r2 / (RAD * RAD)) ** 2; let e = 0, dx, dz; if (post) { S[(v * 64 + u) * 4 + 3] += g * POST6 * h * h / (h * h + r2) * rim; continue; }
@@ -322,7 +326,7 @@ export async function shopWalk(buf) {
   for (const [key, S] of E) { const at = ((Math.floor(key / 192) * 4096) + key % 192) * 4, sx = out[at] * 64, sy = out[at + 1] * 64;
     for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) { const q3 = (v * 64 + u) * 4, e = S[q3]; if (S[q3 + 3] > 1e-4) { const p = ((sy + v) * 4096 + sx + u) * 4; out[p] = Math.min(255, Math.sqrt(Math.min(4, 4 * (out[p] / 255) ** 2 + S[q3 + 3]) / 4) * 255); } if (e < 1e-4) continue; const p = ((sy + v) * 4096 + sx + u) * 4, a = 4 * (out[p] / 255) ** 2, b2 = 4 * (out[p + 1] / 255) ** 2, t = a + b2 + e * .5, dx = ((out[p + 2] / 127.5 - 1) * (a + b2) + S[q3 + 1] * .5) / t, dz = ((out[p + 3] / 127.5 - 1) * (a + b2) + S[q3 + 2] * .5) / t;
       const add = e * .5 * SHOP.WALK; /* soft limit: the walk never gets brighter than the windows that light it */ out[p + 1] = Math.min(255, Math.sqrt(Math.min(4, b2 + add / (1 + 1.3 * add)) / 4) * 255); out[p + 2] = Math.round((dx + 1) * 127.5); out[p + 3] = Math.round((dz + 1) * 127.5); } }
-  hour.shops = { fronts: n, cells: need.size, rows }; return out;
+  hour.shops = { fronts: n, cells: need.size, rows, campus: C6.length, all }; return out;
 }
 // road paint at night (street.js, street_near.js: lanes, stop lines, crosswalks). By day the asphalt here is painted 3 times darker than real asphalt so that it
 // looks right in full sun; paint is not. Under the sky alone that shows: 14 to 1 where a photo has 3 or 4 to 1. After sunset the paint keeps this share
@@ -438,7 +442,7 @@ export const hourLampGlow = (c) => [16, 12.2, 7.4][c] * hour.night / Math.max(1,
 let posts6 = null;
 export const sixthPosts = () => (posts6 ||= HOURS && q.get('hposts') !== '0' ? fetch(new URL('./posts.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).catch((e) => { console.warn('Lamp posts', e.message); return null; }) : Promise.resolve(null));
 export async function hourPosts(models, data) {
-  for (const p of [await sixthPosts(), await pathLamps()]) { if (!p) continue; models.types.push(p.model); const k = models.types.length - 1, gone = new Set(); if (p.drop) for (let i = 0; i < p.drop.length; i += 2) gone.add(p.drop[i] + ',' + p.drop[i + 1]);
+  for (const p of [await sixthPosts(), await pathLamps(), await campusLamps()]) { if (!p) continue; if (p.old) data.lamps.push(...p.old); models.types.push(p.model); const k = models.types.length - 1, gone = new Set(); if (p.drop) for (let i = 0; i < p.drop.length; i += 2) gone.add(p.drop[i] + ',' + p.drop[i + 1]);
     if (gone.size) { const L = data.lamps, o = []; for (let i = 0; i < L.length; i += 6) if (!gone.has(L[i] + ',' + L[i + 2])) o.push(...L.slice(i, i + 6)); data.lamps = o; }
     for (let i = 0; i < p.lamps.length; i += 6) data.lamps.push(p.lamps[i], p.lamps[i + 1], p.lamps[i + 2], p.lamps[i + 3], k, p.lamps[i + 5]); }
 }
@@ -446,6 +450,10 @@ export async function hourPosts(models, data) {
 // along the walks of the Mexican American Cultural Center, which was dark at night. ?pathlamps=0 leaves them out
 let pathL = null;
 const pathLamps = () => (pathL ||= HOURS && q.get('pathlamps') !== '0' ? fetch(new URL('./path-lamps.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).catch((e) => { console.warn('Path lights', e.message); return null; }) : Promise.resolve(null));
+
+// the acorn lamps of the University's walks (campus-lamps.json, lanes/hours/tools/campus: places from two laser scans and the City's air photos). ?campuslamps=0 leaves them out
+let campusL = null;
+const campusLamps = () => (campusL ||= HOURS && q.get('campuslamps') !== '0' ? fetch(new URL('./campus-lamps.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).catch((e) => { console.warn('Campus lamps', e.message); return null; }) : Promise.resolve(null));
 
 // ── lamps on raised bridge decks ────────────────────────────────────────
 // Every lamp of the maps stands on the ground, y 0; since the bridges have real decks, 6 m up, their light fell on the water and on the roads below and the decks stayed dark.
@@ -567,6 +575,7 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), c = D.getUint32(4, true);
   const read = (o, m) => { const a = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const p = o + i * 6; a.set([D.getInt16(p, true) / 2, D.getInt16(p + 2, true) / 2, b[p + 4], b[p + 5] / 255], i * 4); } return a; };
   const PL = await pathLamps(), more = []; if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) more.push(PL.lamps[i], PL.lamps[i + 2], 3, .5);
+  const CL = await campusLamps(); if (CL) for (const L of [CL.lamps, CL.old, CL.twins]) for (let i = 0; i < L.length; i += 6) more.push(L[i], L[i + 2], 3, .5); if (CL?.lights) for (const [x, z, h] of CL.lights) more.push(x, z, h > 8 ? 9 : 3, .5);
   const lamps0 = read(8, n), lamps = new Float32Array(lamps0.length + more.length), cars = read(8 + n * 6, c); lamps.set(lamps0); lamps.set(more, lamps0.length); fillGlow(THREE, lamps); const group = new THREE.Group(); group.name = 'hours street lights';
   const U = { on: { value: hour.night }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
   const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .47, .13) : h < .72 ? vec3(1., .68, .35) : vec3(1., .82, .58); }';

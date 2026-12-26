@@ -33,6 +33,7 @@ import { facadeFinish } from './finishes.js';
 // While a tile is on screen its buildings' map ids are hidden in the plain extrusions (onShow / onHide).
 import { streetMirror } from './street-mirror.js';
 import { towerGlass, towerWall, towerRange, towersData, towerAhead } from './opus/towers.js';
+import { opened } from './opus/n1.js';
 import { districtMirror } from './north-reflect.js';
 import { rest as breathe, between } from './opus/pace.js';
 import { onePlan } from './opus/oneplan.js';
@@ -550,7 +551,7 @@ export class TileStreamer {
       try {
         const own = BAKE.on ? await blockFile(url, !!s.def.shape, ctrl.signal) : null, r = own || await fetch(url, { signal: ctrl.signal });   // (opus/bake.js: read and unpacked in a worker)
         if (!own && !r.ok) throw new Error(url + ' ' + r.status);
-        let buf = own ? null : await r.arrayBuffer(); if (!own && s.def.shape && new Uint8Array(buf, 0, 1)[0] === 31) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();   // (opus/shapes/*.glb.gz)
+        let buf = own ? null : await r.arrayBuffer(); if (!own && s.def.shape && new Uint8Array(buf, 0, 1)[0] === 31) buf = opened(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());   // (opus/shapes/*.glb.gz)
         if (job.stale) return; at('file');
         const roof = s.def.membrane && PQ.get('membrane')!=='0' && PQ.get('finish')!=='0'
           ? roofMap(s.def, ctrl.signal) : null;
