@@ -16,7 +16,7 @@ export async function streetLight(T,params,degree,phone) {
   if(buf[0]===31&&buf[1]===139)buf=new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   if(HOURS)buf=await shopWalk(buf);
   const h=buf.length/(4096*4);
-  if(!Number.isInteger(h)||h<192||h%64||h>4096)throw Error('Light map length');
+  if(!Number.isInteger(h)||h<192||h%64||h>4608)throw Error('Light map length');
   const tex=new T.DataTexture(buf,4096,h,T.RGBAFormat,T.UnsignedByteType);
   tex.flipY=false;tex.colorSpace=T.NoColorSpace;tex.minFilter=tex.magFilter=T.LinearFilter;
   tex.generateMipmaps=false;tex.needsUpdate=true;

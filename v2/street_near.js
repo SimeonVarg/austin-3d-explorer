@@ -16,7 +16,7 @@ import { applyPavement, preparePavement } from './pavement.js';
 import { NEAR_LOOK as N, SIDEWALK_LOOK as SWL, GROUND_NEAR_LOOK as GNL } from './street-look.js';
 import { groundNearEnabled } from './ground-near.js';
 import { loadSafeStreet } from './street-data.js';
-import { installStreetBase, STREET, REPLACED, streetLanes, publishLanes, laneRange } from './opus/street-base.js';   // ?opus=1 only
+import { installStreetBase, STREET, REPLACED, streetLanes, publishLanes, laneRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { installStreetThings } from './opus/street-things.js';   // ?opus=1 only
 import { installStreetShops } from './opus/street-shops.js';   // ?opus=1 only
 import { installStreetCanopies } from './opus/street-canopies.js';   // ?opus=1 only
@@ -522,7 +522,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     // OSM highway=bus_stop supports a BUS marker; no invented route number or operator name.
     let busPanels = 0;
     for (let i=0;atlas && i+5<=(safeOsm?.stops.length || 0);i+=5) {
-      const [x,z,angle]=safeOsm.stops.slice(i,i+5), a=angle+Math.PI/2;
+      const [x,z,angle]=safeOsm.stops.slice(i,i+5), a=angle+Math.PI/2; if (stopGone(x,z)) continue;
       inkPoly([[-.225,-.225],[.225,-.225],[.225,.225],[-.225,.225]],[0,1,2,0,2,3],x-Math.cos(a)*.065,z-Math.sin(a)*.065,a,2.6,N.SIGNS[0].color);
       legend(['BUS'],{w:0.45,h:0.45},0,x-Math.cos(a)*0.06,z-Math.sin(a)*0.06,a,2.6); busPanels++;
     }

@@ -8,6 +8,9 @@
 const DIR = new URL('./', import.meta.url).href, T = 512, DROP = .15;
 const q = new URLSearchParams(location.search);
 export const STREET = q.get('opus') === '1' && q.get('street') !== '0';
+// bus stops whose bare pole goes away, because a new model stands there with its own sign (lanes/shapes/work/san-jacinto-stops)
+const GONE = new Set(['5578_296', '5541_518', '5373_431', '6034_1047']);
+export const stopGone = (x, z) => STREET && GONE.has(Math.round(x * 10) + '_' + Math.round(z * 10));
 export const REPLACED = new Set(['asphalt', 'gutter', 'curb', 'curbface', 'walk']);      // the kinds of street_near.js this layer replaces
 const LOOK = { REACH: 300, FADE: [205, 285], TOP: 175, ASPHALT: [.0262, .0264, .0274], WALK: [.110, .1065, .0985], KERB: [.140, .135, .124], GUTTER: [.096, .092, .085], FACE: [.104, .100, .091], PAD: [.40, .235, .028] };
 

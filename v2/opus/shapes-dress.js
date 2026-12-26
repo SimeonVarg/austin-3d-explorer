@@ -9,7 +9,7 @@ float sdH(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));q+=dot(q,q.yz
 float sdN(vec2 v){vec2 p=floor(v),s=fract(v);s=s*s*(3.-2.*s);return mix(mix(sdH(p),sdH(p+vec2(1.,0.)),s.x),mix(sdH(p+vec2(0.,1.)),sdH(p+1.),s.x),s.y)-.5;}
 float sdE(float x,float h,float w){return 1.-smoothstep(h-w,h+w,abs(fract(x+.5)-.5));}
 float sdC(vec2 t,vec2 s,float px){vec2 u=t/s; u.x+=mod(floor(u.y),2.)*.5; return (sdH(floor(u)+s*91.)-.5)*(1.-smoothstep(s.y*.22,s.y*.6,px));}
-float sdG(vec2 t,float px){return .19*sdC(t,vec2(.213,.135),px)+.10*sdC(t,vec2(.426,.27),px)+.045*sdC(t,vec2(.852,.54),px);}   // brick seen from far: groups of bricks keep their own tone after the single brick is smaller than a pixel, so a wall never turns into plaster
+float sdG(vec2 t,float px){return .34*sdC(t,vec2(.33,.1354),px)+mix(.04,.17,smoothstep(.035,.09,px))*sdC(t,vec2(.71,.2708),px)+mix(.01,.07,smoothstep(.08,.2,px))*sdC(t,vec2(1.3,.54),px);}   // brick seen from far: groups of bricks keep their own tone after the single brick is smaller than a pixel, so a wall never turns into plaster
 `
 // t = metres along the wall and up (or x, z on the ground); px = metres in one pixel. Each pattern fades to its own average.
 const skins = `
@@ -24,7 +24,7 @@ const skins = `
     float m=max(sdE(u.x,.024,w.x),sdE(u.y,.075,w.y));
     vec3 b=sdS<1.5?c*(.86+.28*h):(k<.3?c*vec3(.62,.54,.47):k<.55?c*vec3(1.3,1.33,1.38):c*(.84+.3*h));
     vec3 mortar=sdS<1.5?mix(c,vec3(.36,.33,.29),.55):vec3(.40,.37,.32);
-    vec3 far=mix(c,mortar,.16)*(1.+sdG(sdT,sdF)*(sdS<1.5?1.:1.6)+.16*sdN(sdT*vec2(.9,.6))+.10*sdN(sdT*vec2(3.3,5.1))*(1.-smoothstep(.05,.2,sdF)));
+    float sdg=sdG(sdT,sdF); vec3 far=mix(c,mortar,.16)*(1.+sdg*(sdS<1.5?vec3(1.2,1.35,1.5):vec3(1.9,2.2,2.5))+.07*sdN(sdT*vec2(.9,.6))+.10*sdN(sdT*vec2(3.3,5.1))*(1.-smoothstep(.05,.2,sdF)));
     diffuseColor.rgb=mix(far,mix(b,mortar,m*.85),near)*foot;
   } else if(sdS<4.5&&sdS>2.5){                          // 3 level planks, 4 upright planks
     vec2 u=sdS<3.5?sdT:sdT.yx; u/=vec2(2.4,.145); float row=floor(u.y); u.x+=sdH(vec2(row,4.)); float h=sdH(vec2(row,floor(u.x)));
@@ -84,7 +84,7 @@ const skins = `
   } else if(sdS<23.5&&sdS>22.5){                        // 23 buff brick with single iron-dark bricks in loose groups (many UT halls of 1950-1985); the flecks stay visible longer than the joints
     vec2 u=sdT/vec2(.213,.0677); u.x+=mod(floor(u.y),2.)*.5; vec2 id=floor(u), w=clamp(sdF*.6/vec2(.213,.0677),vec2(.002),vec2(.4)); float near=1.-smoothstep(.012,.045,sdF), h=sdH(id);
     float fl=step(sdH(id+37.),.02+.2*smoothstep(.5,.9,sdN(id*vec2(.23,.41))+.5))*(1.-smoothstep(.012,.05,sdF)), m=max(sdE(u.x,.024,w.x),sdE(u.y,.075,w.y));
-    vec3 q=mix(c,vec3(.36,.33,.29),.4), k=mix(vec3(1.),vec3(.76,.65,.58),fl), far=mix(c,q,.14)*(1.+sdG(sdT,sdF)+.12*sdN(sdT*vec2(.9,.6)));
+    vec3 q=mix(c,vec3(.36,.33,.29),.4), k=mix(vec3(1.),vec3(.76,.65,.58),fl), far=mix(c,q,.14)*(1.+sdG(sdT,sdF)*vec3(1.2,1.35,1.5)+.06*sdN(sdT*vec2(.9,.6)));
     diffuseColor.rgb=mix(far*mix(vec3(1.),k,.75),mix(c*(.89+.22*h)*k,q,m*.8),near)*foot;
   } else if(sdS<24.5&&sdS>23.5){                        // 24 flat metal shingles 1.2 x 0.3 m in running bond: every sheet leans a little, so its tone differs, a thin shadow under each course
     vec2 u=sdT/vec2(1.2,.30); u.x+=mod(floor(u.y),2.)*.5+.13*sdH(vec2(floor(u.y),5.)); vec2 id=floor(u); float near=1.-smoothstep(.06,.24,sdF), h=sdH(id), k=sdH(id+71.);
