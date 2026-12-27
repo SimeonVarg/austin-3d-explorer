@@ -10,6 +10,7 @@ import { between } from './pace.js';
 import { warmBusy } from './warm.js';
 const DIR = new URL('./', import.meta.url).href, Q = new URLSearchParams(location.search);
 import { streetMarks } from './street-base.js';
+import { ON as POOLWATER, cityPools } from './pool-water.js';
 export const OPUS = Q.get('opus') === '1';
 const S = 512, N = 1024, MIPS = 11, LAYERS = 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
 const GX = 128, GZ = 192, OI = 64, OJ = 112;                               // the page table: one entry per 128 m, from -OI*128, -OJ*128
@@ -123,13 +124,14 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
   scene.onBeforeRender = function (r, s, cam, target) { prev.call(this, r, s, cam, target); if (!target && cam === camera && have) kick(); };
   // the far map's bake: every cell's mean colours, n x n (tools: lanes/ground/work/far.mjs)
   async function bakeCell(id, n) { const k = id.split('_').map(Number); let c; while (!(c = cell(k)) || !c.tex) { if (!have.has(id)) return null; await new Promise((r) => setTimeout(r, 15)); } return P.read([{ x0: k[0] * S, z0: k[1] * S, size: S, px: 0, pz: 0, pw: 1, cell: c }], n); }
-  // pools: real water on the painted basin
-  fetch(DIR + 'pools.json').then((r) => r.json()).then((L) => {
+  // pools: real water on the painted basin. With pool-water.js they get a floor, walls, light and a stone edge, and the plain mesh keeps only what is no swimming pool (a fountain, a pond, a tank). ?poolwater=0 = all plain, as before
+  if (POOLWATER) cityPools({ THREE, scene, redraw }).catch((e) => console.warn('[pool water]', e.message));
+  fetch(DIR + (POOLWATER ? 'pools-still.json' : 'pools.json')).then((r) => r.json()).then((L) => {
     const pos = [], ix = [];
     for (const p of L) { const pts = p.slice(0, -1).map(([x, z]) => new THREE.Vector2(x, z)); if (pts.length < 3) continue;
       const o = pos.length / 3; if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse(); for (const q of pts) pos.push(q.x, .06, q.y); for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) ix.push(o + f[0], o + f[2], o + f[1]); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(.012, .098, .118), roughness: .12, metalness: 0 })); m.name = 'opus pools'; m.receiveShadow = true; m.renderOrder = 1; scene.add(m); redraw();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(.012, .098, .118), roughness: .12, metalness: 0 })); m.name = POOLWATER ? 'opus pools still' : 'opus pools'; m.receiveShadow = true; m.renderOrder = 1; scene.add(m); redraw();
   }).catch(() => {});
   const api = { U, on: (v) => { U.opOn.value = v ? 1 : 0; redraw(); }, bakeCell, ids: () => [...(have || [])], stats: () => ({ on: U.opOn.value, layers: tiles.size, cells: cells.size, busy: have ? busy : 1, waiting: wait + (raf && dirty ? 1 : 0) }) };
   window.__opus = api; return api;

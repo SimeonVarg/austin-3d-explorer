@@ -1,3 +1,4 @@
+import {poolsOf} from './pool-water.js'
 // Extra looks a photo-made shape may ask for (tools/build.mjs writes them; a shape without them is drawn as before):
 //   mesh "glow"  things that are lit themselves: light strips, neon, sign faces, lamps. Attribute _light = colour at night (rgb) and its share by day (a)
 //   mesh "pane"  glass you look THROUGH into a modelled room (the mesh "glass" stays the city's mirror glass)
@@ -35,16 +36,16 @@ const skins = `
     float row=floor(sdT.y/.19), len=.34+.3*sdH(vec2(row,1.)); vec2 u=vec2(sdT.x/len+sdH(vec2(row,7.)),sdT.y/.19), id=floor(u); float h=sdH(id), near=1.-smoothstep(.03,.11,sdF);
     float m=max(sdE(u.x,.018,clamp(sdF*1.6,.003,.4)),sdE(u.y,.045,clamp(sdF*3.4,.003,.4)));
     diffuseColor.rgb=mix(c,c*(.78+.44*h+.3*sdN(sdT*9.))*(1.-.5*m),near)*foot;
-  } else if(sdS<6.5&&sdS>5.5){                          // 6 asphalt: worn lanes, patches, fine grit
-    float n=sdN(sdT*.23)*.5+sdN(sdT*.9)*.28*(1.-smoothstep(.2,.8,sdF))+sdN(sdT*4.7)*.2*(1.-smoothstep(.04,.18,sdF)), g=(sdH(floor(sdT*70.))-.5)*(1.-smoothstep(.003,.012,sdF));
+  } else if(sdS<6.5&&sdS>5.5){                          // 6 asphalt: worn lanes, patches, fine grit; on a roof nearly even (air photo 2025), no clouds
+    float n=(sdN(sdT*.23)*.5+sdN(sdT*.9)*.28*(1.-smoothstep(.2,.8,sdF)))*(sdP.y>3.2?.26:1.)+sdN(sdT*4.7)*.2*(1.-smoothstep(.04,.18,sdF)), g=(sdH(floor(sdT*70.))-.5)*(1.-smoothstep(.003,.012,sdF));
     diffuseColor.rgb=c*(1.+n+.34*g);
   } else if(sdS<7.5&&sdS>6.5){                          // 7 concrete slabs with sawn joints
     vec2 u=sdT/1.5; float h=sdH(floor(u)), m=max(sdE(u.x,.005,clamp(sdF*.45,.001,.4)),sdE(u.y,.005,clamp(sdF*.45,.001,.4)))*(1.-smoothstep(.04,.2,sdF));
     diffuseColor.rgb=c*(.95+.1*h+.16*sdN(sdT*.7)+.12*sdN(sdT*5.)*(1.-smoothstep(.04,.2,sdF)))*(1.-.45*m);
   } else if(sdS<8.5&&sdS>7.5){                          // 8 stucco: soft clouds, fine grain
     diffuseColor.rgb=c*(1.+.05*sdN(sdT*.5)+.05*sdN(sdT*3.1)*(1.-smoothstep(.05,.25,sdF))+.09*sdN(sdT*46.)*(1.-smoothstep(.004,.018,sdF)))*foot;
-  } else if(sdS<9.5&&sdS>8.5){                          // 9 mulch or gravel
-    float h=sdH(floor(sdT*vec2(21.,24.))+floor(sdT*7.)), k=1.-smoothstep(.015,.07,sdF); diffuseColor.rgb=c*(1.+.3*sdN(sdT*1.1)+k*(1.1*h-.5));
+  } else if(sdS<9.5&&sdS>8.5){                          // 9 mulch or gravel; the kit's soil was near black, the 2025 air photo shows it about three times lighter
+    float h=sdH(floor(sdT*vec2(21.,24.))+floor(sdT*7.)), k=1.-smoothstep(.015,.07,sdF); if(c.r>c.g*1.15)c=mix(vec3(.104,.076,.058),c,smoothstep(.028,.06,c.r)); diffuseColor.rgb=c*(1.+.3*sdN(sdT*1.1)+k*(1.1*h-.5));
   } else if(sdS<11.5&&sdS>10.5){                        // 11 river stones lying close together
     float k=1.-smoothstep(.02,.075,sdF); vec3 far=c*(1.+.22*sdN(sdT*1.3)+.16*sdN(sdT*5.)*(1.-smoothstep(.05,.3,sdF)));
     if(k>0.){ vec2 u=sdT*10.5,i=floor(u),f=fract(u),g=vec2(0.); float a=9.,b=9.; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 o=vec2(float(x),float(y)),q=i+o,r=o+vec2(sdH(q),sdH(q+19.))-f; float d=dot(r,r)*(.75+.7*sdH(q+5.)); if(d<a){b=a;a=d;g=q;}else b=min(b,d); }
@@ -106,14 +107,23 @@ const skins = `
   } else if(sdS<31.5&&sdS>30.5){                        // 31 UT roofs: clay barrel tiles (as 22) with one pale tile in about every six, spread evenly (West Mall, Battle Hall: 2025 aerial)
     float up=sqrt(max(1.-sdW.y*sdW.y,.02)); vec2 a=length(sdW.xz)>.05?normalize(vec2(-sdW.z,sdW.x)):vec2(1.,0.), u=vec2(dot(sdP.xz,a)/.27,sdP.y/up/.40); float q=fract(u.x)-.5, r=1.-4.*q*q; u.y+=.16*r; vec2 id=floor(u);
     float near=1.-smoothstep(.04,.17,sdF), mid=1.-smoothstep(.16,.42,sdF), h=sdH(id), k=sdH(id+53.), v=fract(u.y), e=(.42+.78*r)*(1.-.55*smoothstep(.78,1.,v))*(1.+.16*(1.-smoothstep(0.,.12,v)));
-    vec2 g=floor((id+.5)/vec2(2.5,1.7)), t=floor((g+.12+.76*vec2(sdH(g+5.),sdH(g+91.)))*vec2(2.5,1.7)); float pale=step(max(abs(t.x-id.x),abs(t.y-id.y)),.5); vec3 pc=vec3(.40,.265,.15);
-    vec3 far=mix(c*.94*(1.+.16*sdN(sdP.xz*.6)+.14*sdN(sdP.xz*2.3)*(1.-smoothstep(.1,.5,sdF))),pc,mix(.16,.85*pale,mid));
-    diffuseColor.rgb=mix(far,mix(c*(h<.18?vec3(.70,.58,.50):h<.44?vec3(1.18,1.16,1.06):vec3(1.)),pc,pale)*(.86+.28*k)*e,near);
+    vec2 g=floor((id+.5)/vec2(2.5,1.7)), t=floor((g+.12+.76*vec2(sdH(g+5.),sdH(g+91.)))*vec2(2.5,1.7)); float pale=step(max(abs(t.x-id.x),abs(t.y-id.y)),.5); vec3 pc=vec3(.37,.235,.135), tt=h<.18?vec3(.70,.58,.50):h<.44?vec3(1.18,1.16,1.06):vec3(1.);
+    vec3 far=mix(c*.94*mix(vec3(1.),tt*(.86+.28*k),.8*mid)*(1.+.16*sdN(sdP.xz*.6)+.14*sdN(sdP.xz*2.3)*(1.-smoothstep(.1,.5,sdF))),pc,mix(.14,.66*pale,mid));
+    diffuseColor.rgb=mix(far,mix(c*tt,pc,pale)*(.86+.28*k)*e,near);
   } else if(sdS<29.5&&sdS>28.5){                        // 29 polished granite: mineral specks close up, else even. It mirrors the sky a little (see |shape-skin below: low roughness, shine cut like the paint)
     float a=1.-smoothstep(.002,.011,sdF), b=1.-smoothstep(.012,.06,sdF); diffuseColor.rgb=c*(1.+a*.62*(sdH(floor(sdT*170.))-.5)+b*.20*sdN(sdT*31.)+.05*sdN(sdT*.55));
   } else if(sdS<32.5&&sdS>31.5){                        // 32 large smooth limestone blocks, 1.2 x 0.6 m in running bond, almost one tone, thin shadow joints (360 Condominiums, foot)
     vec2 u=sdT/vec2(1.2,.6); u.x+=mod(floor(u.y),2.)*.5; float near=1.-smoothstep(.05,.22,sdF), h=sdH(floor(u)), m=max(sdE(u.x,.008,clamp(sdF*.5,.002,.3)),sdE(u.y,.016,clamp(sdF,.003,.3)));
     diffuseColor.rgb=c*(1.+.06*sdN(sdT*vec2(.3,.45))+near*(.08*h-.04+.05*sdN(sdT*vec2(3.,5.))))*(1.-.36*m*near)*foot;
+  } else if(sdS<35.5&&sdS>34.5){                        // 35 light or painted brick: calmer than skin 1, which reads as spotted stone on a pale paint. The paler the paint, the quieter the bricks; from far the courses stay as a fine level grain, so the wall never turns into plaster
+    vec2 u=sdT/vec2(.213,.0677); u.x+=mod(floor(u.y),2.)*.5; vec2 w=clamp(sdF*.6/vec2(.213,.0677),vec2(.002),vec2(.4)); float near=1.-smoothstep(.013,.05,sdF), l=smoothstep(.14,.46,dot(c,vec3(.3,.6,.1))), a=mix(.80,.34,l);
+    float m=max(sdE(u.y,.075,w.y),.7*sdE(u.x,.024,w.x)); vec3 mo=mix(mix(c,vec3(.36,.33,.29),.42),c*.74,l), b=c*(1.-.13*a+.26*a*sdH(floor(u)));
+    vec3 far=mix(c,mo,.15)*(1.+a*(sdG(sdT,sdF)*vec3(1.1,1.2,1.3)+.20*sdN(sdT*vec2(1.7,8.3))*(1.-smoothstep(.05,.17,sdF)))+.05*sdN(sdT*vec2(.9,.6)));
+    diffuseColor.rgb=mix(far,mix(b,mo,m*.85),near)*foot;
+  } else if(sdS<34.5&&sdS>33.5){                        // 34 mown lawn: wide soft patches from far, clumps from near, blades at your feet, a little dry here and there (always read from above, so slopes do not stretch it)
+    vec2 g=sdP.xz; float k0=1.-smoothstep(.10,.50,sdF), k1=1.-smoothstep(.022,.10,sdF), k2=1.-smoothstep(.004,.018,sdF);
+    float a=sdN(g*.19)+.55*sdN(g*.71+3.), b=k0*sdN(g*2.7), t=k1*sdN(g*vec2(9.,11.)+2.2*sdN(g*3.1)), e=k2*(sdH(floor(g*vec2(96.,71.)+3.*sdN(g*14.)))-.5);
+    vec3 q=c*(1.+.24*a+.24*b+.42*t+.6*e); diffuseColor.rgb=mix(q,q*vec3(1.34,1.12,.78),.55*smoothstep(.02,.42,a+.6*b+.3*t));
   } else if(sdS<28.5&&sdS>27.5){                        // 28 rubble: flat pieces of limestone of every shape laid like crazy paving on the wall, joints a little darker (Orange Tree, 1977)
     float k=1.-smoothstep(.06,.24,sdF); vec3 far=c*.90*(1.+.10*sdN(sdT*.9)+.14*sdN(sdT*2.7)*(1.-smoothstep(.10,.45,sdF)));
     if(k>0.){ vec2 u=sdT/vec2(.41,.27)+.45*vec2(sdN(sdT*2.1),sdN(sdT*2.1+9.)), i=floor(u), f=fract(u), g=vec2(0.), n=vec2(0.); float a=9., b=9.;
@@ -136,11 +146,20 @@ const never = (o) => Object.defineProperty(o, 'castShadow', {get: () => false, s
 // (_finish + 100) keeps at least DOTS dots of the screen, and gets darker in the same measure, on the finished colour (as the card's own edge smoothing does): as bright as before, but steady. The tens of the mark tell how much of the wall the strips cover and how deep they are. Near the camera nothing changes. ?strips=0 = before
 const SQ = new URLSearchParams(globalThis.location?.search ?? ''), STRIPS = SQ.get('strips') !== '0', sn = (k, d) => { const v = parseFloat(SQ.get(k)); return Number.isFinite(v) ? v : d }
 const DOTS = {value: 1}, BACK = {value: sn('stripback', .30)}, dots = () => { DOTS.value = innerHeight * Math.min(devicePixelRatio || 1, 2) / 2 }; let heard = false
+let lid = null
+// closed: whatever code later wants to add to "every material" (wall finish, sky shade, roofs ...) finds nothing to change here
+function lidOf(THREE) { const m = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.FrontSide}), none = () => {}, key = () => 'cap'; m.name = 'cap'; return Object.defineProperties(m, {onBeforeCompile: {get: () => none, set() {}}, customProgramCacheKey: {get: () => key, set() {}}}) }
 export function dressShape(obj, THREE, id) {
+  let pit = false; obj.traverse((o) => { if (o.isMesh && o.material.name === 'cap') pit = true })
+  if (pit && SQ.get('pits') === '0') { const L = []; obj.traverse((o) => { if (o.isMesh) L.push(o) }); for (const o of L) o.visible = false; return }
+  poolsOf(obj, THREE, id)                                                          // swimming pools get their water (?poolwater=0: flat blue paint)
   const rooms = globalThis.__hours?.shopRooms?.(obj, THREE, id) ?? null            // after sunset: shop glass and lamps for modelled rooms (hours.js); by day null, nothing changes
   obj.traverse((o) => {
     if (!o.isMesh) return
     const m = o.material, g = o.geometry
+    // an opening in the flat ground (Waller Creek; ?pits=0 = the flat ground again): the model's own parts are drawn first, then this lid without colour, then the ground.
+    // Where the lid lies the ground is "behind" it, so it is not painted there and the bed below stays in the picture. No ground shader knows of it, and no model = no hole.
+    if (pit) { if (m.name === 'cap') { never(o); o.receiveShadow = false; o.renderOrder = -2; o.name = 'cap'; o.material = lid ||= lidOf(THREE); m.dispose(); return } o.renderOrder = -3 }
     if (m.name === 'glow') {
       never(o)
       chain(m, '|shape-glow' + red, (s) => {
@@ -154,7 +173,7 @@ export function dressShape(obj, THREE, id) {
       // "calm" in the spec (0..1): a true mirror wall. The city's glass gives every pane its own room brightness (+-40 %); on a mirror
       // that is the tint of the reflection itself and the wall turns into patchwork. The tilt and bow of the panes stay.
       if (ONE) { const calm = {value: +m.userData.calm || 0}, coated = {value: m.name === 'glass_mirror' ? 1 : 0}
-        chain(m, '|shape-calm', (s) => { s.uniforms.shCalm = calm; s.uniforms.shCoat = coated; s.fragmentShader = 'uniform float shCalm, shCoat;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 shTint=diffuseColor.rgb;\n#include <normal_fragment_maps>')
+        chain(m, '|shape-calm', (s) => { s.uniforms.shCalm = calm; s.uniforms.shCoat = coated; s.fragmentShader = '#define SH_MIRROR\nuniform float shCalm, shCoat;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 shTint=diffuseColor.rgb;\n#include <normal_fragment_maps>')
           .replace('#include <lights_physical_fragment>', 'diffuseColor.rgb=mix(diffuseColor.rgb,shTint,shCalm);\n#include <lights_physical_fragment>') })
       } else if (m.userData.calm) chain(m, '|shape-calm' + m.userData.calm, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 shTint=diffuseColor.rgb;\n#include <normal_fragment_maps>')
         .replace('#include <lights_physical_fragment>', `diffuseColor.rgb=mix(diffuseColor.rgb,shTint,${(+m.userData.calm).toFixed(3)});\n#include <lights_physical_fragment>`) })
@@ -197,11 +216,15 @@ ${gm ? '' : '#include <aomap_fragment>'}`)
 #include <roughnessmap_fragment>`).replace('#include <aomap_fragment>', `reflectedLight.directDiffuse*=${sun};
   { float dull=mix(1.,${shine},smoothstep(.25,.6,roughnessFactor)); reflectedLight.directSpecular*=dull; reflectedLight.indirectSpecular*=dull; }
 #include <aomap_fragment>`) })
-      if (ONE || g.attributes._skin) chain(m, '|shape-skin', (s) => {
+      // skin 33 = globes and lanterns of lamps (tools/lampskin.py marks them): by day milky paint, after sunset they are lit, warm white (a blue one stays blue). ?lampglow=0 = dark as before
+      const lamps = new URLSearchParams(location.search).get('lampglow') !== '0'
+      if (ONE || g.attributes._skin) chain(m, '|shape-skin' + (lamps ? 'L' : ''), (s) => {
         s.vertexShader = 'attribute float _skin;\nflat varying float vSkin;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin=_skin;')
         s.fragmentShader = noise + 'flat varying float vSkin;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + skins)
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif(vSkin>28.5&&vSkin<29.5)roughnessFactor=.13;')
           .replace('#include <aomap_fragment>', 'if(vSkin>28.5&&vSkin<29.5){reflectedLight.directSpecular*=.4;reflectedLight.indirectSpecular*=.4;}\n#include <aomap_fragment>')
+        if (lamps) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if(vSkin>32.5&&vSkin<33.5){ vec3 lk=vColor.rgb/max(vColor.r,max(vColor.g,vColor.b)); totalEmissiveRadiance+=(lk.b>lk.r*1.6?lk:lk*vec3(1.,.80,.50))*${lit}*v2NightRadiance; }`)
       })
       if (STRIPS && ONE && !heard) { heard = true; dots(); addEventListener('resize', dots) }
       if (STRIPS && ONE) chain(m, '|shape-strips', (s) => { s.uniforms.shDots = DOTS; s.uniforms.shBack = BACK

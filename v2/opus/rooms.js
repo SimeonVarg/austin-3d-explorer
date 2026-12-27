@@ -6,7 +6,7 @@
 // Only after sunset, once for each piece, where the panes are numbered. By day this is not called and every number stays as it was.
 // The number of a joined pane: 1 (a fan or vault: 2) + (room + its own small part) / 4096. Its own part keeps the mirror picture of each pane different.
 // This file imports nothing: a worker without an import map reads it too.
-export const ROOM = { on: () => false, BAR: .25, WIDE: 6.2, LEAST: 3.1, STOREY: 4.6, WINDOW: 5.8, VAULT: 15, HALL: 60, VAULT_HIGH: 12.3, STEPS: 4096, SMALL: .42 };
+export const ROOM = { on: () => false, BAR: .25, WIDE: 6.2, LEAST: 3.1, STOREY: 4.6, WINDOW: 5.8, VAULT: 15, HALL: 60, VAULT_HIGH: 12.3, STEPS: 4096, SMALL: .42, DEEP: 3.4 };
 const KEEP = {}, tmp = (k, T, n) => { let a = KEEP[k]; if (!a || a.length < n) a = KEEP[k] = new T(Math.ceil(n * 1.3)); return a; };
 const more = (k, n) => { const a = KEEP[k], b = new a.constructor(n); b.set(a); return (KEEP[k] = b); };
 const mix = (x, y, z) => { let h = 2166136261 >>> 0; for (const v of [Math.round(x * 20), Math.round(y * 20), Math.round(z * 20)]) { h ^= v & 0xffff; h = Math.imul(h, 16777619); h ^= v >>> 16; h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); return (h ^ (h >>> 15)) >>> 0; };
@@ -91,7 +91,20 @@ export function joinRooms({ n, world: P, root, had, lo, hi, seed, ix, tri }) {
       for (let i = 0; ; i++) { w = (tilt[g] ? 2 : 1) + (h >>> 20) / ROOM.STEPS; if (alone || i > 20) break; const f = roomOf(w) * 331.7; if (f - Math.floor(f) > .43) break; h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0; h = (h ^ (h >>> 15)) >>> 0; }   // (a blind half down in every pane of one window looks wrong: only windows of one pane have it)
       num[g] = w; }
     seed[R[k]] = num[g] + (.02 + .96 * seed[R[k]]) / ROOM.STEPS; joined++; }
-  return { panes: m, joined, rooms, pairs, group: find };
+  // 4  the glass front of a balcony has no room (Dec 27: it shone like a window). Low upright glass in front of the face of a door or tall window that starts at the same floor, and the
+  //    pieces of the same rail round its corners. It takes the number of the room behind it + 3: hours.js gives it only a trace of that light
+  const rail = tmp('rail', Int32Array, m).fill(-1, 0, m), low = tmp('low', Uint8Array, m); let rails = 0, some = 0;
+  for (let k = 0; k < m; k++) { low[k] = D[k] === 0 && HH[k] > .41 && HH[k] < .72 ? 1 : 0; some += low[k]; }
+  if (some) { const seen = tmp('seen', Int32Array, m).fill(-1, 0, m), DEEP = ROOM.DEEP;
+    for (let k = 0; k < m; k++) { if (!low[k]) continue; const t = k * 3, i0 = Math.max(0, Math.floor((L[t] - DEEP - x9) * K)), i1 = Math.min(nx - 1, Math.floor((H[t] + DEEP - x9) * K)), k0 = Math.max(0, Math.floor((L[t + 2] - DEEP - z9) * K)), k1 = Math.min(nz - 1, Math.floor((H[t + 2] + DEEP - z9) * K)), y = Math.min(ny - 1, Math.max(0, Math.floor((X[t + 1] - y9) * K))); let best = DEEP;
+      for (let x = i0; x <= i1; x++) for (let z = k0; z <= k1; z++) for (let f = head[(x * nz + z) * ny + y]; f >= 0; f = next[f]) { const j = who[f], s = j * 3; if (seen[j] === k) continue; seen[j] = k;
+        if (D[j] || HH[j] < .85 || Math.abs(L[s + 1] - L[t + 1]) > .6 || Math.abs(N[t] * N[s] + N[t + 2] * N[s + 2]) < .9) continue;
+        const dx = X[t] - X[s], dz = X[t + 2] - X[s + 2], out = dx * N[s] + dz * N[s + 2]; if (out < .5 || out > best) continue;
+        if (HW[k] + HW[j] - Math.abs(dx * TX[j] + dz * TZ[j]) > .5 * Math.min(HW[k], HW[j])) { best = out; rail[k] = j; } } }
+    for (let go = 1, n9 = 0; go && n9 < 6; n9++) { go = 0; for (let i = 0; i < pairs; i++) { const p = EA[i], q = EB[i]; if ((rail[p] < 0) === (rail[q] < 0) || !low[p] || !low[q] || Math.abs(L[p * 3 + 1] - L[q * 3 + 1]) > .15 || Math.abs(H[p * 3 + 1] - H[q * 3 + 1]) > .15) continue; if (rail[p] < 0) rail[p] = rail[q]; else rail[q] = rail[p]; go = 1; } }
+    for (let k = 0; k < m; k++) if (rail[k] >= 0) { const s = seed[R[rail[k]]]; Y[k] = s >= 3 ? s : 3 + s; rails++; }
+    if (rails) for (let k = 0; k < m; k++) if (rail[k] >= 0) seed[R[k]] = Y[k]; }
+  return { panes: m, joined, rooms, pairs, rails, group: find };
 }
 // 0: no neighbours; 1: two pieces of one pane; 2: above one another; 3: side by side; 4: round a corner; 5: in a fan or a vault; 6: above, but moved sideways by half a pane
 // or more (such panes belong to one small window, but in a glass wall the room above a pane is the one that covers most of it: otherwise rooms get steps in their edge)

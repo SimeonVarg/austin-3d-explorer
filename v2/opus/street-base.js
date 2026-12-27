@@ -31,8 +31,20 @@ export const surveyNear = (mix, decl) => !STREET || !SURVEYED.test(decl) ? mix :
           wa = sa; wp = shd * pavK; wc = shd * (1. - pavK); wb = slv * bedK; wg = slv * (1. - bedK); wu = 0.; gnHard = 1.; } }
       // sharpen the coverage toward the mapped edge`)
   .replace('if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy);', 'if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy) * mix(vec3(1.), vec3(1.30, 1.42, 1.72), gnHard);')
+  .replace('if (w4.y > 0.0) g += w4.y * gnSample(gnTex2, 2, xz, gdx, gdy);', LAWN ? 'if (w4.y > 0.0) g += w4.y * (gnHard > .5 ? sLawn(gnTex2, 2, .8, xz, gdx, gdy, aer) : gnSample(gnTex2, 2, xz, gdx, gdy));' : (s) => s)
+  .replace('if (w4.z > 0.0) g += w4.z * gnSample(gnTex3, 3, xz, gdx, gdy);', LAWN ? 'if (w4.z > 0.0) g += w4.z * (gnHard > .5 ? sLawn(gnTex3, 3, .65, xz, gdx, gdy, aer) : gnSample(gnTex3, 3, xz, gdx, gdy));' : (s) => s)
   .replace('if (w4.w > 0.0) g += w4.w * gnSample(gnTex0, 4, xz + 37.0, gdx, gdy);', 'if (w4.w > 0.0) g += w4.w * (gnHard > .5 ? sAsphalt(xz, max(length(gdx), length(gdy))) : gnSample(gnTex0, 4, xz + 37.0, gdx, gdy));');
-export const surveyDecl = (decl) => !STREET || !SURVEYED.test(decl) ? '' : NOISE + ASPHALT_FN;
+export const surveyDecl = (decl) => !STREET || !SURVEYED.test(decl) ? '' : NOISE + ASPHALT_FN + (LAWN ? LAWN_FN : '');
+// Grass close up: one 1 m photograph, laid again and again, showed as a carpet of squares on every open lawn. It is now read twice with an
+// offset that changes from clump to clump (so no two metres repeat), and it takes its colour from the painted ground below it, so the lawn
+// at your feet and the lawn 90 m away are one lawn. No new texture. ?lawnnear=0 = as before. (Dec 26)
+const LAWN = new URLSearchParams(location.search).get('lawnnear') !== '0', LAWN_FN = `
+  vec3 sLawn(sampler2D t, int k, float own, vec2 xz, vec2 dx, vec2 dy, vec3 under) {
+    float l = gnNoise(xz * 1.7) * 6., i = floor(l), f = l - i; vec2 s = 1. / gnTile[k], o = fract(sin(vec2(3., 7.) * i) * 43.7), q = fract(sin(vec2(3., 7.) * (i + 1.)) * 43.7);
+    vec3 a = textureGrad(t, xz * s + o, dx * s, dy * s).rgb, b = textureGrad(t, xz * s + q, dx * s, dy * s).rgb;
+    vec3 c = mix(a, b, smoothstep(.2, .8, f - .6 * dot(a - b, vec3(1.)))) / gnMean[k];
+    return mix(gnAlb[k], under, own) * mix(vec3(1.), c, gnContrast[k]);
+  }`;
 
 // Signs, signals and stops which the old street data left standing in the real road, moved behind its kerb (lanes/street/work/fix.py).
 let fixes = null;
