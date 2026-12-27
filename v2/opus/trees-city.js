@@ -49,7 +49,16 @@ const HEDGE = 17;
 // of the city. opus/trees-fix.bin (lanes/trees/work/roadtrunks/onepass.py) holds another turn, form or place for those trees. ?treefix=0: without it.
 // 'FIXT', n, then two numbers a tree: x | form << 17 | turn << 22 | shift x << 26, z | shift z << 17 | height << 23 (steps of .25 m)
 const FIX = q.get('treefix') !== '0', LOW = q.get('cedarlift') !== '1';      // LOW: planted cedars keep their low branches like those of the old lists (?cedarlift=1: bare stubs under the crown, as before)
-export function mender(fix, A, B, LIFT, liftOf) {
+// A tree over a cut in the ground (Waller Creek; ?pits=0: none) stands on the bed: opus/trees-deep.bin (lanes/creek/make.py) = depth in dm on a grid. A record has 3 bits for it, steps of 1.5 m:
+// a trunk goes a little into the bed, never over it (a grove looks under all its trunks); a bush takes the nearest step.
+export function mender(fix, A, B, LIFT, liftOf, pit) {
+  const mend = mendFix(fix, A, B, LIFT, liftOf); if (!pit) return mend; const { x0, z0, q: c, w, h, d } = pit;
+  const at = (x, z) => { const i = Math.floor((x - x0) / c), j = Math.floor((z - z0) / c); return i < 0 || j < 0 || i >= w || j >= h ? 0 : d[j * w + i]; };
+  return (k) => { mend(k); const x = X0 + (A[k] & 131071) * STEP, z = Z0 + (B[k] & 131071) * STEP; if (x < x0 - 9 || z < z0 - 9 || x > x0 + w * c + 9 || z > z0 + h * c + 9) return;
+    const f = A[k] >>> 24 & 31, r = (A[k] >>> 17 & 127) * .12, m = f < HEDGE && FORMS[f].lobes.length > 2 ? Math.max(at(x, z), at(x - r, z), at(x + r, z), at(x, z - r), at(x, z + r)) : at(x, z);
+    const s = Math.min(6, f === HEDGE ? Math.round(m / 15) : Math.ceil((m - 1.5) / 15)); if (s > A[k] >>> 29) A[k] = (A[k] & 0x1fffffff | s << 29) >>> 0; };
+}
+function mendFix(fix, A, B, LIFT, liftOf) {
   if (!fix?.length) return () => {}; const M = new Map(), some = new Uint8Array(1 << 20), hash = (x, z) => (Math.imul(x, 40503) ^ z) & 1048575;
   for (let i = 0; i < fix.length; i += 2) { const x = fix[i] & 131071, z = fix[i + 1] & 131071; some[hash(x, z)] = 1; M.set(x * 131072 + z, i); }
   return (k) => {
@@ -69,9 +78,10 @@ async function bin(url) {
   return b;
 }
 let fileP = null;
+const deep = () => (q.get('pits') === '0' ? null : bin(new URL('./trees-deep.bin', import.meta.url)).then((b) => { const v = new Int16Array(b.slice(0, 10).buffer); return { x0: v[0], z0: v[1], q: v[2], w: v[3], h: v[4], d: b.slice(10) }; }).catch(() => null));
 // the packed file: 'TREE', squares, then per square ix iz count, then five byte planes: x lo, z lo, x/z hi, radius code, form
 const fixes = () => (FIX ? bin(new URL('./trees-fix.bin', import.meta.url)).then((b) => new Int32Array(b.slice(8).buffer)).catch(() => null) : null);
-export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes()]).then(([b, fix]) => {
+export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes(), deep()]).then(([b, fix, pit]) => {
   const dv = new DataView(b.buffer, b.byteOffset), nSq = dv.getUint32(4, true), n = dv.getUint32(8, true); let o = 12; const sq = [];
   for (let i = 0; i < nSq; i++, o += 8) sq.push([dv.getInt16(o, true), dv.getInt16(o + 2, true), dv.getUint32(o + 4, true)]);
   const pl = [0, 1, 2, 3, 4].map((k) => b.subarray(o + k * n, o + (k + 1) * n)), X = new Float32Array(n), Z = new Float32Array(n), R = new Float32Array(n), F = new Uint8Array(n);
@@ -79,7 +89,7 @@ export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./tree
   for (const [ix, iz, c] of sq) for (let e = i + c; i < e; i++) {
     X[i] = ix * SQ + (pl[0][i] | (pl[2][i] & 15) << 8) * STEP; Z[i] = iz * SQ + (pl[1][i] | (pl[2][i] >> 4) << 8) * STEP; R[i] = pl[3][i] * .1; F[i] = pl[4][i];
   }
-  return { n, X, Z, R, F, fix };
+  return { n, X, Z, R, F, fix, pit };
 }).catch((e) => { console.warn('[trees-city]', e.message); return { n: 0, X: [], Z: [], R: [], F: [] }; }));
 // the old lists' crowns get the size the City's canopy survey gives them (opus/trees-grow.bin: one byte a tree in the order of the lists, radius in 0.1 m, 0 = as it was)
 export async function growOld(files) {
@@ -131,7 +141,7 @@ const DEF = `#define GRAIN ${num('cgrain', 1).toFixed(3)}\n#define BOUGH ${num('
 export function packCity({ lists, groups, file, nF }) {
   let N = file.n; for (const l of lists) N += l.length / 7;
   const A = new Uint32Array(N), B = new Uint32Array(N), LIFT = new Uint8Array(N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(file.fix, A, B, LIFT, liftOf);
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(file.fix, A, B, LIFT, liftOf, file.pit);
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));
@@ -162,7 +172,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   const ready = await packAway({ rows, groups, roadside, file, nF });   // (?bake=1: made in a worker; null = here)
   let N = file.n; for (const r of rows) N += r.length;
   const A = ready ? ready.A : new Uint32Array(N), B = ready ? ready.B : new Uint32Array(N), LIFT = new Uint8Array(ready ? 0 : N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf);   // leaves start about 3 m up; junipers and hedges keep their low branches
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf, ready ? null : file.pit);   // leaves start about 3 m up; junipers and hedges keep their low branches
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));

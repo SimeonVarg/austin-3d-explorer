@@ -36,7 +36,7 @@ function glassCorner(i, r, L, box, FLAT, u, P, A, B, C) {
   const nu = sheet ? Math.max(1, Math.round(w / L.bay)) : 1, nv = sheet ? Math.max(1, Math.round(h / L.st)) : 1;
   A[i * 2] = (u[i] - box[k]) / Math.max(w, .05) * nu; A[i * 2 + 1] = (P[i * 3 + 1] - box[k + 2]) / Math.max(h, .05) * nv;
   B[i * 4] = (Math.abs(Math.round(box[k] * 7) * 31 + Math.round(box[k + 2] * 9) * 17 + L.h) % 1009);
-  B[i * 4 + 1] = flat ? -1 : sheet ? (L.real ? 2 : 1) : 0; B[i * 4 + 2] = Math.max(w / nu, .1); B[i * 4 + 3] = Math.max(h / nv, .1);
+  B[i * 4 + 1] = flat ? -1 : sheet ? (L.real || 1) : L.home && h > .5 && h < 2.7 && (h > 1.2 || w < 1.25 * h) && (L.home < 2 || box[k + 2] > 3.2) ? .25 : 0; B[i * 4 + 2] = Math.max(w / nu, .1); B[i * 4 + 3] = Math.max(h / nv, .1);
   C[i * 4] = L.coat[0] * 255; C[i * 4 + 1] = L.coat[1] * 255; C[i * 4 + 2] = L.coat[2] * 255; C[i * 4 + 3] = L.coat[3] * 500;
 }
 function wallCorners(n, own, high, seed, st, W) { let some = false; for (let i = 0; i < n; i++) { const k = own[i], t = high[k] || 0; if (t) some = true; W[i * 4] = t; W[i * 4 + 1] = seed[k] || 0; W[i * 4 + 3] = st[k] || 144; } return some; }

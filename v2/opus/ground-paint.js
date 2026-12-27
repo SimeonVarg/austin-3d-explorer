@@ -46,7 +46,7 @@ const BASE_FS = `
       vec3 g = mix(vec3(.063, .062, .026), vec3(.043, .053, .018), smoothstep(.04, .42, v)); g = mix(g, vec3(.026, .042, .013), smoothstep(.36, .95, v));
       float bare = smoothstep(.70, .92, opF2(opR * p / 5.3 + 40. + sm * .5) + (.40 - tone.g) * .36) * .38; g = mix(g, vec3(.078, .064, .042), bare);
       g *= .86 + .16 * fine + .12 * grit;
-      vec3 turf = mix(vec3(.040, .060, .018), vec3(.030, .052, .015), mid) * (.94 + .08 * fine + .04 * grit);        // watered sports turf
+      vec3 turf = mix(vec3(.0305, .0510, .0168), vec3(.0260, .0465, .0148), mid) * (.94 + .08 * fine + .04 * grit);        // watered sports turf
       vec3 fair = mix(vec3(.052, .072, .021), vec3(.040, .063, .018), clamp(mid * .6 + sm * .4, 0., 1.)) * (.93 + .10 * fine);
       col += w[0] * g + w[9] * turf + w[10] * fair;
     }
@@ -125,12 +125,12 @@ const MARK_FS = `
       a = ed(-dO) * ed(dO + wd); vec3 g = cc == 1 ? vec3(.050, .085, .190) : cc == 2 ? vec3(.052, .050, .050) : cc == 3 ? vec3(.098, .044, .036) : vec3(.172, .056, .038); col = g * (.90 + .16 * opN(vW / 7.) + .06 * opN(vW / 1.3));
       float l = rep(dO, 1.22, .055); col = mix(col, white, l * .62);
     } else if (ty == 7) {      // football / soccer / plain field on turf
-      a = box(q, h); int cc = c % 8, syn = c / 8; vec3 g = syn == 1 ? vec3(.030, .064, .020) : vec3(.042, .062, .019); float m = step(.5, fract(q.x / 9.14)) ; m = mix(.5, m, 1. - smoothstep(1., 4., T));
-      col = g * (.90 + .12 * m + .16 * (opN(vW / 6.) - .5) + .10 * opN(vW / 1.1)); float worn = syn == 1 ? 0. : smoothstep(.62, .85, opN(vW / 5. + 3.)) * (1. - smoothstep(6., 14., abs(q.y))) * .45; col = mix(col, vec3(.100, .082, .048), worn);
+      a = box(q, h); int cc = c % 8, syn = c / 8; vec3 g = syn == 1 ? vec3(.030, .064, .020) : vec3(.0275, .0490, .0165); float m = step(.5, fract(q.x / 9.14)) ; m = mix(.5, m, 1. - smoothstep(1., 4., T));
+      col = g * (.90 + .12 * m + .16 * (opN(vW / 6.) - .5) + .10 * opN(vW / 1.1)); float worn = syn == 1 ? 0. : smoothstep(.62, .85, opN(vW / 5. + 3.)) * (1. - smoothstep(6., 14., abs(q.y))) * .14; col = mix(col, vec3(.100, .082, .048), worn);
       float l = 0.; vec2 i = h - 1.5;
       if (cc == 1) { i = min(i, vec2(54.9, 24.4)); l = frame(q, i, .12); float y = abs(q.x); l = max(l, rep(q.x, 4.572, .10) * ed(45.8 - y) * ed(i.y - abs(q.y))); l = max(l, rep(q.x, .9144, .10) * bar(abs(q.y) - 6., .6) * ed(45.7 - y)); vec3 ez = c > 15 ? vec3(.140, .060, .025) : g * .8; col = mix(col, ez, ed(y - 45.8) * box(q, i) * .8); }
       if (cc == 2) { l = frame(q, i, .12); l = max(l, bar(q.x, .12) * ed(i.y - abs(q.y))); l = max(l, ring(q, 9.15, .12)); vec2 e = vec2(i.x - abs(q.x), q.y); l = max(l, frame(e - vec2(8.25, 0.), vec2(8.25, 20.15), .12) * ed(i.y - abs(q.y))); l = max(l, frame(e - vec2(2.75, 0.), vec2(2.75, 9.16), .12)); }
-      col = mix(col, white, l * .8);
+      col = mix(col, white, l * .62);
     } else if (ty == 8) {      // ball field: the box is 2R x 2R round the plate, facing +x; W codes nothing, colour c: 0 grass infield, 1 skinned infield
       float R = h.x, r = length(q); vec2 d = vec2(q.x + q.y, q.x - q.y) * .70711; float fan = ed(min(d.x, d.y) + 1.5), bs = c == 1 ? 18.3 : 27.4; vec2 m = vec2(bs * .70711, 0.);
       float skin = fan * ed(bs * 1.06 - length(q - m)); float inf_ = c == 1 ? 0. : box(d - bs * .5, vec2(bs * .5 - 1.6)); skin = max(skin * (1. - inf_), ed(4. - r)); skin = max(skin, ed(1.6 - length(q - m * .94)) * .95);

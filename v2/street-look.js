@@ -280,8 +280,8 @@ export const GROUND_NEAR_LOOK = {
   // surfaces: [albedo sRGB hex on v2's scale, tile size [x, z] metres, texture's stored linear mean]
   CONCRETE: { color: '#4e493f', tile: [1.2, 1.2], texMean: 0.5, tex: 'ground-concrete.jpg' },
   PAVERS:   { color: '#4e4438', tile: [0.904, 1.54], texMean: 0.5, tex: 'ground-pavers.jpg' },   // 1 x 5 pattern periods (autocorrelation)
-  GRASS:    { color: '#1d2311', tile: [0.96, 0.96], texMean: 0.16, tex: 'ground-grass.jpg' },
-  BED:      { color: '#1a1b0d', tile: [1.16, 1.16], texMean: 0.16, tex: 'ground-bed.jpg' },
+  GRASS:    { color: new URLSearchParams(location.search).get('opus') === '1' ? '#343c21' : '#1d2311', tile: [0.96, 0.96], texMean: 0.16, tex: 'ground-grass.jpg' },
+  BED:      { color: new URLSearchParams(location.search).get('opus') === '1' ? '#2c2c1a' : '#1a1b0d', tile: [1.16, 1.16], texMean: 0.16, tex: 'ground-bed.jpg' },
   ASPHALT:  { color: '#3d3e40', tile: [1.2, 1.2], texMean: 0.5, tex: 'ground-concrete.jpg', grain: 0.5 },   // NEAR_LOOK.ASPHALT; concrete grain at half strength
   TEX_CONTRAST: { concrete: 0.8, pavers: 1.0, grass: 0.55, bed: 1.0, asphalt: 0.5 },   // grass 1.0 read as camouflage (live look 10-30)   // 1 = the photograph's own texture contrast
   VARIATION: 0.14,              // +- brightness over ~8 m (breaks up the tiling; far bigger than a pixel, so no shimmer)

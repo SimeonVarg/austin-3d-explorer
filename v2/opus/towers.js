@@ -94,6 +94,9 @@ vec3 twMirror(vec3 P, vec3 d, vec3 N, vec3 amb, float spread) {
 const COAT = {
   'indeed-tower': [.80, .91, 1, .25], 'frost-bank-tower': [.76, .92, .97, .25], 'the-independent': [.80, .91, 1, .24],
   'the-austonian': [.84, .96, .98, .23], 'block-185': [.93, .97, 1, .29], 'w-austin': [.72, .87, 1, .24], 'new-w972654803': [.80, .91, .98, .25], 'sixth-and-guadalupe': [.80, .91, .98, .25],
+  '1005-congress': [.55, .64, .78, .13], 'central-library': [.5, .62, .62, .14], '1108-lavaca': [.50, .58, .67, .13], 'gsdm': [.56, .72, .68, .13], 'capitol-center': [.60, .68, .80, .135], 'cambria-hotel': [.62, .72, .74, .12], 'fairfield-inn-downtown': [.70, .78, .84, .12], 'southwest-tower': [.62, .52, .42, .115], '501-congress': [.60, .80, .76, .14], 'rusk-building': [.80, .91, .97, .27, .60, .56, .54, .085], 'whole-foods-east-block': [.07, .08, .085, .12], '800-west-6th': [.56, .68, .80, .135],   // from the helpers' photos, Dec 26
+  'raku-sushi-building': [.82, .90, .93, .20], 'pi-kappa-alpha': [.62, .74, .68, .17], 'point-north-apartments': [.80, .92, .93, .17, .78, .92, .87, .085], 'inspire-on-22nd': [.70, .80, .84, .20, .80, .85, .90, .085],   // second builds, Dec 27
+  'park-terrace': [.58, .80, .80, .17],   // green mirror glass: trees, houses and sky stand in it (photo; Dec 27: .07 looked flat, the owner missed the mirror)
   'fairmont-austin': [.80, .93, 1, .27], 'colorado-tower': [.92, .96, 1, .28], 'waterline': [.86, .94, 1, .085],   // dark glass (photo March 2026: a pane has 5 to 11 % of the light of the white frames; at .21 it had 40 % on the sunny side and read as white brick). Under .10 = dark glass of a tower, see twClad
 };
 const STYLES = [[.86, .94, 1, .20], [.80, .91, 1, .24], [.90, .96, 1, .27], [.84, .95, .95, .20], [.93, .95, .95, .18], [.78, .93, .93, .22], [.97, .93, .86, .17], [.88, .95, 1, .22]];
@@ -115,8 +118,13 @@ function cornersIn(pos, M, P) {
 }
 const firsts = (a, k) => { const n = a.count, out = tmp(k, Float64Array, n), il = a.isInterleavedBufferAttribute, S = il ? a.data.array : a.array, w = il ? a.data.stride : a.itemSize, o = il ? a.offset : 0;   // = a.getX(i) for all i
   if (a.normalized) for (let i = 0; i < n; i++) out[i] = a.getX(i); else for (let i = 0, f = o; i < n; i++, f += w) out[i] = S[f]; return out; };
-const looksOf = (def) => ({
-  look: (def.buildings || []).map((s) => { s = s.replace(/^shape-/, ''); const d = DATA?.g?.[s] || null, h = hash(s); return { st: d ? d[0] : 3.75, bay: d ? d[1] : 1.5, real: d ? d[2] : 0, coat: COAT[s] || punched(STYLES[h % STYLES.length], d ? d[3] : def.shape ? .6 : .3), h: (h >>> 8) % 977 }; }),
+// a model that has mirror walls AND dark glass (mesh "glass_mirror" + mesh "glass"): eight numbers in COAT, the first four for the mirror, the last four for the other glass
+const coatOf = (s, name, own) => { const c = COAT[s] || own;   // own = numbers that came with the model itself (kit part mirrorWall)
+  return c && c.length > 4 ? (/mirror/.test(name || '') ? c.slice(0, 4) : c.slice(4)) : c; };
+// b: new models that draw their own bars on wide sheets [storey, pane width]. Until Dec 27 the city painted a second set of bars every 1.5 m over them. ?ownbars=0: the old way
+const OWN_BARS = typeof location === 'undefined' || !/[?&]ownbars=0/.test(location.search);
+const looksOf = (def, name) => ({
+  look: (def.buildings || []).map((s) => { s = s.replace(/^shape-/, ''); const d = DATA?.g?.[s] || null, h = hash(s), b = (OWN_BARS && DATA?.b?.[s]) || null; return { st: b ? b[0] : d ? d[0] : 3.75, bay: b ? b[1] : d ? d[1] : 1.5, real: b ? 3 : d && d[2] ? 2 : 0, home: DATA?.h?.[s] || 0, coat: coatOf(s, name, def.coat) || punched(STYLES[h % STYLES.length], d ? d[3] : def.shape ? .6 : .3), h: (h >>> 8) % 977 }; }),
   any: { st: 3.75, bay: 1.5, real: 0, coat: punched(STYLES[hash(def.id) % STYLES.length], .3), h: hash(def.id) % 977 } });
 // The lists of this block in the worker (parts.js), before tiles.js dresses its pieces: the same questions as in towerGlass, towerWall and glass.js glassPrepare
 export async function towerAhead(obj, def, buildings) {
@@ -125,7 +133,7 @@ export async function towerAhead(obj, def, buildings) {
   obj.traverse((o) => {
     const m = o.material, g = o.geometry; if (!o.isMesh || Array.isArray(m) || !g.attributes.position) return;
     const pos = placesOf(g.attributes.position), ix = g.index ? g.index.array : null, id = g.attributes._building, e = [...o.matrixWorld.elements]; if (!pos) return;
-    if (isGlass(m)) { if (m.isMeshStandardMaterial && !g.attributes.twA && (!id || numbersOf(id))) list.push({ g, job: { kind: 'glass', pos, ix, id: numbersOf(id), e, ...looksOf(def) } }); }
+    if (isGlass(m)) { if (m.isMeshStandardMaterial && !g.attributes.twA && (!id || numbersOf(id))) list.push({ g, job: { kind: 'glass', pos, ix, id: numbersOf(id), e, ...looksOf(def, m.name) } }); }
     else if (!def.horizon && m.isMeshStandardMaterial && !m.transparent && numbersOf(id) && (!g.attributes._skin || numbersOf(g.attributes._skin))) { const N = wallNumbers(def, tops); if (N) list.push({ g, job: { kind: 'wall', pos, ix, id: numbersOf(id), skin: numbersOf(g.attributes._skin), e, high: N.high, seed: N.seed, st: N.st } }); }
     if (GLASS_REAL.ON && (named(o.name) || named(m.name)) && g.groups.length <= 1 && !g.attributes.v2pane) { const at = new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld); list.push({ g, job: { kind: 'pane', pos, ix, e: [...at.elements], back: [...at.clone().invert().elements], most: GLASS_REAL.MAX_PANE_M, rooms: GLASS_REAL.rooms() } }); }
   });
@@ -153,7 +161,7 @@ function glassParts(o, def) {
   const u = tmp('u', Float32Array, n);
   for (let i = 0; i < n; i++) { const r = root[i], tx = TX[r], tz = TZ[r], k = r * 4; const s = u[i] = P[i * 3] * tx + P[i * 3 + 2] * tz, y = P[i * 3 + 1];
     if (s < box[k]) box[k] = s; if (-s < box[k + 1]) box[k + 1] = -s; if (y < box[k + 2]) box[k + 2] = y; if (-y < box[k + 3]) box[k + 3] = -y; }
-  const A = new Float32Array(n * 2), B = new Float32Array(n * 4), C = new Uint8Array(n * 4), { look, any } = looksOf(def);
+  const A = new Float32Array(n * 2), B = new Float32Array(n * 4), C = new Uint8Array(n * 4), { look, any } = looksOf(def, o.material?.name);
   for (let i = 0; i < n; i++) {
     const r = root[i], k = r * 4, L = look[id ? id[i] : 0] || any, w = -box[k + 1] - box[k], h = -box[k + 3] - box[k + 2];
     const flat = FLAT[r] === 1;
@@ -161,7 +169,7 @@ function glassParts(o, def) {
     const nu = sheet ? Math.max(1, Math.round(w / L.bay)) : 1, nv = sheet ? Math.max(1, Math.round(h / L.st)) : 1;
     A[i * 2] = (u[i] - box[k]) / Math.max(w, .05) * nu; A[i * 2 + 1] = (P[i * 3 + 1] - box[k + 2]) / Math.max(h, .05) * nv;
     B[i * 4] = (Math.abs(Math.round(box[k] * 7) * 31 + Math.round(box[k + 2] * 9) * 17 + L.h) % 1009);           // the island's own number
-    B[i * 4 + 1] = flat ? -1 : sheet ? (L.real ? 2 : 1) : 0; B[i * 4 + 2] = Math.max(w / nu, .1); B[i * 4 + 3] = Math.max(h / nv, .1);
+    B[i * 4 + 1] = flat ? -1 : sheet ? (L.real || 1) : L.home && h > .5 && h < 2.7 && (h > 1.2 || w < 1.25 * h) && (L.home < 2 || box[k + 2] > 3.2) ? .25 : 0; B[i * 4 + 2] = Math.max(w / nu, .1); B[i * 4 + 3] = Math.max(h / nv, .1);
     C[i * 4] = L.coat[0] * 255; C[i * 4 + 1] = L.coat[1] * 255; C[i * 4 + 2] = L.coat[2] * 255; C[i * 4 + 3] = L.coat[3] * 500;
   }
   g.setAttribute('twA', new THREE.BufferAttribute(A, 2)); g.setAttribute('twB', new THREE.BufferAttribute(B, 4)); g.setAttribute('twC', new THREE.BufferAttribute(C, 4, true));
@@ -189,12 +197,23 @@ const GLASS_BODY = `
   float room = (.45 + .55 * suite + .35 * floorK) * mix(1., .55 + .9 * r.x, see);
   vec3 body = vec3(.0118, .0142, .0170) * mix(vec3(1.), twCoat, .7) * room * twTune.y;
   float clad = twClad;                                        // a glass tower: coated panes, few pale blinds; a window in a wall: more of them
-  float blindK = step(r.y, (.05 + .12 * suite) * (1. - .6 * clad)), low = mix(.12, .8, r.z), f = fract(vTwA.y);
-  float blind = mix(.05 * (1. - .6 * clad), blindK * smoothstep(low - max(w.y, .01), low + max(w.y, .01), f), see);
-  body = mix(body, vec3(.078, .074, .066) * (.7 + .6 * r.x) * (1. - .45 * clad), kind < -.5 ? 0. : blind * .8);
+  // homes (kind .25, list "h" in towers.json, made by opus-proof/homes.py): in photos about half of the windows of flats, houses and hotels have a pale blind, most of them all the way down.
+  // With .05 to .17 dark ones every home looked empty and black (128 photo pairs, Dec 27). Only for models without blinds of their own
+  float home = step(.1, kind) * step(kind, .4) * (1. - clad);
+  float blindK = step(r.y, mix((.05 + .12 * suite) * (1. - .6 * clad), .40 + .20 * suite, home)), low = mix(mix(.12, .8, r.z), max(r.z - .55, 0.) * 1.7 - .05, home), f = fract(vTwA.y);
+  float blind = mix(mix(.05 * (1. - .6 * clad), .42, home), blindK * smoothstep(low - max(w.y, .01), low + max(w.y, .01), f), see);
+  #ifdef SH_MIRROR
+    blind *= 1. - .95 * shCoat * shCalm;                       // a mirror wall of a new model hides the blinds behind it (shapes-dress.js)
+  #endif
+  vec3 cloth = mix(vec3(.078, .074, .066), vec3(.205, .197, .180) * (1. - .16 * smoothstep(.2, .9, sin(twP.y * 118.)) * (1. - smoothstep(.004, .011, mpp))), home);   // near by a home's blind has slats
+  body = mix(body, cloth * (.7 + .6 * r.x) * (1. - .45 * clad), kind < -.5 ? 0. : blind * mix(.8, .92, home));
   twKeep = 1. - .45 * blind;
+  #ifdef SH_MIRROR                                              // a new model paints its own blinds, curtains and lit rooms as pale, warm or grey glass (tinted glass is blue or green). Until Dec 27 they were drawn as dark as the empty panes
+    float own = kind < -.5 ? 0. : smoothstep(.085, .15, shTint.r) * (1. - smoothstep(1.03, 1.12, shTint.b / max(shTint.r, .001))) * mix(.22, 1., smoothstep(.45, .80, shTint.b / max(shTint.r, .001))) * (1. - shCoat);   // yellow paint = a lit room: by day hardly seen
+    body = mix(body, shTint * .66 * min(1., .30 / max(shTint.r, .001)) * (1. - .14 * smoothstep(.2, .9, sin(twP.y * 118.)) * (1. - smoothstep(.004, .011, mpp))), own); twKeep = min(twKeep, 1. - .45 * own);
+  #endif
   if (kind > .5) {                                                              // one sheet of glass: its floors and bars
-    float own = kind > 1.5 ? .35 : 1.;                                          // (the model has its own slabs: only a trace)
+    float own = kind > 2.5 ? 0. : kind > 1.5 ? .35 : 1.;                        // 2: the model has its own slabs, only a trace. 3: the model has its own bars and rails (list "b" in towers.json, made by opus-proof/ownbars.mjs), nothing on top of them
     float slab = twBand(vTwA.y, w.y, 0., .235) * own, bar = twBand(vTwA.x + .5, w.x, .5 - .035 / vTwB.z, .5 + .035 / vTwB.z) * own;
     float rail = (twBand(vTwA.y + .5, w.y, .5 - .035 / vTwB.w, .5 + .035 / vTwB.w) + twBand(vTwA.y, w.y, .235, .235 + .06 / vTwB.w)) * own;
     float tone = fract(vTwB.x * .0173 + vTwC.r * 3.1);

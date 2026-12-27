@@ -682,7 +682,7 @@ export class TileStreamer {
           if(job.stale){disposeObject(obj);this.stats.discarded++;return;}
         }
         if(level!=='far' && PQ.get('courts')==='1'){
-          if(s.def.id==='t_-1_0'){
+          if(s.def.id==='t_-1_0' && !remade(s.def,'harry-ransom-center')){
             const lobby=readingRoom(THREE,obj);
             if(lobby)obj.add(lobby);
           }

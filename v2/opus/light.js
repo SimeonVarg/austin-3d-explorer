@@ -288,7 +288,7 @@ export function which(F, k, flat, x, y, z) { let s = flat; if (!(s > 0)) { const
 export async function light(THREE, obj, def) {
   if (LIGHT && !def.shape) return fewer(THREE, obj, def)
   if (!LIGHT || !def.shape) return
-  const t0 = performance.now(), list = []; obj.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry) list.push(o) })
+  const t0 = performance.now(), list = []; obj.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && o.material.name !== 'cap') list.push(o) })
   const users = new Map(); for (const o of list) users.set(o.material, (users.get(o.material) || 0) + 1)
   obj.updateMatrixWorld(true)
   // One trip to the worker per detailed model. Interleaved lists can

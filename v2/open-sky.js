@@ -16,7 +16,7 @@ async function load(){
  if(started)return;
  started=true;
  try{
-  const r=await fetch(new URL('./north/open-sky.bin.gz',import.meta.url));
+  const r=await fetch(new URL(q.get('opus')==='1'?'./opus/open-sky.bin.gz':'./north/open-sky.bin.gz',import.meta.url))   // (opus: without the shade of torn down buildings, lanes/creek/sky.py);
   if(!r.ok)throw new Error('open sky field unavailable');
   let b=new Uint8Array(await r.arrayBuffer());
   if(b[0]===31&&b[1]===139)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -60,6 +60,10 @@ const ground=`
  diffuseColor.rgb=mix(diffuseColor.rgb,turf,clamp(turfWeight*.78,0.,.95));
  diffuseColor.rgb*=1.+bandK*(.31*irregular+.16*speck-.065);
 `;
+// (Dec 26, Claude Opus 5.6) ?opus=1: the painted ground (opus/surface.js) knows every lawn and pitch and says so in opKind. The turf
+// of the older survey lay over it in patches with a net of dark cells, and hid 78 % of the white lines on the pitches: there it is off.
+const painted=ground.replace('float turfWeight=bandK*','float mapped=smoothstep(.3,.5,opKind);'+'\n float turfWeight=(1.-mapped)*bandK*')
+ .replace('1.+bandK*(','1.+(1.-.8*mapped)*bandK*(');
 const hardscape=`
  diffuseColor.rgb*=1.+bandK*(.25*irregular+.17*speck-.046);
 `;
@@ -76,7 +80,7 @@ export function pavementSky(m,land=false,off=false){   // off: the hook alone (s
   fn.call(m,s,r);
   s.uniforms.openSkyMap=sky;s.uniforms.openSkyK=off?dark:strength;
   s.fragmentShader=header+s.fragmentShader
-   .replace('#include <roughnessmap_fragment>',sample+(land?ground:hardscape)+'\n#include <roughnessmap_fragment>')
+   .replace('#include <roughnessmap_fragment>',sample+(land?(/float opKind/.test(s.fragmentShader)?painted:ground):hardscape)+'\n#include <roughnessmap_fragment>')
    .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+light);
  };
  m.customProgramCacheKey=()=>key()+'|pavement-visibility-'+land;

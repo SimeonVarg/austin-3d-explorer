@@ -301,12 +301,12 @@ export async function shopWalk(buf) {
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), F = []; for (let i = 0, o = 4; i < n; i++, o += 8) F.push([D.getInt16(o, true) / 8, D.getInt16(o + 2, true) / 8, b[o + 4] / 256 * 2 * Math.PI, b[o + 5] / 16, b[o + 6] / 100, b[o + 7] / 16]);
   const P6 = await sixthPosts(); if (P6) for (let i = 0; i < P6.lamps.length; i += 6) { const a = P6.lamps[i + 3], o = P6.model.arm_m; F.push([P6.lamps[i] + Math.cos(a) * o, P6.lamps[i + 2] + Math.sin(a) * o, a, -1, num('hpost', 1), P6.model.light_m]); }
   const PL = await pathLamps(); if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) F.push([PL.lamps[i], PL.lamps[i + 2], 0, -1, num('hpath', .5), PL.model.light_m]);     // those on the ground; the ones on a deck shine there (deckPools)     // -1: a street lamp, written into the lamp channel
-  // the campus lamps (-2: as -1, but their light ends after 16 m). The map was full before them, so their squares come on top of it: at most 3 rows, 3 MB
+  // the campus lamps (-2: as -1, but their light ends after 16 m). The map was full before them, so their squares come on top of it, 1 MB for 64 squares. MOST: lamplight.js takes no map of more than 128 rows, and without the map there is no street light at all
   const CL = await campusLamps(), own = CL ? [...CL.lamps, ...CL.old, ...CL.twins] : [], C6 = []; for (let i = 0; i < own.length; i += 6) C6.push([own[i], own[i + 2], 0, -2, num('hcamp', .6), CL.model.light_m]); if (CL?.lights) for (const [x, z, h, g, far] of CL.lights) C6.push([x, z, 0, -2, g, h, far]);     // lights: posts and light masts that a ground model draws itself (place, height, strength, how far)
   const RAD = 16, need = new Map(), slot = (i, j) => buf[(j * 4096 + i) * 4 + 1] >= 3, reach = (f) => (f[3] === -1 ? 24 : f[6] || RAD), cells = (f) => { const [x, z] = f, RAD = reach(f), o = []; for (let i = Math.floor((x - RAD) / 48 + 96); i <= Math.floor((x + RAD) / 48 + 96); i++) for (let j = Math.floor((z - RAD) / 48 + 96); j <= Math.floor((z + RAD) / 48 + 96); j++) if (i >= 0 && j >= 0 && i < 192 && j < 192) o.push([i, j]); return o; };
   let top = 3 * 64; for (let j = 0; j < 192; j++) for (let i = 0; i < 192; i++) if (slot(i, j)) top = Math.max(top, buf[(j * 4096 + i) * 4 + 1] * 64 + buf[(j * 4096 + i) * 4] + 1);
   for (const f of F) for (const [i, j] of cells(f)) if (!slot(i, j)) need.set(j * 192 + i, (need.get(j * 192 + i) || 0) + f[4] * (f[3] < 0 ? 9 : f[3] || 1));
-  const rows = Math.min(64, Math.max(buf.length / 16384 / 64, Math.ceil((top + need.size) / 64))), extra = new Set(C6.flatMap(cells).filter(([i, j]) => !slot(i, j)).map(([i, j]) => j * 192 + i)), all = Math.max(rows, Math.ceil((Math.min(rows * 64, top + need.size) + extra.size) / 64)), out = new Uint8Array(all * 64 * 16384); out.set(buf);
+  const rows = Math.min(64, Math.max(buf.length / 16384 / 64, Math.ceil((top + need.size) / 64))), extra = new Set(C6.flatMap(cells).filter(([i, j]) => !slot(i, j)).map(([i, j]) => j * 192 + i)), all = Math.min(128, Math.max(rows, Math.ceil((Math.min(rows * 64, top + need.size) + extra.size) / 64))), out = new Uint8Array(all * 64 * 16384); out.set(buf);
   if (PL?.drop) {      // the map holds the old street masts of Pfluger, 42 in two rows on the water: they lit the new deck, and the park under its ends, like a stage. A quarter of it stays
     const M = new Map(), R = 20; for (let q4 = 0; q4 < PL.drop.length; q4 += 2) { const x = PL.drop[q4], z = PL.drop[q4 + 1]; for (let i = Math.floor((x - R) / 48 + 96); i <= Math.floor((x + R) / 48 + 96); i++) for (let j = Math.floor((z - R) / 48 + 96); j <= Math.floor((z + R) / 48 + 96); j++) { if (!slot(i, j)) continue; const key = j * 192 + i; let S = M.get(key); if (!S) M.set(key, (S = new Float32Array(4096)));
       for (let v = 0; v < 64; v++) for (let u = 0; u < 64; u++) { const r2 = ((i - 96 + (u - 1.5) / 60) * 48 - x) ** 2 + ((j - 96 + (v - 1.5) / 60) * 48 - z) ** 2; if (r2 < R * R) S[v * 64 + u] = Math.max(S[v * 64 + u], (1 - r2 / (R * R)) ** .5); } } }
@@ -314,7 +314,7 @@ export async function shopWalk(buf) {
   }
   const give = (k) => { const at = ((Math.floor(k / 192) * 4096) + k % 192) * 4; if (out[at + 1] >= 3) return; out[at] = top % 64; out[at + 1] = Math.floor(top / 64); const sx = (top % 64) * 64, sy = Math.floor(top / 64) * 64; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const p = ((sy + y) * 4096 + sx + x) * 4; out[p + 2] = out[p + 3] = 128; } top++; };
   for (const [k] of [...need].sort((a, b) => b[1] - a[1])) { if (top >= rows * 64) break; /* brightest first: room for 4096 cells */ give(k); }
-  for (const k of extra) give(k);
+  for (const k of extra) { if (top >= all * 64) break; give(k); }
   const E = new Map();      // sums first, so a hundred lights do not lose their small shares to rounding
   for (const f of [...F, ...C6]) { const [x, z, a, w, g, y] = f, RAD = reach(f), nx = Math.cos(a), nz = Math.sin(a), post = w < 0, lamp = w < .01, h = lamp ? Math.max(1.2, y) : 1.6;
     for (const [i, j] of cells(f)) { const at = (j * 4096 + i) * 4; if (out[at + 1] < 3) continue; const key = j * 192 + i; let S = E.get(key); if (!S) E.set(key, (S = new Float32Array(64 * 64 * 4)));
@@ -393,7 +393,7 @@ export function hourWindowGLSL(pos, cover, seed = 'vec2(0.)') {
     totalEmissiveRadiance += v2room(${pos} + hrSeed) * ${cover} * ${roomGain().toExponential(5)} * V2_ROOM_SEEN; }\n`;
 }
 // the modelled glass: each window is one room (glass.js numbers the panes, rooms.js joins those of one window: a number of 1 and more is a room's, 2 and more a glass
-// vault's or a fan's, whose glass is lit where it lies flat too); small single panes and whole glass walls go by a 3 m x 3.3 m grid
+// vault's or a fan's, whose glass is lit where it lies flat too, 3 and more the rail of a balcony in front of that room); small single panes and whole glass walls go by a 3 m x 3.3 m grid
 export function hourGlassGLSL(panes, cell, vision, wall, shop = '0.') {
   if (!windowsOn()) return '';
   return `
@@ -406,11 +406,11 @@ export function hourGlassGLSL(panes, cell, vision, wall, shop = '0.') {
     hgBand = mix(hgBand, ${f(vision[1] - vision[0])}, smoothstep(.35, .9, hgFw));
     vec3 hgL = v2room(hgC + vec2(hgX ? 71. : 0., 0.)) * hgBand;
     ${panes ? `if (vPaneSeed.x >= 1.0 || vPaneSeed.x >= 0.0 && vPaneSeed.y > .42 && vPaneSeed.z > .42) {
-      float hgS = vPaneSeed.x < 1.0 ? vPaneSeed.x : (floor(vPaneSeed.x * 4096.0) + .5) / 4096.0, hgPx = 2.0 * max(min(vPaneSeed.y, vPaneSeed.z), .42) / max(max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), 1e-5);
+      float hgV = vPaneSeed.x < 3.0 ? vPaneSeed.x : vPaneSeed.x - 3.0, hgS = hgV < 1.0 ? hgV : (floor(hgV * 4096.0) + .5) / 4096.0, hgPx = 2.0 * max(min(vPaneSeed.y, vPaneSeed.z), .42) / max(max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), 1e-5);
       vec4 hgT = texelFetch(v2Rooms, ivec2(fract(hgS * vec2(977.13, 7919.71)) * ${f(HOUR.WINDOW.N)}), 0);
       float hgW = dot(vPaneOff, (viewMatrix * vec4(0., 1., 0., 0.)).xyz) / vPaneSeed.z;                      // -1 the sill, 1 the head
       float hgH = fract(hgS * 331.7), hgBlind = hgH < .4 ? smoothstep(-.06, .06, hgW - (hgH * 4. - .9)) : 0.;
-      vec3 hgR = hgT.rgb * (.78 + .30 * smoothstep(-1., .9, hgW)) * (1. - .42 * hgBlind) * (1. - .65 * step(2., vPaneSeed.x));      // (a vault: the light of a high hall)
+      vec3 hgR = hgT.rgb * (.78 + .30 * smoothstep(-1., .9, hgW)) * (1. - .42 * hgBlind) * (1. - .65 * step(2., hgV));      // (a vault: the light of a high hall)
       hgL = mix(hgL, hgR, smoothstep(.8, 2.2, hgPx));
     }` : ''}
     // at eye level every pane shows its room: a shop where the data says shop (vShop; the day's display is too dark at night) or in a building with shop
@@ -419,7 +419,7 @@ export function hourGlassGLSL(panes, cell, vision, wall, shop = '0.') {
     float hgPxM = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
     if (hgMid < ${f(SHOP.TOP)} && (hgSet > .5 || hgBig > .5)) hgL = v2shop(hgP, normalize(hgN), normalize(hgP - cameraPosition), hgPxM, hgSet > 1.5 ? 2. : hgSet > .5 ? 0. : 1.);
     else hgL *= mix(smoothstep(4.0, 5.2, hgP.y), 1., max(1. - hgBig, smoothstep(110., 260., length(vViewPosition))));
-    totalEmissiveRadiance += hgL * (1. - smoothstep(${f(wall[0])}, ${f(wall[1])}, abs(hgN.y))${panes ? ' * step(vPaneSeed.x, 2.)' : ''}) * ${roomGain().toExponential(5)} * V2_ROOM_SEEN;
+    totalEmissiveRadiance += hgL * (1. - smoothstep(${f(wall[0])}, ${f(wall[1])}, abs(hgN.y))${panes ? ' * step(vPaneSeed.x, 2.)' : ''}) * ${panes ? '(vPaneSeed.x < 3. ? 1. : .03) * ' : ''}${roomGain().toExponential(5)} * V2_ROOM_SEEN;
   }\n`;
 }
 // main.js nightGlass: one glass material of a loaded tile

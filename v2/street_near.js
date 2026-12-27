@@ -276,6 +276,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
         if(surfOsm?.lanes)surfOsm.lanes=surfOsm.lanes.filter(row=>!omit.some(t=>t.length===row.length&&t.every((v,i)=>row[i]===v)));
       }
       await each(surf.asphalt, (r) => poly('asphalt', r, N.ASPHALT_Y_M));
+      if(paths) paths.patio=paths.patio.filter(r=>r[0][0]!==-994.22||r[0][1]!==1013.82);   // House Park skate park: one smooth light concrete floor (the ground picture has it), no brown slabs
       if(paths) {
         const hardscape = async (kind, rows, height) => {
           for(const r of rows) {
