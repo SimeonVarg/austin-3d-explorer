@@ -7,6 +7,7 @@ import { BAKE, lend, listOf } from './bake.js';   // (?bake=1: the loops over th
 const step = async () => { const w = rest(); if (w) await w; };
 import { rules, finish, panesOf, spread, strKey, KEPT, TOO_TALL } from './walls-rules.js';
 import { analyseMid, TALL } from './walls-mid-data.js';
+import { numbers } from './letgo.js';
 import { MID_VERT_DECL, MID_VERT, MID_DECL, MID_FRAG, VERT_DECL, VERT, FRAG_DECL, FRAG, FRAG_ROUGH, GLASS_VERT_DECL, GLASS_VERT, GLASS_DECL, GLASS_FRAG } from './walls-glsl.js';
 
 const PQ = new URLSearchParams(location.search), num = (k, d) => (PQ.has(k) ? +PQ.get(k) : d);
@@ -67,7 +68,7 @@ async function midPrepare(THREE, obj, def, stream) {
     gp: G?.ok ? (await step(), flat(glass.geometry.attributes.position, 3, G.s, G.t)) : null, gn: G?.ok ? glass.geometry.attributes.position.count : 0, gb: G?.ok ? (await step(), whole(glass)) : null, gi: G?.ok ? new Uint32Array(glass.geometry.index.array) : null };
   try { r = await ask(job); } catch (e) { state.failed++; console.warn('[walls]', def.id, e.message); return; } }
   const t0 = performance.now(); g.setAttribute('mF', new THREE.BufferAttribute(r.mF, 1));
-  const T = new THREE.DataTexture(r.table, r.wide, r.table.length / 4 / r.wide, THREE.RGBAFormat, THREE.FloatType); T.needsUpdate = true; g.addEventListener('dispose', () => T.dispose()); const own = { mT: { value: T }, mS: { value: new THREE.Vector3(...F.s) }, mO: { value: new THREE.Vector3(...F.t) } };
+  const T = new THREE.DataTexture(r.table, r.wide, r.table.length / 4 / r.wide, THREE.RGBAFormat, THREE.FloatType); T.needsUpdate = true; numbers(T); g.addEventListener('dispose', () => T.dispose()); const own = { mT: { value: T }, mS: { value: new THREE.Vector3(...F.s) }, mO: { value: new THREE.Vector3(...F.t) } };
   midShader(body.material, own);
   state.mids = (state.mids || 0) + 1; state.apply += performance.now() - t0;
 }

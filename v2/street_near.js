@@ -18,6 +18,7 @@ import { groundNearEnabled } from './ground-near.js';
 import { loadSafeStreet } from './street-data.js';
 import { installStreetBase, STREET, REPLACED, streetLanes, publishLanes, laneRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { installStreetThings } from './opus/street-things.js';   // ?opus=1 only
+import { onDeck } from './opus/on-deck.js';   // signs on a raised road deck, ?opus=1 only
 import { installStreetShops } from './opus/street-shops.js';   // ?opus=1 only
 import { installStreetCanopies } from './opus/street-canopies.js';   // ?opus=1 only
 import { installPlazas } from './opus/plazas.js';   // ?opus=1 only, off with &plazas=0
@@ -188,6 +189,22 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   }
   const pairs = (a, from) => { const o = []; for (let i = from; i + 1 < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 
+  // (28 Dec) a function of its own: written inside build() the two little functions of this material kept everything that build() had in its hands, the whole street data (10 MB of objects), for as long as the signs stand
+  const signInk = (atlas) => {
+    const mat = nearMaterial('#ffffff',{opaqueDepth:true}); mat.vertexColors=true; mat.side=THREE.DoubleSide;
+    // The one atlas is linear data. Its signed distance is antialiased at the actual screen-pixel width.
+    atlas.flipY=false;atlas.generateMipmaps=false;atlas.minFilter=THREE.LinearFilter;atlas.magFilter=THREE.LinearFilter;
+    const compile=mat.onBeforeCompile;
+    mat.onBeforeCompile=sh=>{
+      compile(sh);sh.uniforms.uSignAtlas={value:atlas};
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 aAtlas; varying vec2 vAtlas;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAtlas=aAtlas;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uSignAtlas; varying vec2 vAtlas;').replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+          if(vAtlas.x >= 0.0) { float d=texture2D(uSignAtlas,vAtlas).r;float w=max(fwidth(d),0.002);diffuseColor.a*=smoothstep(0.5-w,0.5+w,d); }
+          if(diffuseColor.a<0.01)discard;`);
+    };
+    mat.customProgramCacheKey=()=> 'v2-sign-distance-atlas';
+    return mat;
+  };
   async function build() {
     const step = async () => { const w = rest(); if (w) await w; };
     const paintReady=streetArt ? fetch(new URL('./north/west-mall.json',import.meta.url))
@@ -488,18 +505,18 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     let drawnPanels = 0, omittedPanels = 0;
     for (const s of d.signs) {
       await step();
-      const [x, z, n] = s, faces = faceMap.get(JSON.stringify(s));
+      let [x, z, n] = s; const faces = faceMap.get(JSON.stringify(s)), deck = STREET && onDeck(x, z), lift = deck?.[2] || 0; if (deck?.length > 3) [, , , x, z] = deck;
       if (!faces?.some(Boolean)) { omittedPanels += n; continue; }
       const stackHeight = faces.reduce((sum,face,i)=>sum+(face && s[3+i*2]!==2 ? (N.SIGNS[s[3+i*2]] || N.SIGNS[0]).h+N.SIGN_STACK_GAP_M : 0),0);
       const top = Math.max(N.SIGN_TOP_M,N.SIGN_CLEARANCE_M+stackHeight);
       const bladeY = Math.max(N.SIGN_BLADE_Y_M,top+N.SIGN_BLADE_GAP_M);
       const poleHeight = Math.max(N.SIGN_POST_M,faces.some((f,i)=>f && s[3+i*2]===2) ? bladeY+.1 : top+.05);
-      posts.push([x, -0.1, z, 0, 1, poleHeight+0.1, 1]);
-      let y = top;
+      posts.push([x, lift - 0.1, z, 0, 1, poleHeight+0.1, 1]);
+      let y = top + lift;
       for (let i = 0; i < n; i++) {
         const k = s[3 + i * 2], a = s[4 + i * 2], spec = N.SIGNS[k] || N.SIGNS[0];
         if (!faces[i]) { omittedPanels++; continue; }
-        const yy = k === 2 ? bladeY : (y -= spec.h + N.SIGN_STACK_GAP_M) + spec.h / 2;
+        const yy = k === 2 ? bladeY + lift : (y -= spec.h + N.SIGN_STACK_GAP_M) + spec.h / 2;
         (panels.get(k) || panels.set(k, []).get(k)).push([x + Math.cos(a) * 0.06, yy, z + Math.sin(a) * 0.06, a]);
         legend(faces[i], spec, k, x, z, a, yy); drawnPanels++;
       }
@@ -528,18 +545,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       legend(['BUS'],{w:0.45,h:0.45},0,x-Math.cos(a)*0.06,z-Math.sin(a)*0.06,a,2.6); busPanels++;
     }
     if (inkBuckets.size) {
-      const mat = nearMaterial('#ffffff',{opaqueDepth:true}); mat.vertexColors=true; mat.side=THREE.DoubleSide;
-      // The one atlas is linear data. Its signed distance is antialiased at the actual screen-pixel width.
-      atlas.flipY=false;atlas.generateMipmaps=false;atlas.minFilter=THREE.LinearFilter;atlas.magFilter=THREE.LinearFilter;
-      const compile=mat.onBeforeCompile;
-      mat.onBeforeCompile=sh=>{
-        compile(sh);sh.uniforms.uSignAtlas={value:atlas};
-        sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 aAtlas; varying vec2 vAtlas;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAtlas=aAtlas;');
-        sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uSignAtlas; varying vec2 vAtlas;').replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
-          if(vAtlas.x >= 0.0) { float d=texture2D(uSignAtlas,vAtlas).r;float w=max(fwidth(d),0.002);diffuseColor.a*=smoothstep(0.5-w,0.5+w,d); }
-          if(diffuseColor.a<0.01)discard;`);
-      };
-      mat.customProgramCacheKey=()=> 'v2-sign-distance-atlas';
+      const mat = signInk(atlas);
       for (const ink of inkBuckets.values()) {
         await step();
         const geo = new THREE.BufferGeometry();

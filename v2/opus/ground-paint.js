@@ -142,7 +142,7 @@ const MARK_FS = `
     gl_FragColor = vec4(col, a);
   }`;
 
-export function makePainter({ THREE, renderer, N, LEVELS, arrayTex }) {
+export function makePainter({ THREE, renderer, N, LEVELS, arrayTex, packer = () => null, lay }) {   // packer: opus/pack7.js, or null = the tiles lie on the card as they are painted
   const gl = renderer.getContext(), P = renderer.properties;
   const rt = new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace, internalFormat: 'SRGB8_ALPHA8' });
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
@@ -177,12 +177,13 @@ export function makePainter({ THREE, renderer, N, LEVELS, arrayTex }) {
     return built = mats.every((m) => { const p = P.get(m).currentProgram; return !p || p.isReady(); });
   }
   return { U, rt, quad, ready,
-    paint(parts, layer, near) {
-      render(parts, near); const src = P.get(rt.texture).__webglTexture, S = renderer.state;
+    // done: called when the tile lies in its layer (packed: some pictures later). whole: packed in one go (the camera stands)
+    paint(parts, layer, near, done, whole) {
+      render(parts, near); const pack = packer(); if (pack) return pack.take(rt.texture, N, N, LEVELS, true, lay(layer), done, { whole }); const src = P.get(rt.texture).__webglTexture, S = renderer.state;
       if (!fbo.length) for (let l = 0; l < LEVELS; l++) { const f = gl.createFramebuffer(); S.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, src, l); fbo.push(f); }
-      S.bindTexture(gl.TEXTURE_2D_ARRAY, arrayTex);
+      S.bindTexture(gl.TEXTURE_2D_ARRAY, typeof arrayTex === 'function' ? arrayTex() : arrayTex);
       for (let l = 0, w = N; l < LEVELS; l++, w >>= 1) { S.bindFramebuffer(gl.FRAMEBUFFER, fbo[l]); gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, layer, 0, 0, w, w); }
-      S.bindFramebuffer(gl.FRAMEBUFFER, null);
+      S.bindFramebuffer(gl.FRAMEBUFFER, null); done?.();
     },
     // the tile's mean colours, n x n (the far map's bake)
     read(parts, n) { render(parts); const l = Math.round(Math.log2(N / n)), f = gl.createFramebuffer(), b = new Uint8Array(n * n * 4), S = renderer.state;

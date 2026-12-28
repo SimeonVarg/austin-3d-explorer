@@ -207,7 +207,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   const skyCam = new THREE.CubeCamera(1, dome.geometry.parameters.radius * 1.5, skyRT);
   let skyMat = null, skyKey = '', nextSky = 0;
   function bakeSky() {
-    const m = dome.material, u = m.uniforms || {};
+    const m = dome.material, u = m.uniforms || {}; m.v2must = true;   // (its raw program is built even when no other may be: else three.js took the screen's one, and the lake at night was a white sheet)
     const key = u.scale ? u.scale.value.toArray().join() : '';
     if (m === skyMat && key === skyKey) return false;
     // (while the card builds the city's programs a wait for this one stood in line behind them all: the page stood still for 5.7 s. Then: try again a little later)
@@ -223,7 +223,8 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
       dome.position.copy(pos); dome.updateMatrixWorld();
       renderer.xr.enabled = prevXr; renderer.setRenderTarget(prevTarget);
     }
-    if (soft && renderer.waitless.missed > missed) { skyMat = null; return false; }
+    const p = renderer.properties.get(m);   // (drawn with the screen's colours, or not at all: again)
+    if (soft && (renderer.waitless.missed > missed || p.toneMapping !== THREE.NoToneMapping || !p.currentProgram || !p.currentProgram.used())) { skyMat = null; return false; }
     return true;
   }
   bakeSky();
@@ -237,7 +238,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
   const planes = [];
   for (const [lv, L] of levels) {
     const size = new THREE.Vector2();
-    const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: phone ? 0 : WATER.MSAA, depthBuffer: true });
+    const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: phone ? 0 : WATER.MSAA, depthBuffer: true, resolveDepthBuffer: false });   // (28 Dec: its depth is only needed while it is drawn, nobody reads it)
     // mipmapped: far water reads the mirror spread over many ripples (WATER.SPREAD)
     rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
     const mirrorCam = new THREE.PerspectiveCamera();
@@ -587,7 +588,7 @@ export async function installWater({ THREE, scene, camera, renderer, sun, dome, 
     WATER, planes, stats, skyRT, rebakeSky: () => { skyMat = null; return bakeSky(); }, near: () => planes.map((P) => P.near),
     // called by main.js every frame before rendering; returns true while water is in view and moving (main.js keeps redrawing)
     update(now) {
-      bakeSky();
+      if (bakeSky()) redraw();
       const L = light();
       bodyNow.set(WATER.BODY[0] * L[0], WATER.BODY[1] * L[1], WATER.BODY[2] * L[2]);
       sunCol.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity);

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { BAKE, lend, listOf } from './bake.js';   // (?bake=1)
 import { LOOK } from '../look.js';
 import { UT_TILE, cityPaint } from './roofs-core.js';
+import { numbers } from './letgo.js';
 const q = new URLSearchParams(location.search);
 export const ROOFS = q.get('opus') === '1' && q.get('roofs') !== '0';
 // Old hand made buildings: true roof tones from the 2025 air photo, UT's clay tile dark red brown (not salmon), and the shine of a dull roof cut
@@ -18,6 +19,9 @@ if (REAL) { const m = cityPaint(UT_TILE), t = LOOK.CLAY.MEAN.map((v, i) => v / L
 const bare = (a) => { let n = 0; for (let i = 3; i < a.array.length; i += 4) if (a.array[i] > 0) n++; return n * 4 < a.array.length * .01; };   // hardly any corner of it is roof
 const U = { opRoof: { value: 1 } }, live = new Set(), stats = { tiles: 0, kit: 0, tris: 0, split: 0, ms: 0, worst: 0, houses: 0, failed: 0 };
 const NONE = new THREE.DataTexture(new Uint8Array([180, 255, 180, 255, 180, 255, 180, 255]), 2, 2, THREE.RGFormat); NONE.needsUpdate = true;
+// (24 Dec) a function of its own: written inside roofs() the little listener kept everything that roofs() had in its hands, and with it all lists the worker had answered, as long as the block stood: 200 to 300 MB for the city
+const KEPT = /[?&]keep=[^&]*(leftovers|all)/.test(location.search); function alive(g, out) { live.add(g); if (KEPT) g.addEventListener('dispose', () => { live.delete(g); out = null; }); else forget(g); }
+function forget(g) { g.addEventListener('dispose', () => live.delete(g)); }
 const pool = []; let next = 1; const waiting = new Map();   // two workers: the tiles of a new view come in quickly, and the page keeps its own thread
 function run(msg) {
   if (!pool.length) for (let i = 0, n = (navigator.hardwareConcurrency || 4) > 5 ? 2 : 1; i < n; i++) {
@@ -60,7 +64,7 @@ export async function roofs(obj, def, mapping) {
   let out = null; if (BAKE.on) { out = await lend(obj, 'roofs', { msg }); if (!out) for (const [i, m] of msg.meshes.entries()) { const o = list[i]; for (const [k, a] of Object.entries(o.geometry.attributes)) m.attrs[k] = raw(a); m.index = o.geometry.index.array; if (exact) m.attrs.color = palette(o); m.pal = null; } if (!out && msg.glassMeshes.length) return; }
   if (!out) try { out = await run(msg); } catch (e) { stats.failed++; console.warn('[roofs]', def.id, e.message); return; }
   let tex = null;
-  if (out.tex) { tex = new THREE.DataTexture(out.tex.array, out.tex.w, out.tex.h, THREE.RGFormat); tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.anisotropy = 4; tex.needsUpdate = true; }
+  if (out.tex) { tex = new THREE.DataTexture(out.tex.array, out.tex.w, out.tex.h, THREE.RGFormat); tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.anisotropy = 4; tex.needsUpdate = true; numbers(tex); }
   list.forEach((o, i) => {
     const r = out.meshes[i], g = o.geometry; if (!r) return; if (exact && (/^glass/.test(o.name) || o.material.transparent) && bare(r.attrs.aRf)) return;   // (glass without a roof on it: its card program stays 40 % shorter to build)
     for (const [k, a] of Object.entries(r.attrs)) g.setAttribute(k, attribute(a));
@@ -69,7 +73,7 @@ export async function roofs(obj, def, mapping) {
       const s = o.matrixWorld.getMaxScaleOnAxis() || 1, top = r.top > 0 ? (r.top - o.matrixWorld.elements[13]) / s : -1e9;
       if (g.boundingBox && top > g.boundingBox.max.y) g.boundingBox.max.y = top;
       if (g.boundingSphere) g.boundingSphere.radius += 3 / s;
-      g.userData.opRoof = { base: r.base, all: r.index.length }; if (r.index.length > r.base) { live.add(g); g.addEventListener('dispose', () => live.delete(g)); if (!U.opRoof.value) g.setDrawRange(0, r.base); }
+      g.userData.opRoof = { base: r.base, all: r.index.length }; if (r.index.length > r.base) { alive(g, out); if (!U.opRoof.value) g.setDrawRange(0, r.base); }
     }
     dress(o.material, !!def.horizon, tex, out.tex?.box, exact);
   });

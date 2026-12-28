@@ -1,6 +1,7 @@
 // Per-tile local contrast map. Grey is neutral and fills the spaces outside
 // the measured roof planes. No aerial colour or street shadows on walls.
 import * as THREE from 'three';
+import { numbers } from './opus/letgo.js';
 const strength={value:1};
 export function roofStrength(v) {
   if (Number.isFinite(v)) strength.value=Math.max(0, Math.min(1,v));
@@ -40,7 +41,7 @@ export function roofFinish(material,def,mapping) {
   tex.minFilter=THREE.LinearMipmapLinearFilter;
   tex.magFilter=THREE.LinearFilter;
   tex.anisotropy=2;
-  tex.needsUpdate=true;
+  tex.needsUpdate=true;numbers(tex);
   material.addEventListener('dispose',()=>tex.dispose());
   material.userData.atxRoof=true;
   const box=new THREE.Vector4(...def.membrane);

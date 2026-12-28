@@ -79,7 +79,7 @@ export function installGround({ THREE, scene, camera, renderer, city, redraw, ph
   if (near) Object.assign(U, near.uniforms);
   const surf = installSurface({ THREE, scene, camera, renderer, redraw });
   if (surf) Object.assign(U, surf.U);
-  const hz = surf ? hzGround(U, THREE) : null; installHorizon({ THREE, scene, camera, renderer, redraw }).catch((e) => console.warn('[horizon]', e.message));
+  const hz = surf ? hzGround(U, THREE) : null; let landLost = false; installHorizon({ THREE, scene, camera, renderer, redraw }).then((h) => { if (!h) { landLost = true; redraw(); } }, (e) => { landLost = true; console.warn('[horizon]', e.message); redraw(); });
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
   U.gMask.value = blank;
   // (24 Dec) A card lets one program read 16 pictures. With the sun still up and the lamps already on (sunset, sunrise) the ground asked for 18: the card refused the program, and the whole ground
@@ -248,21 +248,40 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
   const gl = renderer.getContext();
   const ARRAY = !phone && params.get('aerialarray') !== '0' && !!THREE.ExternalTexture && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= CACHE + 16;
   let arr = null;
-  function arrayInit() {
-    const layers = CACHE + 16, levels = 9, T = gl.TEXTURE_2D_ARRAY;
-    const glTex = gl.createTexture();
+  // (28 Dec) The survey (opus/surface.js) covers this photograph in the whole mapped city, and past it, from 3.8 km on, the land of opus/horizon.js does (both with a share of exactly 1 in the
+  // shader). So in most views nothing of the photograph is seen, and still up to 436 of its pictures were fetched and lay on the card (152 MB). A piece that is covered is drawn as before (its
+  // quad carries the survey), but its picture is not fetched: it reads the coarse one, unseen. Only a piece that can be seen gets its own; near the rim of the survey the array grows once.
+  // ?aerialall=1: every picture, as before
+  const HIDE = !!surf && ARRAY && params.get('aerialall') !== '1', SMALL = 64, LARGE = 256, B = HIDE ? surf.box : null, LAND_M = 3850;
+  // 0: what covers it is still on its way (behind the loading screen: only the coarse pictures) | 1: it is there | 2: it did not come: the photograph as before
+  const cover = () => surf.cover();
+  let covered = 2;
+  const unseen = (n) => HIDE && covered !== 2 && (covered === 0 || (n.x0 >= B[0] && n.x1 <= B[2] && n.z0 >= B[1] && n.z1 <= B[3]) || (n.d > LAND_M && !landLost));
+  function layersOf(glTex, layers, levels = 9) {
+    const T = gl.TEXTURE_2D_ARRAY;
     renderer.state.bindTexture(T, glTex);
     gl.texStorage3D(T, levels, gl.SRGB8_ALPHA8, 256, 256, layers);
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const ext = renderer.extensions.get('EXT_texture_filter_anisotropic');
     if (ext && ANISO > 1) gl.texParameterf(T, ext.TEXTURE_MAX_ANISOTROPY_EXT, ANISO);
+    return glTex;
+  }
+  function grow() {   // more of it is seen than there is place for: a larger array; the card copies what is in the small one (about 60 pictures, 20 MB, once in a visit)
+    const from = arr.glTex, was = arr.layers, to = layersOf(gl.createTexture(), LARGE), S = renderer.state, f = gl.createFramebuffer(), bound = renderer.getRenderTarget();
+    S.bindFramebuffer(gl.FRAMEBUFFER, f); S.bindTexture(gl.TEXTURE_2D_ARRAY, to);
+    for (const n of state.nodes.values()) if (n.state === 'ready') for (let lv = 0, w = 256; w >= 1; lv++, w >>= 1) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, from, lv, n.layer); gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, lv, 0, 0, n.layer, 0, 0, w, w); }
+    S.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); renderer.setRenderTarget(bound); S.unbindTexture(); gl.deleteTexture(from);
+    arr.glTex = to; arr.tex.sourceTexture = to; arr.layers = LARGE; for (let i = LARGE - 1; i >= was; i--) arr.free.unshift(i);
+  }
+  function arrayInit() {
+    const layers = HIDE && covered !== 2 ? SMALL : CACHE + 16, glTex = layersOf(gl.createTexture(), layers);
     const cv = document.createElement('canvas'); cv.width = cv.height = 256;
     const LIN = new Float32Array(256), ENC = new Uint8Array(4097);
     for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
     for (let i = 0; i <= 4096; i++) { const c = i / 4096; ENC[i] = Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }
     const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); dummy.needsUpdate = true;   // (so the material has its uv varying)
-    arr = { glTex, tex: new THREE.ExternalTexture(glTex), free: Array.from({ length: layers }, (_, i) => layers - 1 - i), cx: cv.getContext('2d', { willReadFrequently: true }), LIN, ENC };
+    arr = { glTex, layers, tex: new THREE.ExternalTexture(glTex), free: Array.from({ length: layers }, (_, i) => layers - 1 - i), cx: cv.getContext('2d', { willReadFrequently: true }), LIN, ENC };
     const m = new THREE.MeshStandardMaterial({ map: dummy, roughness: 1, metalness: 0, depthWrite: false });
     m.onBeforeCompile = (sh) => patch(sh, true, m.userData.plain);
     m.customProgramCacheKey = () => (near && !m.userData.plain ? 'v2-aerial-arr-gn' : 'v2-aerial-arr') + (surf ? '-op' : '') + (hz ? '-hz' : '');
@@ -328,7 +347,8 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
   }
   function evict(one = false) {
     const ready = [...state.nodes.values()].filter((n) => n.state === 'ready' && !state.shown.has(n) && n.z !== state.levels[0]);
-    const over = one ? Math.min(ready.length, 8) : ready.length + state.shown.size - CACHE;
+    let on = 0; for (const n of state.shown) if (n.state === 'ready') on++;
+    const over = one ? Math.min(ready.length, 8) : ready.length + on - (ARRAY && arr ? arr.layers - 16 : CACHE);
     if (over <= 0) return;
     ready.sort((a, b) => a.used - b.used);
     for (const n of ready.slice(0, over)) {
@@ -376,6 +396,7 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     const want = new Set(), keep = new Set();
     const now = performance.now();
     for (const n of state.selected) {
+      if (n.unseen = unseen(n)) { want.add(n); continue; }   // (covered: its quad, without its picture)
       if (n.state === 'fail-soft' && !LIVE_OFF && now - n.failAt > G.LIVE_PAUSE_MS) n.state = 'none';   // the City's server gets another try
       if (n.state === 'none') { n.state = 'queued'; state.queue.push(n); }
       // draw it if it is in; otherwise its nearest ancestor that is (finer levels draw over coarser ones)
@@ -394,12 +415,12 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     const t = performance.now();
     if (ARRAY) {
       if (arr) {             // the tiles on screen = the instances of the one quad, coarse levels first (a finer tile draws over its parent)
-        const list = [...want].sort((a, b) => a.z - b.z), im = arr.mesh, e = im.instanceMatrix.array, la = arr.layer.array, max = la.length;
+        const floor = state.roots.find((n) => n.state === 'ready'), list = [...want].sort((a, b) => a.z - b.z), im = arr.mesh, e = im.instanceMatrix.array, la = arr.layer.array, max = la.length;
         let i = 0;
         for (const n of list) {
-          n.used = t; if (i >= max) continue;
+          n.used = t; if (i >= max || (n.state !== 'ready' && !floor)) continue;
           const o = i * 16; e.fill(0, o, o + 16); e[o] = n.x1 - n.x0; e[o + 5] = 1; e[o + 10] = n.z1 - n.z0; e[o + 12] = n.x0; e[o + 14] = n.z0; e[o + 15] = 1;
-          la[i++] = n.layer;
+          la[i++] = n.state === 'ready' ? n.layer : floor.layer;
         }
         im.count = i;
         im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, i * 16); im.instanceMatrix.needsUpdate = true;
@@ -411,7 +432,7 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     }
     state.shown = want;
     // queued tiles no longer wanted are dropped from the queue (they are asked for again when they are)
-    const sel = new Set(state.selected);
+    const sel = new Set(state.selected.filter((n) => !n.unseen));
     const root0 = state.levels[0];
     state.queue = state.queue.filter((n) => { if (sel.has(n) || keep.has(n) || n.z === root0) return true; n.state = 'none'; return false; });
   }
@@ -427,8 +448,9 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     if (!state.index) return;
     state.frame++;
     let up = 0;
+    if (HIDE) { covered = cover(); if (covered === 2 && !masked) { masked = true; loadMask(); } if (arr && arr.layers < LARGE && covered !== 0 && state.selected.reduce((k, n) => k + (n.unseen ? 0 : 1), 0) + state.roots.length + 8 > arr.layers) grow(); }
     while (state.ready.length && up < G.UPLOADS_PER_FRAME) { const [n, img] = state.ready.shift(); if (n.state === 'loading') { upload(n, img); up++; } else if (img.close) img.close(); }
-    const e = camera.matrixWorld.elements, key = e.map((v) => v.toFixed(2)).join(',') + '|' + lodHeight();
+    const e = camera.matrixWorld.elements, key = e.map((v) => v.toFixed(2)).join(',') + '|' + lodHeight() + '|' + covered;
     if (up || key !== state.lastKey) { state.lastKey = key; select(); show(); }
     pump();
     if (!state.baseReady && state.roots.length && state.roots.every((n) => n.state === 'ready' || n.state === 'fail')) {
@@ -439,7 +461,7 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     if (up) evict();
     if (state.ready.length) redraw();      // more uploads wait: draw again next frame
   }
-  let hideRibbons = false;
+  let hideRibbons = false, masked = !HIDE;   // (the mask only darkens the photograph: under the survey it is never read)
 
   // ── start: the index of baked levels, the mask, the root tiles ───────
   (async () => {
@@ -464,7 +486,7 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
     for (let y = r0.y0; y <= r0.y1; y++) for (let x = r0.x0; x <= r0.x1; x++) state.roots.push(nodeOf(state.levels[0], x, y));
     // the roots load first and are never evicted: they are the floor under everything
     for (const n of state.roots) { n.state = 'queued'; n.d = 0; state.queue.push(n); }
-    loadMask();
+    if (!HIDE) loadMask();
     redraw();
   })();
   async function loadMask() {
@@ -486,10 +508,11 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
       index: !!state.index, failed: state.failed, baseReady: state.baseReady, levels: state.levels,
       selected: state.selected.length, shown: state.shown.size, queued: state.queue.length,
       loading: state.liveLoading + state.localLoading, waitingUpload: state.ready.length,
-      missing: state.selected.filter((n) => n.state !== 'ready' && n.state !== 'fail' && n.state !== 'fail-soft').length,
+      missing: (HIDE && covered === 0 ? 1 : 0) + state.selected.filter((n) => !n.unseen && n.state !== 'ready' && n.state !== 'fail' && n.state !== 'fail-soft').length,
       byZoom: state.selected.reduce((o, n) => ((o[n.z] = (o[n.z] || 0) + 1), o), {}),
       liveOk: state.liveOk, liveFail: state.liveFail, localOk: state.localOk, localFail: state.localFail,
       livePaused: performance.now() < state.livePausedUntil, lod: LOD, maxZoom: MAXZ, anisotropy: ANISO,
+      unseen: state.selected.filter((n) => n.unseen).length, covered, layers: arr ? arr.layers : 0,
       gpuTiles: [...state.nodes.values()].filter((n) => n.state === 'ready').length,
     }),
     uniforms: U,

@@ -6,6 +6,7 @@
 // main.js, street-lens.js, lamplight.js, lamps.js and water.js call it through small hooks; nothing here runs without the switch.
 import { OPUS, GRADE, GRADE_UNIFORMS } from './grade.js';
 import { ROOM } from './rooms.js';
+import { numbers } from './letgo.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && q.get(k) !== '' ? +q.get(k) : d);
 export const HOURS = OPUS && q.get('hours') !== '0' && !!q.get('moment');
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -17,6 +18,11 @@ export function byHeight(points, el) {
     return Array.isArray(a[1]) ? a[1].map((v, k) => m(v, b[1][k])) : m(a[1], b[1]); }
   return points[points.length - 1][1];
 }
+
+// (28 Dec) what only the sky lights at night (roofs, crowns, the road between two lamps) was near black: its light goes up and the grade no longer pushes it down. Windows, lamps, pools and the sky
+// keep their own light (the grade lifts them a little); EXPOSE and the exposure stay: they are printed into programs. ?nightopen=0: as before, 1 = this
+const OPEN = num('nightopen', 1), open = (now, was) => was + (now - was) * OPEN;
+export const nightOpen = (el) => (HOURS ? open(byHeight([[-2, 1], [-6, 1.35], [-14, 1.5]], el), 1) : 1);
 
 // ── the numbers ────────────────────────────────────────────────────────
 export const HOUR = {
@@ -37,9 +43,9 @@ export const HOUR = {
   HORIZON_AT: { any: [.018, .035, .06], sunset_streaks: [.10, .13, .16], sunset_veil: [.05, .08, .11], blue_hour: [.10, .13, .16] },
   // the finished picture (opus/grade.js) by the height of the sun
   GRADE: {
-    gLift:     [[14, GRADE.gLift], [5, 1.42], [-2, 1.30], [-8, 1.22], [-14, 1.18]],
-    gContrast: [[14, GRADE.gContrast], [5, .38], [-2, .30], [-8, .28], [-14, .26]],
-    gOpen:     [[14, GRADE.gOpen], [5, .2], [-2, .1], [-8, 0], [-14, 0]],      // open shade by day only: at night the dark stays dark
+    gLift:     [[14, GRADE.gLift], [5, 1.42], [-2, 1.30], [-8, open(1.40, 1.22)], [-14, open(1.35, 1.18)]],
+    gContrast: [[14, GRADE.gContrast], [5, .38], [-2, .30], [-8, open(.24, .28)], [-14, open(.22, .26)]],
+    gOpen:     [[14, GRADE.gOpen], [5, .2], [-2, .1], [-8, open(.28, 0)], [-14, open(.35, 0)]],
     gPivot:    [[14, GRADE.gPivot], [5, .43], [-2, .38], [-14, .34]],
     gSat:      [[14, GRADE.gSat], [5, 1.10], [-2, 1.08], [-14, 1.05]],
     gVib:      [[14, GRADE.gVib], [5, .20], [-2, .16], [-14, .12]],
@@ -670,7 +676,7 @@ export async function hourWater({ THREE, mat, WATER, sunCol, renderer, redraw })
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     if (b.length !== J.w * J.h) throw Error('size');
     const t = new THREE.DataTexture(b, J.w, J.h, THREE.RedFormat); t.unpackAlignment = 1; t.minFilter = t.magFilter = THREE.LinearFilter; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
-    U.tShore.value = t; U.shoreBox.value.set(J.x0, J.z0, 1 / (J.w * J.cell), 1 / (J.h * J.cell)); redraw();
+    U.tShore.value = numbers(t); U.shoreBox.value.set(J.x0, J.z0, 1 / (J.w * J.cell), 1 / (J.h * J.cell)); redraw();
   } catch (e) { console.warn('[opus hours] shore', e.message); }
 }
 // materials drawn into the water's mirror are not exposed: sources given in finished-picture units (v2NightRadiance) need the real exposure there

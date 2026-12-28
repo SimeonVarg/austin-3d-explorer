@@ -6,20 +6,21 @@ import {streetMirror} from './street-mirror.js';
 
 function readFleet(T,raw,meta) {
   if(raw.byteLength!==meta.size||meta.models.length!==10)throw Error('vehicle library length');
-  const inks=Object.entries(meta.colors).map(([key,value])=>{
+  const far=new URLSearchParams(location.search).get('carbox')==='0'?{}:{tint:.28,glass:.28,rim:.10,red:.30};     // the distant model has no glass material, no spokes and no lamp glass: these three stand for them. ?carbox=0: as before
+  const [inks,farInks]=[{},far].map(own=>Object.entries(meta.colors).map(([key,value])=>{
     const isPaint=key.startsWith('paint');
     const intensity=({paint:1,paintLo:.54,paintHi:1.048,paintMid:.762})[key];
     const rgb=isPaint?[intensity,intensity,intensity]:new T.Color('#'+value)
-      .multiplyScalar(['tint','glass'].includes(key)?.84:['red','amber','redlit','pale','lens'].includes(key)?.61:.35).toArray();
+      .multiplyScalar(own[key]??(['tint','glass'].includes(key)?.84:['red','amber','redlit','pale','lens'].includes(key)?.61:.35)).toArray();
     return [...rgb,Number(isPaint)];
-  });
+  }));
   return meta.models.map(({vertices:n,triangles:k,offset:o,detail,glass})=>{
     if(!n||n>=65536||k<glass||!k)throw Error('vehicle layout');
     const q=new Int16Array(raw,o,n*3), norm=new Int8Array(raw,o+6*n,n*3);
     const dye=new Uint8Array(raw,o+9*n,n),ix=new Uint16Array(raw,o+10*n,k*3);
     const colors=new Float32Array(3*n),shell=new Uint8Array(n);
     for(let i=0;i<n;i++){
-      const c=inks[dye[i]];
+      const c=(detail?inks:farInks)[dye[i]];
       colors[3*i]=c[0];colors[3*i+1]=c[1];colors[3*i+2]=c[2];shell[i]=c[3];
     }
     const g=new T.BufferGeometry();
@@ -68,7 +69,7 @@ function parking(T,raw,meta,off=new Set()) {
       rows.push({omit:fixed===null,x,z,rotation:a,model,color:c,pose:car.matrix.clone(),shade:shadow.matrix.clone(),near:false});
     }
     if(apply&&beds(options)&&id==='cr_-2_-1'){
-      for(const [x,z,a,model,rgb] of [[-674.116,-152.365,-3.045,0,"c53831"],[-666.591,-151.754,-3.043,1,"c6c9c4"],[-659.556,-151.158,-3.0506,0,"98332a"],[-647.973,-150.12,-3.0421,3,"eeeee9"],[-640.21,-149.467,-3.0579,1,"3a3c43"],[-633.486,-148.87,-3.0632,2,"c53631"],[-626.694,-148.258,-3.0668,0,"899098"],[-620.09,-147.666,-3.0673,1,"e5e3d6"],[-601.918,-146.1,-3.0654,4,"aba48f"],[-593.873,-145.338,-3.0586,2,"293640"]]){
+      for(const [x,z,a,model,rgb] of [[-674.116,-152.365,-3.045,0,"c53831"],[-666.591,-151.754,-3.043,1,"c6c9c4"],[-640.21,-149.467,-3.0579,1,"3a3c43"],[-620.09,-147.666,-3.0673,1,"e5e3d6"],[-601.918,-146.1,-3.0654,4,"aba48f"]]){
         const item=meta.models[2*model];
         car.position.set(x,-.138,z);car.rotation.y=-a;car.scale.set(1,1,1);car.updateMatrix();
         shadow.position.set(x,-.133,z);shadow.rotation.y=-a;

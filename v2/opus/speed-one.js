@@ -52,18 +52,26 @@ class Store {
 }
 
 // ── the small tables of light.js (normals, colours, patterns): all its pictures in one, side by side
+// To grow, a store is made new, bigger, and copied: for that moment it is on the card twice. With 1,321 buildings (18.6 million surfaces, 36.4 layers, 41 with the gaps) and one layer more
+// each time that was 37 copies in a load and at the end 1.3 GB at once: a card with 4 GB lost the picture. So the first size holds the whole city. (?storefirst=4: as before)
+const FIRST = Math.max(4, +(new URLSearchParams(globalThis.location?.search ?? '').get('storefirst') || 42))
 const WIDE = 256, TW = 4096
+// (28 Dec) With 1,321 own models the tables have up to 530 pages, and 4096 rows hold only 256. Every building after that was drawn alone, from lists of its own: 351 MB of records lay on the card twice.
+// So the first size holds the whole city (151 MB in place of 67), and it may grow on to what the card allows. (?tablerows=4096: as before)
+const ROWS = +(new URLSearchParams(globalThis.location?.search ?? '').get('tablerows') || 0), FIRST_H = ROWS || 9216
 class Tables {
-  constructor(c) { this.c = c; this.tex = null; this.H = 0; this.high = new Int32Array(TW / WIDE); this.empty = []; this.all = new Set() }
+  constructor(c) { this.c = c; this.tex = null; this.H = 0; this.most = Math.min(ROWS || 16384, c.gl.getParameter(c.gl.MAX_TEXTURE_SIZE)); this.high = new Int32Array(TW / WIDE); this.empty = []; this.all = new Set() }
   grow(H) { const { gl, state } = this.c, t = gl.createTexture(), G = gl.TEXTURE_2D; state.bindTexture(G, t, gl.TEXTURE0 + this.c.unit)
     gl.texParameteri(G, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(G, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(G, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(G, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texStorage2D(G, 1, gl.RGBA8, TW, H)
-    if (this.tex) gl.deleteTexture(this.tex); this.tex = t; this.H = H; for (const e of this.all) e.seen = -1 }   // (sent again from the pictures themselves)
+    if (this.tex) { const was = readsFrom(gl), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, G, this.tex, 0); gl.copyTexSubImage2D(G, 0, 0, 0, 0, 0, TW, this.H); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(f); gl.deleteTexture(this.tex) }
+    this.tex = t; this.H = H }   // (copied on the card: the page has let its own copies go, lean.js)
+  get(e, A) { const { gl } = this.c, was = readsFrom(gl), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); try { gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0); gl.readPixels(e.x, e.y, WIDE, e.h, gl.RGBA, gl.UNSIGNED_BYTE, A) } finally { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(f) } }
   put(p) {   // -> where the picture lies; it is sent again when it has changed
     let e = p.__qp; if (e === undefined || e.of !== this) { const h = p.image.height; let i = this.empty.findIndex((q) => q.h === h), at
-      if (i >= 0) at = this.empty.splice(i, 1)[0]; else { i = 0; for (let k = 1; k < this.high.length; k++) if (this.high[k] < this.high[i]) i = k; while (this.high[i] + h > this.H) { if (this.H >= 4096) return null; this.grow(this.H ? this.H * 2 : 1024) } at = { x: i * WIDE, y: this.high[i], h }; this.high[i] += h }
+      if (i >= 0) at = this.empty.splice(i, 1)[0]; else { i = 0; for (let k = 1; k < this.high.length; k++) if (this.high[k] < this.high[i]) i = k; while (this.high[i] + h > this.H) { if (this.H >= this.most) return null; this.grow(Math.min(this.most, this.H ? this.H + 1024 : FIRST_H)) } at = { x: i * WIDE, y: this.high[i], h }; this.high[i] += h }
       e = p.__qp = { of: this, p, x: at.x, y: at.y, h, seen: -1 }; this.all.add(e); const gone = () => { p.removeEventListener('dispose', gone); this.all.delete(e); if (p.__qp === e) p.__qp = undefined; this.empty.push(at) }; p.addEventListener('dispose', gone) }
     if (e.seen !== p.version) this.send(e); return e }
-  send(e) { e.seen = e.p.version; const { gl, state } = this.c; state.bindTexture(gl.TEXTURE_2D, this.tex, gl.TEXTURE0 + this.c.unit); this.c.plain(); state.activeTexture(gl.TEXTURE0 + this.c.unit); gl.texSubImage2D(gl.TEXTURE_2D, 0, e.x, e.y, WIDE, e.h, gl.RGBA, gl.UNSIGNED_BYTE, e.p.image.data) }
+  send(e) { e.seen = e.p.version; const { gl, state } = this.c; state.bindTexture(gl.TEXTURE_2D, this.tex, gl.TEXTURE0 + this.c.unit); this.c.plain(); state.activeTexture(gl.TEXTURE0 + this.c.unit); gl.texSubImage2D(gl.TEXTURE_2D, 0, e.x, e.y, WIDE, e.h, gl.RGBA, gl.UNSIGNED_BYTE, e.p.image.data); const v = e.seen; lean.table(e.p, (A) => this.get(e, A), () => e.p.__qp === e && e.seen === v) }
   fresh() { for (const e of this.all) if (e.seen !== e.p.version) this.send(e) }
 }
 
@@ -98,8 +106,8 @@ export function one(E) {
     const n = g.instanceCount; if (!(n > 0) || n * 16 !== P.array.length || L.array.length !== n * 2) return cannot('count')
     const s = spare.length ? spare.pop() : slots.length, S = new Slot(o, s); slots[s] = S; if (s * 16 + 16 > W.length) { const b = new Float64Array(W.length * 2); b.set(W); W = b }
     S.n = n; if ((S.of = buildings.get(o.parent)) === undefined) buildings.set(o.parent, S.of = { L: [], now: 0 }); S.pd = P; S.pv = P.version; S.flats = flats; S.lists = flats.join(';'); S.clear = m.transparent === true; W.set(e, s * 16); S.cuts = g.cuts || null; if (S.cuts !== null) stands(S)
-    S.r = R.room(n * 4, R.layers ? 1 : 4); const base = S.r.at / 4; R.put(S.r.at, P.array, 4); while (Nn.layers < R.layers) Nn.grow(R.layers); Nn.put(base, L.array, 2)   // (both stores hold the same number of records in a layer)
-    if (F !== null) { const f = F.array, q = F.stride; let D = f; S.stride = q === 1 ? .25 : Math.ceil(q / 4); const w = S.stride * 4, all = Math.ceil(n * S.stride) * 4; if (q !== w || f.length !== all) { D = new Float32Array(all); for (let i = 0; i < n; i++) for (let k = 0; k < q; k++) D[i * w + k] = f[i * q + k] } S.f = Fl.room(all / 4, Fl.layers ? 1 : 2); Fl.put(S.f.at, D, 4) }
+    S.r = R.room(n * 4, R.layers ? 2 : FIRST); const base = S.r.at / 4; R.put(S.r.at, P.array, 4); while (Nn.layers < R.layers) Nn.grow(R.layers); Nn.put(base, L.array, 2)   // (both stores hold the same number of records in a layer)
+    if (F !== null) { const f = F.array, q = F.stride; let D = f; S.stride = q === 1 ? .25 : Math.ceil(q / 4); const w = S.stride * 4, all = Math.ceil(n * S.stride) * 4; if (q !== w || f.length !== all) { D = new Float32Array(all); for (let i = 0; i < n; i++) for (let k = 0; k < q; k++) D[i * w + k] = f[i * q + k] } S.f = Fl.room(all / 4, Fl.layers ? 2 : Math.ceil(FIRST / 2) + 1); Fl.put(S.f.at, D, 4) }
     const there = () => !S.dead; lean.stored(P, (o) => R.get(S.r.at, o, 4), there); lean.stored(L, (o) => Nn.get(S.r.at / 4, o, 2), there)
     if (F !== null) lean.stored(F, (o) => { const q = F.stride, w = S.stride * 4, D = new Float32Array(Math.ceil(n * S.stride) * 4); Fl.get(S.f.at, D, 4); for (let i = 0; i < n; i++) for (let k = 0; k < q; k++) o[i * q + k] = D[i * w + k] }, there); S.lists3 = [P, L, F]
     for (const t of o.children) { const Z = t.geometry && t.geometry.attributes.position, z = Z && Z.data; if (z && z !== P && z.array === P.array) lean.stored(z, Object.assign((o) => R.get(S.r.at, o, 4), { later: (C, n) => R.later(S.r.at, C, n, 4) }), there), S.lists3.push(z) }   // (the same numbers, for clicks)

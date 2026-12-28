@@ -2,6 +2,7 @@
 // three.js leaves every list of points in the memory of the page after the card has it. For the whole city that is more than 1 GB that nobody
 // reads. Here such a list is let go some seconds after it was sent. If a part of the page asks for it later (a click on a house, a late change), it is
 // read back from the card at that moment, and then it stays. Lists that change (people, cars, trees near the camera) are left alone.
+import { cut } from './letgo.js'
 const q = new URLSearchParams(location.search), ON = q.get('opus') === '1' && q.get('lean') !== '0', WAIT = +(q.get('leanwait') || 12) * 1000, SMALL = 8192, CHECK = q.get('leancheck') === '1'   // leancheck=1: is each list the same again when it comes back?
 const sum = (A) => { const b = new Uint8Array(A.buffer, A.byteOffset, A.byteLength); let h = 2166136261; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619); return h }
 export const lean = { on: ON, freed: 0, mb: 0, back: 0, backMB: 0, backMs: 0, lost: 0, bad: 0, waiting: () => list.length, who: {} }
@@ -18,10 +19,10 @@ lean.card = (gl, put, into) => new Promise((ok, no) => {
   setTimeout(look, 3) })
 const note = (n, ms) => { lean.back++; lean.backMB += n / 1e6; lean.backMs += ms; const w = (new Error().stack || '').split('\n').slice(3, 6).map((l) => l.trim().replace(/^at /, '').replace(/https?:\/\/[^/]*\//, '')).join(' < '); lean.who[w] = (lean.who[w] || 0) + 1 }
 // a = what holds the list as `array`; read(list) fills an empty list of the same kind and size again
-function free(a, read) {
-  const A = a.array, C = A.constructor, n = A.length, size = A.byteLength, was = CHECK ? sum(A) : 0; lean.freed++; lean.mb += size / 1e6
-  const keep = (v) => { away.delete(a); Object.defineProperty(a, 'array', { value: v, writable: true, configurable: true, enumerable: true }) }; away.set(a, { read, C, n })
-  Object.defineProperty(a, 'array', { configurable: true, enumerable: true, set: keep, get() { const t = performance.now(), o = new C(n); try { read(o) } catch (e) { lean.lost++; console.warn('[lean]', e.message) } if (CHECK && sum(o) !== was) lean.bad++; keep(o); note(size, performance.now() - t); if (lent !== null) lent.push(() => free(a, read)); return o } })
+function free(a, read, key = 'array') {
+  const A = a[key], C = A.constructor, n = A.length, size = A.byteLength, was = CHECK ? sum(A) : 0; lean.freed++; lean.mb += size / 1e6
+  const keep = (v) => { away.delete(a); Object.defineProperty(a, key, { value: v, writable: true, configurable: true, enumerable: true }) }; away.set(a, { read, C, n })
+  Object.defineProperty(a, key, { configurable: true, enumerable: true, set: keep, get() { const t = performance.now(), o = new C(n); try { read(o) } catch (e) { lean.lost++; console.warn('[lean]', e.message) } if (CHECK && sum(o) !== was) lean.bad++; keep(o); note(size, performance.now() - t); if (lent !== null) lent.push(() => free(a, read, key)); return o } })
 }
 const fromBuffer = (gl, b) => Object.assign((o) => { if (!gl.isBuffer(b)) throw new Error('the list is gone'); gl.bindBuffer(gl.COPY_READ_BUFFER, b); gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, o); gl.bindBuffer(gl.COPY_READ_BUFFER, null) }, {
   // (a list that tells the order of the corners may only be copied into a buffer of the same kind; the buffer gets its kind where it is bound first, and that place belongs to the present vertex array: so none is bound meanwhile)
@@ -32,11 +33,13 @@ const fromBuffer = (gl, b) => Object.assign((o) => { if (!gl.isBuffer(b)) throw 
 lean.add = (a, b, gl) => { if (ON && a.stays !== true && a.array.byteLength > SMALL) { newest.set(a, b); list.push({ a, v: a.version, t: performance.now(), read: fromBuffer(gl, b), ok: () => newest.get(a) === b }) } }
 // speed-one.js: the records of a building lie in the big store; ok() = they still do
 lean.stored = (a, read, ok) => { if (ON && a.array.byteLength > SMALL) list.push({ a, v: a.version, t: performance.now(), read, ok }) }
+// speed-one.js: a small table of light.js lies in the one big picture on the card. later() = more will be written into it
+lean.table = (p, read, ok) => { if (ON && cut('tables')) list.push({ a: p, o: p.image, key: 'data', v: p.version, t: performance.now(), read, ok, later: () => p.image.open === true }) }
 // a picture made of numbers that is sent once
 lean.picture = (t) => { if (!ON) return t; t.onUpdate = () => { t.onUpdate = null; const s = t.source, d = s.data; if (d && d.data) { lean.freed++; lean.mb += d.data.byteLength / 1e6; s.data = { ...d, data: null } } }; return t }
 if (ON) {
   globalThis.__lean = lean
-  setInterval(() => { const now = performance.now(), next = []; let n = 0; for (const e of list) { if (now - e.t < WAIT || n > 300) next.push(e); else if (e.a.version === e.v && (e.ok === null || e.ok())) { free(e.a, e.read); n++ } } list = next }, 1000)
+  setInterval(() => { const now = performance.now(), next = []; let n = 0; for (const e of list) { if (e.a.awaited === true || now - e.t < WAIT || n > 300 || e.later !== undefined && e.a.version === e.v && e.later()) next.push(e); else if (e.a.version === e.v && (e.ok === null || e.ok())) { free(e.o || e.a, e.read, e.key); n++ } } list = next }, 1000)
   // The card gave up (too little memory, a new driver, the lid was closed): one line says so, and the page starts again as soon as the card is back, or after a few seconds. Twice within ten minutes = this city is too much for it: the light one (look=plain, best.js)
   let gone = false; const KEY = 'v2-card-lost', again = () => { if (gone === 'left') return; gone = 'left'; const now = Date.now(); let last = 0; try { last = +(localStorage.getItem(KEY) || 0) } catch {} try { last = Math.max(last, +(history.state?.lost || 0)) } catch {} const twice = now - last < 6e5   // (kept in two places: where a browser stores nothing, the page would start again for ever)
     try { localStorage.setItem(KEY, String(now)) } catch {} try { history.replaceState({ ...history.state, lost: now }, '') } catch {}

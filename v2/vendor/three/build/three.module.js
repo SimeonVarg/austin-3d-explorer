@@ -1974,6 +1974,9 @@ function WebGLBindingStates( gl, attributes ) {
 						const data = geometryAttribute.data;
 						const stride = data.stride;
 						const offset = geometryAttribute.offset;
+						// (opus/slim.js sets __four, only for Direct3D 11) three small numbers and one empty place, read as three: Chrome makes a second list of four from it and keeps both in the memory of
+						// the computer. Read as four it takes the list as it is. A vec3 in the program gets the same three numbers.
+						const four = globalThis.__four === true && size === 3 && stride === 4 && offset === 0 && normalized === true && programAttribute.type === 35665 && Number.isInteger( data.count ) && bytesPerElement < 4;
 
 						if ( data.isInstancedInterleavedBuffer ) {
 
@@ -2005,7 +2008,7 @@ function WebGLBindingStates( gl, attributes ) {
 
 							vertexAttribPointer(
 								programAttribute.location + i,
-								size / programAttribute.locationSize,
+								four ? 4 : size / programAttribute.locationSize,
 								type,
 								normalized,
 								stride * bytesPerElement,
@@ -9362,7 +9365,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					} else {
 
-						shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y );
+						shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y, { format: RedFormat } ); // (v2, 28 Dec: only the depth is read; one byte a dot, not four: 50 MB. Without any colour picture the card driver would build its programs again)
 						shadow.map.depthTexture = new DepthTexture( _shadowMapSize.x, _shadowMapSize.y, UnsignedIntType );
 
 					}
@@ -13324,7 +13327,9 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 		if ( renderTarget.depthBuffer ) {
 
-			setupDepthRenderbuffer( renderTarget );
+			// (v2, 28 Dec) A smoothed picture has a depth of its own; the plain copy needs one only if that depth is copied out too
+			if ( renderTarget.samples > 0 && renderTarget.resolveDepthBuffer === false && renderTarget.depthTexture === null && useMultisampledRTT( renderTarget ) === false ) renderTargetProperties.__boundDepthTexture = null;
+			else setupDepthRenderbuffer( renderTarget );
 
 		}
 

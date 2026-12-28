@@ -58,6 +58,7 @@ import { brickMipChain, BRICK_MIPS } from './brick-mips.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { LOOK, BRICK_MIPS_SLUGS, fastPart } from './look.js';
 import { light, reachAll, everywhere } from './opus/light.js';
+import { slim } from './opus/slim.js';
 import { BAKE, blockFile, openBlock } from './opus/bake.js';
 
 const PQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -713,6 +714,7 @@ export class TileStreamer {
         if (ROOFS && level !== 'far' && !s.def.shape) { await roofs(obj, s.def, mapping); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } for (const o of kinds) if (/wall|hand/.test(o.userData.kind)) roofNone(o, o.userData.kind === 'hand'); }   // (Opus: real roofs, opus/roofs.js)
         if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
         await light(THREE, obj, s.def); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // the photo-made buildings, small on the graphics card; the shorter lists of the others (opus/light.js)
+        await slim(obj); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // (opus/slim.js: shorter lists for the card)
         at('page'); const g = between(); if (g) { await g; if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
         at('gap'); this.stats.loaded++;
         const first = !s.full && !s.far;

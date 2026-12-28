@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { ONE_TILE } from './onetile.js';
 import { ahead, took, placesOf, numbersOf } from './parts.js';
 import { GLASS_REAL } from '../glass.js';
+import { numbers } from './letgo.js';
 const Q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 export const OPUS = Q.get('opus') === '1' && Q.get('towers') !== '0';
 const DIR = new URL('./', import.meta.url).href;
@@ -32,7 +33,7 @@ export function towersData() {
   Promise.all([pixels('towers-city.webp'), pixels('towers-high.webp')]).then(([a, h]) => {
     const d = new Uint8Array(a.data.buffer); for (let i = 0; i < d.length; i += 4) d[i + 3] = h.data[i];
     const t = new THREE.DataTexture(d, a.width, a.height); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = true; t.needsUpdate = true; U.twCity.value = t; U.twOn.value = 1; window.__v2?.redraw?.();
+    t.generateMipmaps = true; t.needsUpdate = true; U.twCity.value = numbers(t); U.twOn.value = 1; window.__v2?.redraw?.();
   }).catch((e) => console.warn('[towers] city map', e.message));
   return asked = (globalThis.__soon || fetch)(DIR + 'towers.json').then((r) => r.json()).then((j) => (DATA = j)).catch((e) => { console.warn('[towers]', e.message); return DATA = { g: {} }; });
 }
@@ -379,14 +380,16 @@ let SKIN = null, skinAsked = false, waiting = [];   // (blocks with measured col
 const fnv = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 export function towerSkins(city) {
   if (!OPUS) return;
-  waiting = city.buildings.slice(); if (SKIN) return dress();
+  waiting = city.buildings.slice(); if (SKIN) return dress(); hold(true);
   if (skinAsked) return; skinAsked = true;
   fetch(DIR + 'towers-far.bin').then((r) => r.arrayBuffer()).then((b) => {
     const d = new DataView(b), n = b.byteLength >> 4, at = new Map(), like = [[], [], [], []];
     for (let i = 0; i < n; i++) { at.set(d.getUint32(i * 16, true), i); like[d.getUint8(i * 16 + 15)].push(i); }
     SKIN = { b: new Uint8Array(b), at, like }; dress(); window.__v2?.redraw?.();
-  }).catch((e) => console.warn('[towers] far skins', e.message));
+  }).catch((e) => { hold(false); console.warn('[towers] far skins', e.message); });
 }
+// (opus/lean.js: the lists that dress reads stay in the page until the skins are here, or do not come)
+const hold = (on) => { for (const rec of waiting) for (const k of ['fac', 'color', 'normal']) { const a = rec.mesh.geometry.attributes[k]; if (a) a.awaited = on; } };
 function dress() {
   const done = new Set(), D = SKIN.b;
   for (const rec of waiting) {
@@ -423,7 +426,7 @@ function dress() {
     done.add(g);
   }
   for (const g of done) for (const a of ['twS', 'twG', 'fac', 'color']) g.attributes[a].needsUpdate = true;
-  waiting = [];
+  hold(false); waiting = [];
 }
 // after main.js facadeShader(sh): the building's own windows and glass in the same filtered pattern
 export function towerFar(sh) {

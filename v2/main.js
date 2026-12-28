@@ -616,11 +616,16 @@ function skyIn(wait = false) {
   if (waitless.missed === n) { skyDue = null; dirty = true; timings.sky = Math.round(performance.now()); }
   return skyDue === null;
 }
+let envRt = null;   // the target that holds the present one
 function envFrom(mat) {
   const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), mat));
   const n = waitless ? waitless.missed : 0, rt = pmrem.fromScene(s, 0, 1, 1000);
   if (waitless && SKY_ROUGH) skyDue = waitless.missed !== n ? rt : null;
   mat.dispose();
+  envRt = rt;
+  // (28 Dec: from now on it is only read. The depth that its six sides were drawn with goes back to the card)
+  if (skyDue === null) { const gl = renderer.getContext(), p = renderer.properties.get(rt), now = renderer.getRenderTarget();
+    if (now === null && p.__webglDepthbuffer) { renderer.state.bindFramebuffer(gl.FRAMEBUFFER, p.__webglFramebuffer); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, null); gl.deleteRenderbuffer(p.__webglDepthbuffer); p.__webglDepthbuffer = undefined; rt.depthBuffer = false; renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null); } }
   return rt.texture;
 }
 // What lights a surface and what a surface MIRRORS are two different skies in the old app's light (city-sky.js: "two different
@@ -927,7 +932,7 @@ function applyMoment(spec) {
   if(R && dome.material.uniforms.v2Day)dome.material.uniforms.v2Day=daylightAmount;
   HR.hourHaze(THREE, M, skyAtM, domeScale.map((v) => v * seen * skyBoost)); if (HR.HAZE_NUM) renderer.hazeNumbers = HR.hazeNumbers; HR.hourDome(dome.material);
   old.dispose();
-  if (scene.environment) scene.environment.dispose();
+  if (scene.environment) { scene.environment.dispose(); envRt?.dispose(); }   // (28 Dec: the picture belongs to a target; only the target gives it back to the card)
   scene.environment = envFrom(HR.hourMirror(mat(mirrorScale, groundMirror, 0), mirrorScale));
   const sh = new THREE.SphericalHarmonics3(), basis = new Array(9).fill(0), v = new THREE.Vector3(), add = new THREE.Vector3();
   dirs.forEach((d, k) => {
@@ -937,7 +942,7 @@ function applyMoment(spec) {
     add.set(Math.max(0, L[0] - Mi[0]), Math.max(0, L[1] - Mi[1]), Math.max(0, L[2] - Mi[2]));
     for (let b = 0; b < 9; b++) sh.coefficients[b].addScaledVector(add, basis[b] * d[3]);
   });
-  diffuseProbe.sh.copy(sh); if (lens && OPUS_LOOK) diffuseProbe.intensity = 1 + (OPUS_GRADE.SKY_FILL - 1) * THREE.MathUtils.smoothstep(M.el, 2, 14);
+  diffuseProbe.sh.copy(sh); if (lens && OPUS_LOOK) diffuseProbe.intensity = (1 + (OPUS_GRADE.SKY_FILL - 1) * THREE.MathUtils.smoothstep(M.el, 2, 14)) * HR.nightOpen(M.el);
   renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure * (lens ? .645 * (OPUS_LOOK ? OPUS_GRADE.EXPOSURE : 1.) : 1.);
   sun.shadow.needsUpdate = true;   // (the caller redraws: at load the frame loop is not set up yet)
   return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, groundEB, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
@@ -1124,7 +1129,7 @@ function bakeGroundLit() {
   if (!GROUND_LIT || !sun.shadow.map || !sun.shadow.map.depthTexture) return;
   const K = Math.max(1, LOOK.MOMENT.GROUND_LIT_DOWN | 0), n = Math.max(1, Math.round(SHADOW_SIZE / K));
   if (!groundLit.rt) {
-    groundLit.rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: groundRadius?THREE.LinearMipmapLinearFilter:THREE.LinearFilter,
+    groundLit.rt = new THREE.WebGLRenderTarget(n, n, { format: THREE.RedFormat, depthBuffer: false, minFilter: groundRadius?THREE.LinearMipmapLinearFilter:THREE.LinearFilter,
       magFilter: THREE.LinearFilter, generateMipmaps: groundRadius });
     groundLit.rt.texture.name = 'v2 ground lit';
     const mat = new THREE.ShaderMaterial({
@@ -1647,9 +1652,9 @@ function coverDone(data) {
   coverStats.tiles++; coverStats.ids += extra.length; coverStats.workerMs += ms || 0;
   for (const c of under) for (const e of field.byId.get(c.id) || []) coverTop.set(e, { top: c.top, id: c.id });
   if (raster) {                                             // the model's heights, for the names (modelHeightAt)
-    const R = { ...raster, s, obj: J.obj }, G = MODEL_GRID_M;
+    const R = { ...raster, s, uid: J.obj.uuid }, G = MODEL_GRID_M;   // (its number, not the model itself: a dropped model stayed in memory for as long as nothing new came into the same 256 m square)
     for (let i = Math.floor(R.x0 / G); i <= Math.floor((R.x0 + R.nx * R.C) / G); i++) for (let j = Math.floor(R.z0 / G); j <= Math.floor((R.z0 + R.nz * R.C) / G); j++) {
-      const k = i * 65536 + j, l = (modelGrid.get(k) || []).filter((r) => r.s.obj === r.obj); l.push(R);
+      const k = i * 65536 + j, l = (modelGrid.get(k) || []).filter((r) => r.s.obj?.uuid === r.uid); l.push(R);
       l.max = Math.max(...l.map((r) => r.top ??= r.h.reduce((m, v) => (v > m ? v : m), 0))); modelGrid.set(k, l);
     }
   }
@@ -1667,7 +1672,7 @@ function modelHeightAt(x, z, above = 0) {
   if (!l || !(l.max > above)) return 0;                     // nothing in this 256 m square that tall: the cheap answer
   let top = 0;
   for (const R of l) {
-    if (R.s.obj !== R.obj || !R.obj.parent) continue;       // dropped, or not swapped in yet
+    if (R.s.obj?.uuid !== R.uid || !R.s.obj.parent) continue;       // dropped, or not swapped in yet
     const i = Math.floor((x - R.x0) / R.C), j = Math.floor((z - R.z0) / R.C);
     if (i >= 0 && j >= 0 && i < R.nx && j < R.nz && R.h[j * R.nx + i] > top) top = R.h[j * R.nx + i];
   }
