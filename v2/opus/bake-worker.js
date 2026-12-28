@@ -7,11 +7,13 @@ import { rules, finish, panesOf, spread } from './walls-rules.js';
 import { analyseMid } from './walls-mid-data.js';
 import { buildRoofs, transfers } from './roofs-core.js';
 import { pack, FEWER, CUT } from './light.js';
-import { work as parts } from './parts.js';
+import { work as parts, rest as partsRest } from './parts.js';
+import { before } from './tidy.js';
 import { opened } from './n1.js';
 import { midJob, wallJob, wallLay, clayMarks, paletteOf, shortLists, openGlb } from './bake-lists.js';
 import { crowns, stems } from './bake-trees.js';
-const stops = new Map(); let mesh = null;
+import { busy, weigh, tidy } from './tidy.js';
+const stops = new Map(); let mesh = null; before.push(partsRest);
 const ops = {
   async file({ url, buf, zip, dec, no }, go) {
     if (!buf) { const c = new AbortController(); stops.set(no, c); try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(url + ' ' + r.status); buf = await r.arrayBuffer(); } finally { stops.delete(no); } }
@@ -49,7 +51,8 @@ const ops = {
 };
 onmessage = async ({ data: { no, op, job, lent, stop } }) => {
   if (stop) { stops.get(stop)?.abort(); return; }
-  const go = [], t0 = performance.now(); let out = null, error = null;
+  busy(); const go = [], t0 = performance.now(); let out = null, error = null;
   try { if (op === 'file') job.no = no; out = await ops[op](job, go); } catch (e) { error = e?.name === 'AbortError' ? 'AbortError' : String(e?.stack || e); go.length = 0; }
-  try { postMessage({ no, out, back: lent, error, ms: performance.now() - t0 }, [...new Set([...(lent || []), ...go])]); } catch (e) { postMessage({ no, out: null, back: lent, error: String(e) }, lent || []); }
+  weigh(lent, go); try { postMessage({ no, out, back: lent, error, ms: performance.now() - t0 }, [...new Set([...(lent || []), ...go])]); } catch (e) { postMessage({ no, out: null, back: lent, error: String(e) }, lent || []); }
+  tidy();   // (nothing to do for a while: the garbage goes)
 };

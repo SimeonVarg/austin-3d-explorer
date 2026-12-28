@@ -4,6 +4,7 @@
 //   street-things.bin   header length, JSON { types: { name: count }, spans, drops }, then byte planes per type
 // One InstancedMesh per type, filled with what stands near the camera only; everything shrinks away before its limit, so nothing pops.
 import { STREET } from './street-base.js';
+import { onDeck } from './on-deck.js';
 const DIR = new URL('./', import.meta.url).href;
 const rgb = (r, g, b) => [r, g, b];
 const C = { black: rgb(.018, .019, .021), iron: rgb(.055, .056, .058), steel: rgb(.30, .31, .32), galv: rgb(.24, .25, .255), grey: rgb(.13, .135, .14), wood: rgb(.135, .088, .052), pole: rgb(.115, .088, .065), concrete: rgb(.24, .225, .20), soil: rgb(.030, .022, .015), rubber: rgb(.012, .012, .013), white: rgb(.52, .52, .50), blue: rgb(.022, .060, .165), red: rgb(.26, .026, .020), glass: rgb(.03, .045, .055), leaf: rgb(.036, .062, .019), board: rgb(.150, .105, .068) };
@@ -125,19 +126,20 @@ export function installStreetThings({ THREE, scene, camera, redraw, file = 'stre
   const S = 64, sets = []; let wires = null, wireGeo = null, ready = false, last = '';
   const cellKey = (x, z) => Math.floor(x / S) * 4096 + Math.floor(z / S);
   function add(name, X, Z, Y, V, n) {
+    let up = null; for (let i = 0; i < n; i++) { const d = onDeck(X[i], Z[i]); if (!d) continue; if (d.length < 3) { X[i] = 1e6; continue } (up ||= new Float32Array(n))[i] = d[2]; if (d.length > 3) { X[i] = d[3]; Z[i] = d[4]; } }   // on a raised road deck
     const M = MODELS[name]; if (!M || !n) return; const k = kit(THREE); M.make(k, THREE); const geo = k.done(), cells = new Map();
     for (let i = 0; i < n; i++) { const c = cellKey(X[i], Z[i]); let a = cells.get(c); if (!a) cells.set(c, a = []); a.push(i); }
     let cap = 0; for (const [c] of cells) { const cx = Math.floor(c / 4096), cz = c - cx * 4096, r = Math.ceil(M.R / S); if ((cx + cz) % 2) continue; let t = 0; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) t += cells.get((cx + a) * 4096 + cz + b)?.length || 0; cap = Math.max(cap, t); }
     cap = Math.min(n, Math.ceil(cap * 1.35) + 24); const mesh = new THREE.InstancedMesh(geo, material(THREE, !!M.flat, M.R), cap), at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     at.setUsage(THREE.DynamicDrawUsage); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aT', at); mesh.count = 0; mesh.frustumCulled = false; mesh.name = 'opus ' + name; mesh.castShadow = !!M.cast; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; root.add(mesh);
-    sets.push({ M, X, Z, Y, V, cells, mesh, at, cap, tris: geo.index.count / 3, name });
+    sets.push({ M, X, Z, Y, V, up, cells, mesh, at, cap, tris: geo.index.count / 3, name });
   }
   function fill(s, cx, cy, cz) {
     const R = s.M.R, R2 = R * R, r = Math.ceil(R / S), a0 = Math.floor(cx / S), b0 = Math.floor(cz / S), e = s.mesh.instanceMatrix.array, t = s.at.array, T = s.M.tints, sc = s.M.scale; let n = 0;
     if (cy < R) for (let a = a0 - r; a <= a0 + r; a++) for (let b = b0 - r; b <= b0 + r; b++) { const list = s.cells.get(a * 4096 + b); if (!list) continue;
       for (const i of list) { const x = s.X[i], z = s.Z[i], d = (x - cx) ** 2 + (z - cz) ** 2 + cy * cy; if (d > R2 || n >= s.cap) continue;
         const v = s.V[i], y = s.Y[i], k = sc ? sc[0] + (sc[1] - sc[0]) * ((v * 37 % 256) / 255) : 1, c = Math.cos(y) * k, q = Math.sin(y) * k, o = n * 16, u = T[v % T.length], w = .86 + .28 * ((v * 91 % 256) / 255);
-        e[o] = c; e[o + 1] = 0; e[o + 2] = -q; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = k; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = q; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0; e[o + 12] = x; e[o + 13] = 0; e[o + 14] = z; e[o + 15] = 1;
+        e[o] = c; e[o + 1] = 0; e[o + 2] = -q; e[o + 3] = 0; e[o + 4] = 0; e[o + 5] = k; e[o + 6] = 0; e[o + 7] = 0; e[o + 8] = q; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0; e[o + 12] = x; e[o + 13] = s.up ? s.up[i] : 0; e[o + 14] = z; e[o + 15] = 1;
         t[n * 4] = u[0] * w; t[n * 4 + 1] = u[1] * w; t[n * 4 + 2] = u[2] * w; t[n * 4 + 3] = v / 256; n++; } }
     s.mesh.count = n; s.mesh.visible = n > 0; if (n) { s.mesh.instanceMatrix.clearUpdateRanges(); s.mesh.instanceMatrix.addUpdateRange(0, n * 16); s.mesh.instanceMatrix.needsUpdate = true; s.at.clearUpdateRanges(); s.at.addUpdateRange(0, n * 4); s.at.needsUpdate = true; }
   }

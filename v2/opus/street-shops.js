@@ -5,6 +5,7 @@
 //   street-shops.json   [x0, z0, x1, z1, outward side, height cm, seed, kind (0 shop, 1 lobby, 2 signs only), wall colour rgb, names]
 // Fronts are merged per 128 m cell (one opaque mesh, one glass mesh, one sign mesh) and live only within REACH of the camera.
 import { STREET, NOISE } from './street-base.js';
+import { drawnOnce } from './letgo.js';
 const DIR = new URL('./', import.meta.url).href, CELL = 128, REACH = 420, TOP = 330;
 const INK = { black: [.020, .021, .023], bronze: [.045, .035, .027], steel: [.20, .205, .21], white: [.46, .455, .43], green: [.024, .062, .044], navy: [.022, .038, .082], red: [.17, .026, .020], teal: [.025, .085, .088], ochre: [.26, .145, .035], wood: [.140, .082, .044], stone: [.26, .24, .205], brick: [.155, .058, .036], brown: [.105, .056, .034], buff: [.255, .175, .105], char: [.050, .050, .052], cream: [.40, .36, .28] };
 const pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
@@ -141,7 +142,7 @@ function build(THREE, fronts, MAT) {
       const asp = tw / (RH - 4), a0 = (cx + cw / 2 - tw / 2) / W, a1 = (cx + cw / 2 + tw / 2) / W, b1 = 1 - (cy + 2) / h, b0 = 1 - (cy + RH - 2) / h, q = (P, n, r) => { const o = B.p.length / 3; for (const v of P) { B.p.push(...v); B.n.push(...n); B.i.push(...s.ink); } B.u.push(...(r ? [a1, b0, a0, b0, a0, b1, a1, b1] : [a0, b0, a1, b0, a1, b1, a0, b1])); B.x.push(o, o + 1, o + 2, o, o + 2, o + 3); };
       if (!s.blade) { let hh = s.y1 - s.y0, ww = hh * asp; const mx = s.u1 - s.u0; if (ww > mx) { hh *= mx / ww; ww = mx; } ww = Math.min(ww, mx); const m = (s.u0 + s.u1) / 2, y = (s.y0 + s.y1) / 2, flip = (s.T3[0] * s.N3[2] - s.T3[2] * s.N3[0]) < 0; q([s.at(m - ww / 2, y - hh / 2, s.o), s.at(m + ww / 2, y - hh / 2, s.o), s.at(m + ww / 2, y + hh / 2, s.o), s.at(m - ww / 2, y + hh / 2, s.o)], s.N3, flip); }
       else { const l = s.o - s.u1; let hh = s.y1 - s.y0, ww = hh * asp; if (ww > l) { hh *= l / ww; ww = l; } const m = (s.o + s.u1) / 2 , y = (s.y0 + s.y1) / 2; for (const d of [-1, 1]) { const n = [s.T3[0] * d, 0, s.T3[2] * d], P = [s.at(s.u0 + d * .040, y - hh / 2, m - ww / 2), s.at(s.u0 + d * .040, y - hh / 2, m + ww / 2), s.at(s.u0 + d * .040, y + hh / 2, m + ww / 2), s.at(s.u0 + d * .040, y + hh / 2, m - ww / 2)]; const e = [P[1][0] - P[0][0], P[1][2] - P[0][2]]; q(P, n, (e[0] * n[2] - e[1] * n[0]) < 0); } } });
-    const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; const mt = MAT.sign(); mt.map = t; mt.side = THREE.DoubleSide; const m = new THREE.Mesh(geo(B, [['uv', B.u, 2], ['aInk', B.i, 3]]), mt); m.name = 'opus shop signs'; m.receiveShadow = true; m.renderOrder = 1.2; out.push(m); }
+    const t = drawnOnce(new THREE.CanvasTexture(cv)); t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; const mt = MAT.sign(); mt.map = t; mt.side = THREE.DoubleSide; const m = new THREE.Mesh(geo(B, [['uv', B.u, 2], ['aInk', B.i, 3]]), mt); m.name = 'opus shop signs'; m.receiveShadow = true; m.renderOrder = 1.2; out.push(m); }
   return out;
 }
 

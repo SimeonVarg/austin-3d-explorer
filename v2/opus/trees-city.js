@@ -1,4 +1,5 @@
 import { bring } from './again.js';
+import { numbers } from './letgo.js';
 // The city's trees, all of them (Claude Opus 5.6). Only with ?opus=1. Hooks: trees.js (the list) and trees-real.js (the drawing).
 //
 // WHERE: opus/trees-city.bin = trees learned from the aerial photo and the City's canopy survey, planted only where the canopy is and
@@ -170,6 +171,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   const file = await cityFile(), nF = FORMS.length, spI = Object.fromEntries(speciesNames.map((s, i) => [s, i]));
   // ── pack every tree into 8 bytes, squares in a row, large crowns first ──
   const ready = await packAway({ rows, groups, roadside, file, nF });   // (?bake=1: made in a worker; null = here)
+  if (ready) fileP = null;   // (28 Dec: nobody reads the file again, its places are packed in `ready`: 18 MB. Whoever should ask after all gets it from the store of the browser)
   let N = file.n; for (const r of rows) N += r.length;
   const A = ready ? ready.A : new Uint32Array(N), B = ready ? ready.B : new Uint32Array(N), LIFT = new Uint8Array(ready ? 0 : N); let k = 0;
   const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf, ready ? null : file.pit);   // leaves start about 3 m up; junipers and hedges keep their low branches
@@ -194,7 +196,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   await step(); const TW = 2048, TH = Math.ceil(N / TW), data = ready ? ready.data : new Uint32Array(TW * TH * 2), lift = ready ? ready.lift : new Uint8Array(N);
   if (!ready) { const at = start.slice(); for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); const j = at[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127)]++; data[j * 2] = A[i]; data[j * 2 + 1] = B[i]; lift[j] = LIFT[i]; } }
   await step(); if (!ready) for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); A[i] = data[i * 2]; B[i] = data[i * 2 + 1]; }
-  const trees = new THREE.DataTexture(data, TW, TH, THREE.RGIntegerFormat, THREE.UnsignedIntType); trees.internalFormat = 'RG32UI'; trees.minFilter = trees.magFilter = THREE.NearestFilter; trees.generateMipmaps = false; trees.unpackAlignment = 4; trees.needsUpdate = true;
+  const trees = new THREE.DataTexture(data, TW, TH, THREE.RGIntegerFormat, THREE.UnsignedIntType); trees.internalFormat = 'RG32UI'; trees.minFilter = trees.magFilter = THREE.NearestFilter; trees.generateMipmaps = false; trees.unpackAlignment = 4; trees.needsUpdate = true; numbers(trees);
 
   // ── forms: sizes ──
   const forms = FORMS.map((f) => {

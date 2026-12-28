@@ -134,9 +134,9 @@ function middles(P, S, sw, so, R, n, unit) { const A = new Float32Array(n * 4); 
 const WIDE = 256, PAGE = 256                                              // texels
 let page = null
 function room(THREE, data, rows) {                                        // -> { tex, row }: where these rows now lie
-  if (!page || page.row + rows > page.high) { const high = Math.max(PAGE, rows), tex = new THREE.DataTexture(new Uint8Array(WIDE * high * 4), WIDE, high); page = { tex, high, row: 0, users: 0 }; stats.table += WIDE * high * 4 }
+  if (!page || page.row + rows > page.high) { const high = Math.max(PAGE, rows), tex = new THREE.DataTexture(new Uint8Array(WIDE * high * 4), WIDE, high); if (page) page.tex.image.open = false; tex.image.open = true; page = { tex, high, row: 0, users: 0 }; stats.table += WIDE * high * 4 }
   const p = page, row = p.row; p.tex.image.data.set(raw(data), row * WIDE * 4); p.row += rows; p.users++; p.tex.needsUpdate = true
-  return { tex: p.tex, row, free: () => { if (--p.users) return; p.tex.dispose(); stats.table -= WIDE * p.high * 4; if (page === p) page = null } }
+  return { tex: p.tex, row, free: () => { if (--p.users) return; p.tex.dispose(); stats.table -= WIDE * p.high * 4; if (page === p) { page = null; p.tex.image.open = false } } }
 }
 // a list of different rows of m words: put() gives the number of the row that is in `now`
 function different(m) {
@@ -286,6 +286,7 @@ async function shorter(THREE, o) { const g = o.geometry, ix = g?.index, p = g?.a
 export function which(F, k, flat, x, y, z) { let s = flat; if (!(s > 0)) { const i = F.box.min, a = F.box.max, dx = Math.max(i.x - x, 0, x - a.x), dy = Math.max(i.y - y, 0, y - a.y), dz = Math.max(i.z - z, 0, z - a.z); s = k / Math.max(.5, Math.sqrt(dx * dx + dy * dy + dz * dz)) }
   let r = null; for (const l of F.L) if (s <= l.k) r = l; else break; return r }
 export async function light(THREE, obj, def) {
+  globalThis.__partsDone?.(obj)   // (opus/parts.js; this file imports nothing)
   if (LIGHT && !def.shape) return fewer(THREE, obj, def)
   if (!LIGHT || !def.shape) return
   const t0 = performance.now(), list = []; obj.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.geometry.isInstancedBufferGeometry && o.material.name !== 'cap') list.push(o) })
@@ -293,7 +294,9 @@ export async function light(THREE, obj, def) {
   obj.updateMatrixWorld(true)
   // One trip to the worker per detailed model. Interleaved lists can
   // share a buffer, so transfer all the parts together, never concurrently.
-  const packed = new Map()
+  // (28 Dec) An answer is TAKEN OUT of this list, not only read: the clicks' function of each mesh (o.raycast below) keeps everything that a function in here has in its hands for as long as the building stands,
+  // so all lists the worker had answered stayed in the page, sent or not: 970 of 1780 MB after four places.
+  const packed = new Map(), taken = (o) => { const p = packed.get(o); packed.delete(o); return p }
   if (bake() && Q.get('packtogether') !== '0') {
     const meshes = list.filter(o => !Array.isArray(o.material) && users.get(o.material) === 1 && o.geometry.index?.count)
     if (meshes.length > 1) {
@@ -308,7 +311,7 @@ export async function light(THREE, obj, def) {
     }
   }
   for (const o of list) { const g = o.geometry, was = bytesOf(g); stats.before += was; stats.meshes++
-    const p = Array.isArray(o.material) || users.get(o.material) > 1 ? { no: 'shared material' } : packed.get(o) || await one(g, o, obj); { const w = rest(); if (w) await w }
+    const p = Array.isArray(o.material) || users.get(o.material) > 1 ? { no: 'shared material' } : taken(o) || await one(g, o, obj); { const w = rest(); if (w) await w }
     if (p.no) { stats.kept.push(def.id + ' ' + o.name + ': ' + p.no); stats.after += was; continue }
     const G = new THREE.InstancedBufferGeometry(), n = p.n, set = (B, name, size, at, norm) => G.setAttribute(name, new THREE.InterleavedBufferAttribute(B, size, at, norm)), many = (A, w) => new THREE.InstancedInterleavedBuffer(A, w), table = room(THREE, p.T, p.rows); place(p, table.row)
     G.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3]), 1)); G.setAttribute('qK', new THREE.BufferAttribute(new Float32Array([0, 1, 2, 3]), 1))

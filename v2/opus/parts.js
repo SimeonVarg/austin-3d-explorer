@@ -4,6 +4,7 @@
 // the piece has changed since it was sent, the page makes it itself. This file imports nothing: the worker has no import map.
 import { joinRooms } from './rooms.js';
 const KEEP = {}, tmp = (k, T, n) => { let a = KEEP[k]; if (!a || a.length < n) a = KEEP[k] = new T(Math.ceil(n * 1.3)); return a; };
+export const rest = () => { for (const k in KEEP) delete KEEP[k]; };   // (28 Dec, opus/tidy.js: this worker has nothing to do)
 function corners({ S, w, o, k, low, n }, e, P) {
   const [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15] = e;
   for (let i = 0, f = o, t = 0; i < n; i++, f += w, t += 3) { const x = Math.max(S[f] / k, low), y = Math.max(S[f + 1] / k, low), z = Math.max(S[f + 2] / k, low), d = 1 / (e3 * x + e7 * y + e11 * z + e15);
@@ -107,6 +108,7 @@ export const work = (list) => list.map((j) => make[j.kind](j));
 // ---- the page's side ----
 const Q = new URLSearchParams(globalThis.location?.search ?? ''), ON = Q.get('opus') === '1' && Q.get('parts') !== '0' && typeof Worker !== 'undefined' && typeof document !== 'undefined';
 export const parts = { sent: 0, used: 0, missed: 0, failed: 0 };
+if (ON && !/[?&]keep=[^&]*(leftovers|all)/.test(globalThis.location?.search ?? '')) globalThis.__partsDone = (obj) => partsDone(obj);
 const made = new WeakMap(), waits = new Map(); let worker = null, seq = 0;
 const raw = (a) => { const il = a.isInterleavedBufferAttribute; return { S: il ? a.data.array : a.array, w: il ? a.data.stride : a.itemSize, o: il ? a.offset : 0 }; };
 export const placesOf = (a) => { const r = raw(a), k = !a.normalized ? 1 : r.S instanceof Int16Array ? 32767 : 0; return k ? { ...r, k, low: a.normalized ? -1 : -Infinity, n: a.count } : null; };
@@ -124,6 +126,8 @@ export async function ahead(list, obj) {
     list.forEach((x, i) => { let m = made.get(x.g); if (!m) made.set(x.g, m = {}); m[x.job.kind] = { out: out[i], S: x.job.pos.S, ix: x.job.ix, e: x.job.e }; });
   } catch (e) { parts.failed++; console.warn('[parts]', e.message); }
 }
+// the block is ready: answers that nobody asked for go
+export const partsDone = (obj) => { obj.traverse((o) => { if (o.geometry) made.delete(o.geometry); }); };
 // the lists of this piece, if they were made from exactly these corners, triangles and place
 export function took(g, kind, e) {
   const m = made.get(g)?.[kind]; if (!m) return null; delete made.get(g)[kind];

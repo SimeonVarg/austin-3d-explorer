@@ -391,10 +391,13 @@ export function installFlow({ THREE, renderer, scene, camera, lensOf, dpr, water
     fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tKey; ${FAR(reversed)}
     void main() { vec2 k = vUv * 2.0 - 1.0; gl_FragColor = vec4(texture2D(tKey, vUv).rgb, 1.0 / (far1(k) * length(vec3(k, 1.0)))); }` })
   let turnOf = 0, faceOf = 0
+  // (28 Dec) Two pictures on the card are enough for the three rooms: that of the room in use, and that of the one that is made now. The third room gives its own away (67 MB). Only where the size is the same: slower cards have a sharp room of another size, and there a new picture would be made after every flight, so they keep three.
+  function takeOne(R) { const o = [rest1, ...way1].filter((Z) => Z !== R && Z !== use && Z.rt !== null), Z = o.find((Z) => Z.n === R.n); if (Z === undefined) return
+    R.rt = Z.rt; stats.roomGiven = (stats.roomGiven || 0) + 1; Z.rt = null; Z.ready = 0; if (Z === rest1) fill.all = 31 }
   // made from much lower than the shown camera: it saw walls and no roofs or streets behind them, and half of a turn is a smear. 24 Dec: one that the wheel had begun at 99 m was finished on the next flight, at 318 m, and took the place of a good one
   const under = (R) => R.at.y < FLOW.ROOM_LOW * view.V.y, none = (p) => !flies && use.ready !== 0 && use.at.y + FOLLOW.SKY < FLOW.ROOM_NONE * (p.y + FOLLOW.SKY)
   function startFace(f, R) { mk = R; const N = R.n; if (!lensFor.has(N)) lensFor.set(N, lensOf({ size: () => [N, N] }))
-    if (R.rt === null) { R.rt = new THREE.WebGLRenderTarget(N * 3, N * 2, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, magFilter: THREE.LinearFilter }) }
+    if (R.rt === null) takeOne(R); if (R.rt === null) { R.rt = new THREE.WebGLRenderTarget(N * 3, N * 2, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, magFilter: THREE.LinearFilter }) }
     const a = R.at; copy(P2, a); P2.roll = 0; P2.yaw = a.yaw - (f < 4 ? f * Math.PI / 2 : 0); P2.pitch = f === 4 ? -Math.PI / 2 : 0; toCamera(P2, kp, kq); tan = 1
     Object.assign(J, { face: f, lens: lensFor.get(N), W: N, H: N, SW: N, SH: N, x: 0, y: 0, fov: 90, aspect: 1, near: camera.near, far: camera.far }); lostAt = gone1(); t0 = performance.now(); parts = 0; stage = 'world'; hold = null; gate.open = true }
   function finishFace() { stage = ''; hold = null; gate.end(); const f = J.face, N = mk.n, L = J.lens; seen(side, camera.matrixWorld, keyProj); side.W = side.H = N; side.depth = L.full.depthTexture; put(copyMat.uniforms, side); copyMat.uniforms.tKey.value = L.done.texture; copyMat.uniformsNeedUpdate = true

@@ -645,6 +645,138 @@
    ],
    "lot": "bare earth in the ground picture"
   },
+  "atx-b550aeb2": {
+   "map_ids": [
+    "b550aeb2"
+   ],
+   "foot": [
+    [
+     -916.3,
+     -529.9
+    ],
+    [
+     -915.9,
+     -536.3
+    ],
+    [
+     -910.5,
+     -536.4
+    ],
+    [
+     -904.7,
+     -535.2
+    ],
+    [
+     -898.6,
+     -529.6
+    ],
+    [
+     -898.7,
+     -524.8
+    ],
+    [
+     -899.5,
+     -523.3
+    ],
+    [
+     -909.7,
+     -523.6
+    ],
+    [
+     -916.1,
+     -529.7
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): basketball court"
+   ],
+   "lot": "basketball court"
+  },
+  "atx-bb9be765": {
+   "map_ids": [
+    "bb9be765"
+   ],
+   "foot": [
+    [
+     -1067.6,
+     100
+    ],
+    [
+     -1062.8,
+     98.2
+    ],
+    [
+     -1052.4,
+     98
+    ],
+    [
+     -1047.8,
+     99.3
+    ],
+    [
+     -1047.3,
+     111.9
+    ],
+    [
+     -1066.9,
+     112.6
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): bare earth lot"
+   ],
+   "lot": "bare earth lot"
+  },
+  "new-e674414": {
+   "map_ids": [
+    "e674414"
+   ],
+   "foot": [
+    [
+     245.4,
+     -165.8
+    ],
+    [
+     247.8,
+     -191.8
+    ],
+    [
+     259.8,
+     -193.1
+    ],
+    [
+     261.9,
+     -192.8
+    ],
+    [
+     267.1,
+     -190
+    ],
+    [
+     264.8,
+     -164
+    ],
+    [
+     260,
+     -162.2
+    ],
+    [
+     256.9,
+     -162.4
+    ],
+    [
+     245.7,
+     -165.4
+    ]
+   ],
+   "why": "torn down before March 2025",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paved yard with benches between trees, east of the Painter lawns"
+   ],
+   "lot": "paved yard with benches between trees, east of the Painter lawns"
+  },
   "atx-3ca4ee27": {
    "map_ids": [
     "3ca4ee27"
@@ -2193,6 +2325,670 @@
    ],
    "lot": "grass"
   },
+  "plain-w382559470": {
+   "map_ids": [
+    "w382559470"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model 7-eleven-lamar",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of 7-eleven-lamar"
+  },
+  "plain-959c4ace-8006-41d8-af82-e85eeede9350": {
+   "map_ids": [
+    "959c4ace-8006-41d8-af82-e85eeede9350"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model almetris-duren-hall",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of almetris-duren-hall"
+  },
+  "plain-c486248": {
+   "map_ids": [
+    "c486248"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model avis-i35",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of avis-i35"
+  },
+  "new-c2b13406": {
+   "map_ids": [
+    "c2b13406"
+   ],
+   "foot": [
+    [
+     -329.7,
+     153.9
+    ],
+    [
+     -329.5,
+     152
+    ],
+    [
+     -328,
+     146.2
+    ],
+    [
+     -322.3,
+     146.7
+    ],
+    [
+     -321.5,
+     148.3
+    ],
+    [
+     -322.2,
+     154.7
+    ],
+    [
+     -322.5,
+     156
+    ],
+    [
+     -325.1,
+     156
+    ],
+    [
+     -328.3,
+     155.6
+    ]
+   ],
+   "why": "the same thing stands in the model baptist-education-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of baptist-education-building"
+  },
+  "plain-c593895": {
+   "map_ids": [
+    "c593895"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model dewitt-c-greer-state-highway-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of dewitt-c-greer-state-highway-building"
+  },
+  "new-e7ea5400": {
+   "map_ids": [
+    "e7ea5400"
+   ],
+   "foot": [
+    [
+     -509.1,
+     903.5
+    ],
+    [
+     -506.4,
+     895.1
+    ],
+    [
+     -505.1,
+     894.4
+    ],
+    [
+     -487.8,
+     899.9
+    ],
+    [
+     -487.1,
+     901.3
+    ],
+    [
+     -489.8,
+     909.7
+    ],
+    [
+     -491.1,
+     910.4
+    ],
+    [
+     -508.5,
+     904.8
+    ]
+   ],
+   "why": "the same thing stands in the model moonlight-place",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of moonlight-place"
+  },
+  "atx-19c52cf9": {
+   "map_ids": [
+    "19c52cf9"
+   ],
+   "foot": [
+    [
+     -418.5,
+     -837.9
+    ],
+    [
+     -415,
+     -878.2
+    ],
+    [
+     -409.8,
+     -877.9
+    ],
+    [
+     -409.3,
+     -862.7
+    ],
+    [
+     -410.2,
+     -852.2
+    ],
+    [
+     -413.1,
+     -837.4
+    ],
+    [
+     -418.3,
+     -837.7
+    ]
+   ],
+   "why": "the same thing stands in the model parapet-condominiums",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of parapet-condominiums"
+  },
+  "new-w328644619": {
+   "map_ids": [
+    "w328644619"
+   ],
+   "foot": [
+    [
+     216.5,
+     1696.7
+    ],
+    [
+     216.8,
+     1695.4
+    ],
+    [
+     217.7,
+     1692.3
+    ],
+    [
+     220.6,
+     1683
+    ],
+    [
+     222.6,
+     1676.8
+    ],
+    [
+     225.8,
+     1676.8
+    ],
+    [
+     229.3,
+     1677.8
+    ],
+    [
+     254.1,
+     1685.8
+    ],
+    [
+     257.6,
+     1686.9
+    ],
+    [
+     256.9,
+     1692
+    ],
+    [
+     254.8,
+     1698.2
+    ],
+    [
+     254.3,
+     1699.8
+    ],
+    [
+     252.2,
+     1705.9
+    ],
+    [
+     251.4,
+     1707.9
+    ]
+   ],
+   "why": "the same thing stands in the model red-river-1000-west",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of red-river-1000-west"
+  },
+  "plain-w379166282": {
+   "map_ids": [
+    "w379166282"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model rusk-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of rusk-building"
+  },
+  "plain-w381834360": {
+   "map_ids": [
+    "w381834360"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model sam-houston-state-office-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of sam-houston-state-office-building"
+  },
+  "plain-w381834452": {
+   "map_ids": [
+    "w381834452"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model sam-houston-state-office-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of sam-houston-state-office-building"
+  },
+  "plain-w381834455": {
+   "map_ids": [
+    "w381834455"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model sam-houston-state-office-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of sam-houston-state-office-building"
+  },
+  "new-5432d17c": {
+   "map_ids": [
+    "5432d17c"
+   ],
+   "foot": [
+    [
+     -512.3,
+     -939.8
+    ],
+    [
+     -506.3,
+     -940.1
+    ],
+    [
+     -505.2,
+     -937.3
+    ],
+    [
+     -505.4,
+     -933.7
+    ],
+    [
+     -511.3,
+     -932.8
+    ]
+   ],
+   "why": "the same thing stands in the model sandpiper-apartments",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of sandpiper-apartments"
+  },
+  "atx-ebb80e49": {
+   "map_ids": [
+    "ebb80e49"
+   ],
+   "foot": [
+    [
+     -562.2,
+     -238.6
+    ],
+    [
+     -560.6,
+     -255.8
+    ],
+    [
+     -559.7,
+     -256.6
+    ],
+    [
+     -533.2,
+     -254.5
+    ],
+    [
+     -532.4,
+     -253.5
+    ],
+    [
+     -533.6,
+     -236.1
+    ],
+    [
+     -534.6,
+     -235.3
+    ],
+    [
+     -546.6,
+     -235.6
+    ],
+    [
+     -549.6,
+     -235.9
+    ],
+    [
+     -561.2,
+     -237.5
+    ]
+   ],
+   "why": "the same thing stands in the model shell-wag-a-bag",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of shell-wag-a-bag"
+  },
+  "plain-w379166150": {
+   "map_ids": [
+    "w379166150"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model signature-gas",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of signature-gas"
+  },
+  "plain-7f8c845f-9f8c-45e3-b0d8-3b825cfd9157": {
+   "map_ids": [
+    "7f8c845f-9f8c-45e3-b0d8-3b825cfd9157"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model small-things-west-campus",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of small-things-west-campus"
+  },
+  "plain-c593810": {
+   "map_ids": [
+    "c593810"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model st-martins-lutheran",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of st-martins-lutheran"
+  },
+  "plain-c675964": {
+   "map_ids": [
+    "c675964"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model st-martins-lutheran",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of st-martins-lutheran"
+  },
+  "plain-w1243589077": {
+   "map_ids": [
+    "w1243589077"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model stratford-building",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of stratford-building"
+  },
+  "new-7d53fbdd": {
+   "map_ids": [
+    "7d53fbdd"
+   ],
+   "foot": [
+    [
+     578.7,
+     792.4
+    ],
+    [
+     579.3,
+     789.9
+    ],
+    [
+     580.5,
+     786.9
+    ],
+    [
+     587.5,
+     788.5
+    ],
+    [
+     586.6,
+     792.3
+    ],
+    [
+     586,
+     794.1
+    ],
+    [
+     581.2,
+     793.6
+    ],
+    [
+     579.5,
+     792.9
+    ]
+   ],
+   "why": "the same thing stands in the model trinity-garage",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of trinity-garage"
+  },
+  "plain-w1243589071": {
+   "map_ids": [
+    "w1243589071"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model wine-merchant-row",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of wine-merchant-row"
+  },
+  "plain-w1243589070": {
+   "map_ids": [
+    "w1243589070"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "the same thing stands in the model wine-merchant-row",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of wine-merchant-row"
+  },
+  "new-2e7b3499": {
+   "map_ids": [
+    "2e7b3499"
+   ],
+   "foot": [
+    [
+     -510.9,
+     -868.4
+    ],
+    [
+     -510.9,
+     -870.2
+    ],
+    [
+     -510.6,
+     -873.9
+    ],
+    [
+     -509.2,
+     -875
+    ],
+    [
+     -507.4,
+     -875
+    ],
+    [
+     -504.9,
+     -874.9
+    ],
+    [
+     -503.1,
+     -874.7
+    ],
+    [
+     -502,
+     -874.4
+    ],
+    [
+     -501.8,
+     -871.6
+    ],
+    [
+     -501.9,
+     -869.6
+    ],
+    [
+     -502.1,
+     -867.9
+    ],
+    [
+     -502.4,
+     -866.9
+    ],
+    [
+     -503.6,
+     -866.2
+    ],
+    [
+     -505.5,
+     -866.3
+    ],
+    [
+     -510.7,
+     -867.4
+    ]
+   ],
+   "why": "the same thing stands in the model zeta-beta-tau-house",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of zeta-beta-tau-house"
+  },
+  "new-7dd0dd55": {
+   "map_ids": [
+    "7dd0dd55"
+   ],
+   "foot": [
+    [
+     -271.6,
+     -764.6
+    ],
+    [
+     -271.4,
+     -766.1
+    ],
+    [
+     -270.9,
+     -775.8
+    ],
+    [
+     -270.9,
+     -777.6
+    ],
+    [
+     -268.9,
+     -795.9
+    ],
+    [
+     -266.3,
+     -796.7
+    ],
+    [
+     -263.4,
+     -796.6
+    ],
+    [
+     -262.2,
+     -793.9
+    ],
+    [
+     -264.9,
+     -764
+    ],
+    [
+     -267.5,
+     -763.2
+    ],
+    [
+     -269.1,
+     -763.3
+    ],
+    [
+     -270.7,
+     -763.5
+    ]
+   ],
+   "why": "the same thing stands in the model zeta-tau-alpha",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025)",
+    "kit/under.py"
+   ],
+   "lot": "part of zeta-tau-alpha"
+  },
   "plain-w970724028": {
    "map_ids": [
     "w970724028"
@@ -2420,6 +3216,18 @@
     "City of Austin aerial, March 2025 (data-new/aerial/coa2025): paving"
    ],
    "lot": "paving"
+  },
+  "plain-5b06ffd9": {
+   "map_ids": [
+    "5b06ffd9"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "small map block with a made-up height, nothing stands there",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): parked cars on a car park"
+   ],
+   "lot": "parked cars on a car park"
   },
   "plain-57649bbb": {
    "map_ids": [

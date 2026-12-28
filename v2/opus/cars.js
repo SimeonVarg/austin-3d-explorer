@@ -3,7 +3,7 @@
 // road lines (see the notes there). About 6 bytes a car. Nothing here is random at run time: the same car stands in the same stall.
 //
 // Four copies of every car, so a full lot costs little:
-//   near   (to ~42 m, at most 26)  the library's street model (10,400 triangles), the same one the old kerb cars use
+//   near   (to ~62 m, at most 26)  the library's street model (10,400 triangles), the same one the old kerb cars use
 //   mid    (to ~150 m)             the library's distant model (310)
 //   far    (to ~700 m)             a 34-triangle car made here from the same outline: glass band, sills, bed of a pickup
 //   tiny   (to ~2.6 km)            10 triangles, sinks to nothing over the last fifth
@@ -20,11 +20,12 @@ import { pavementSky } from '../open-sky.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const CARS = {
   ON: OPUS && q.get('opuscars') !== '0',
-  NEAR_M: 42, NEAR_MAX: 26, MID_M: num('carmid', 150), FAR_M: num('carfar', 700), TINY_M: num('cartiny', 2600),
+  NEAR_M: num('carnear', 62), NEAR_MAX: 26, VIEW: q.get('carview') !== '0',      // the good model only for cars in view (the others: mid). ?carview=0&carnear=42: as before Dec 28
+  MID_M: num('carmid', 150), FAR_M: num('carfar', 700), TINY_M: num('cartiny', 2600),
   CELL: 128, TURN: 5, STEP_M: 2.5,           // a new list when the view moved 2.5 m (more when high up) or turned 5 degrees
   SHADOW_M: 420, SHADOW_STEP: 24,
   MOVE: q.get('opustraffic') !== '0', LIVE_M: 190, LIVE_Y: 130,        // with the lens at rest the cars go on driving only this near; further off the clean still wins
-  PAINT: num('carpaint', .62),               // x the paint's measured albedo: car paint in the sun reads as a mirror of a darker sky side
+  PAINT: num('carpaint', .30),               // x the paint's measured albedo: car paint in the sun reads as a mirror of a darker sky side
 };
 // measured paint, sRGB. The bake writes the index (0-15).
 export const INK = ['f2f2ee', 'e6e4dc', 'c4c7c9', 'a9adb0', '7d8287', '5d6266', '3d4043', '1c1d20', '121316', '2a3546', '445463', '641f21', '7d3029', '3b4a41', '8d8168', '5f4636'];
@@ -174,6 +175,7 @@ function contactMaterial() {
 }
 
 // ── the list of places ──
+const dot = (v) => Math.max(1, Math.min(255, v * 255 + .5));      // a paint as one byte; never 0, or black loses a channel and turns blue
 async function readPlaces(buf) {
   const { rest } = await import('./pace.js');
   const d = new DataView(buf), n = d.getUint32(4, true), linear = INK.map((h) => new THREE.Color('#' + h).multiplyScalar(CARS.PAINT)), cells = [];
@@ -190,7 +192,7 @@ async function readPlaces(buf) {
     order.forEach((k, t) => {
       const model = Math.min(4, K[k] >> 4), h = Math.imul(X[k] * 31 + Z[k], 2654435761) >>> 0, col = linear[K[k] & 15], u = .93 + .14 * ((h >>> 8 & 255) / 255);
       at.set([X[k] / 65536 * CARS.CELL, Z[k] / 65536 * CARS.CELL, y + .004, A[k] / 256 * Math.PI * 2], t * 4);
-      ink.set([Math.min(255, col.r * u * 255 + .5), Math.min(255, col.g * u * 255 + .5), Math.min(255, col.b * u * 255 + .5), h >>> 24], t * 4);
+      ink.set([dot(col.r * u), dot(col.g * u), dot(col.b * u), h >>> 24], t * 4);
       size.set([HALF[model][0] / 8 * 255, HALF[model][1] / 8 * 255, 0, h >>> 24], t * 4);
       from[model + 1]++;
     });
@@ -258,13 +260,15 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M), paints: MIX ? looksOf : null }); state.traffic = drive.state;
       const set = (name, f, room) => each((m) => new Batch(drv, f(m), name === 'near' ? [paint, glass] : name === 'mid' ? paint : farPaint, names[m] + ' driving ' + name, room));
       moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', (m) => geo[2 * m], 60), far: set('far', (m) => farShape(m), 200), tiny: set('tiny', (m) => farShape(m, true), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
-      moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT * 255); return [c.r, c.g, c.b]; });
+      moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
     }
     ({ cells, cars: state.cars } = await readPlaces(places)); state.ready = true; redraw();
   }).catch((e) => { state.failed = true; console.warn('Opus cars', e.message); });
 
   let boats = null;      // on Lady Bird Lake; drawn when the lens is within 1.6 km of one end or the other of it
   if (q.get('opusboats') !== '0') fetch(new URL('./cars-boats.json', import.meta.url)).then((r) => { if (!r.ok) throw Error('boats ' + r.status); return r.json(); }).then((l) => { boats = boatMesh(l); state.boats = l.length; scene.add(boats); redraw(); }).catch((e) => console.warn('Opus boats', e.message));
+  // is a car (from the lens, e = distance squared) less than `room` metres outside the cone round `dir`. One that is not gets the mid copy and not none: opus/flow.js draws pictures of the sides too
+  const inView = (x, y, z, e, cs, sn, room) => { if (!CARS.VIEW) return true; const along = x * dir.x + y * dir.y + z * dir.z; return Math.sqrt(Math.max(0, e - along * along)) * cs - along * sn < room; };
   function lists(force) {
     const t0 = performance.now(), p = camera.position; camera.getWorldDirection(dir);
     const step = Math.max(CARS.STEP_M, p.y * .06), wide = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + CARS.TURN * 1.6 * Math.PI / 180;
@@ -283,7 +287,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       const A = c.at, vx = c.x - p.x, vz = c.z - p.z, N2 = CARS.NEAR_M ** 2, M2 = CARS.MID_M ** 2, F2 = CARS.FAR_M ** 2;
       for (let m = 0; m < 5; m++) for (let i = c.from[m]; i < c.from[m + 1]; i++) {
         const ex = vx + A[i * 4], ez = vz + A[i * 4 + 1], e = ex * ex + ez * ez + dy * dy;
-        if (e < N2) close.push([e, c, m, i]);
+        if (e < N2 && inView(ex, dy, ez, e, cs, sn, 4 + step)) close.push([e, c, m, i]);
         else if (e < M2) { mid[m].car(c, i); state.mid++; } else if (e < F2) { far[m].car(c, i); state.far++; } else { tiny[m].car(c, i); state.tiny++; }
       }
     }
@@ -316,7 +320,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     drive.show((x, y, z, a, h, d, v) => {
       const m = modelOf(h), c = moving.ink[inkOf(h)];
       one.at[0] = x; one.at[1] = z; one.at[2] = y; one.at[3] = a; one.ink[0] = c[0]; one.ink[1] = c[1]; one.ink[2] = c[2]; one.ink[3] = h * 977 % 1 * 255;
-      (d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX ? moving.near : d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
+      (d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX && inView(x - camera.position.x, y - camera.position.y, z - camera.position.z, d * d, cone.x, cone.y, 4) ? moving.near : d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }
       if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });

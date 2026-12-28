@@ -13,6 +13,7 @@
 // Files: horizon-land.webp, horizon-form.webp, horizon-ring.bin.gz (tools/bake_horizon.py; sources in SOURCES.md).
 // Cost: 57,564 triangles in one draw, one more draw of points at night, nothing per frame.
 import { HOUR, HOURS, hour } from './hours.js';
+import { numbers } from './letgo.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && Number.isFinite(+q.get(k)) ? +q.get(k) : d);
 export const HZ_ON = q.get('opus') === '1' && q.get('horizonland') !== '0';
 const f = (v) => { const s = (+v).toFixed(6); return s; }, v3 = (a) => `vec3(${a.map(f)})`;
@@ -73,7 +74,7 @@ const T = { land: { value: null }, form: { value: null } };
 export function hzGround(U, THREE) {
   if (!HZ_ON) return null;
   if (!U.opLand) { console.warn('[horizon] surface.js has no layer for the land picture: the ground past the trees stays as it was'); return null; }
-  T.fill = (d, renderer) => { putLayer(renderer, U.opCache.value.sourceTexture, U.opLand.layer, d); U.opLand.value = U.opLand.layer; };
+  T.fill = (d, renderer) => U.opLand.fill((tex, layer) => putLayer(renderer, tex, layer, d), () => { U.opLand.value = U.opLand.layer; });
   return {
     decl: '\n uniform float opLand; vec4 hzTap(vec2 a, vec2 x, vec2 y) { return textureGrad(opCache, vec3(a, opLand), x, y); }' + HZ_DECL + '\n float hzW = 0.; vec3 hzLean = vec3(0., 1., 0.);',
     mix: `
@@ -90,13 +91,13 @@ const LIGHT = (fs, w) => fs
   .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
     { float hzM = mix(1., .25, ${w}); material.specularColor *= hzM; material.specularF90 *= hzM; material.specularColorBlended *= hzM; }`);
 
-// one picture with all its smaller sizes into one layer (means of the light, not of the numbers; cover as it is)
+// one picture with all its smaller sizes into one layer; layer null: into a picture of its own (means of the light, not of the numbers; cover as it is)
 export function putLayer(renderer, tex, layer, d) {
-  const gl = renderer.getContext(), A = gl.TEXTURE_2D_ARRAY, set = renderer.state.pixelStorei || ((a, b) => gl.pixelStorei(a, b)), LIN = new Float32Array(256), ENC = new Uint8Array(4097);
+  const gl = renderer.getContext(), own = layer === null, A = own ? gl.TEXTURE_2D : gl.TEXTURE_2D_ARRAY, set = renderer.state.pixelStorei || ((a, b) => gl.pixelStorei(a, b)), LIN = new Float32Array(256), ENC = new Uint8Array(4097);
   for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; } for (let i = 0; i <= 4096; i++) { const c = i / 4096; ENC[i] = Math.round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055)); }
   renderer.state.bindTexture(A, tex); set(gl.UNPACK_FLIP_Y_WEBGL, false); set(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); set(gl.UNPACK_ALIGNMENT, 4); for (const k of ['ROW_LENGTH', 'IMAGE_HEIGHT', 'SKIP_PIXELS', 'SKIP_ROWS', 'SKIP_IMAGES']) set(gl['UNPACK_' + k], 0);
   for (let w = L.N, lv = 0, s = d; ; lv++) {
-    gl.texSubImage3D(A, lv, 0, 0, layer, w, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, s); if (w === 1) break;
+    if (own) gl.texSubImage2D(A, lv, 0, 0, w, w, gl.RGBA, gl.UNSIGNED_BYTE, s); else gl.texSubImage3D(A, lv, 0, 0, layer, w, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, s); if (w === 1) break;
     const h = w >> 1, o = new Uint8Array(h * h * 4);
     for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < h; x++, k += 4) { const a = (y * 2 * w + x * 2) * 4, c = a + w * 4;
       for (let j = 0; j < 3; j++) o[k + j] = ENC[((LIN[s[a + j]] + LIN[s[a + 4 + j]] + LIN[s[c + j]] + LIN[s[c + 4 + j]]) * 1024 + .5) | 0]; o[k + 3] = (s[a + 3] + s[a + 7] + s[c + 3] + s[c + 7] + 2) >> 2; }
@@ -115,7 +116,7 @@ export async function installHorizon({ THREE, scene, camera, renderer, redraw })
   const n = L.N * L.N, A = new Uint8Array(n * 4), F = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) { const o = i * 4; A[o] = land[o]; A[o + 1] = land[o + 1]; A[o + 2] = land[o + 2]; A[o + 3] = form[o]; F[o] = form[o + n * 4]; F[o + 1] = form[o + n * 8]; F[o + 2] = form[o + n * 12]; F[o + 3] = 255; }
   const tex = (d, space) => { const t = new THREE.DataTexture(d, L.N, L.N, THREE.RGBAFormat); t.colorSpace = space; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; };
-  T.land.value = tex(A, THREE.SRGBColorSpace); T.form.value = tex(F, THREE.NoColorSpace); T.fill?.(A, renderer);
+  T.land.value = numbers(tex(A, THREE.SRGBColorSpace)); T.form.value = numbers(tex(F, THREE.NoColorSpace)); T.fill?.(A, renderer);
   // ── the ring ──
   const head = new Uint32Array(b.buffer, b.byteOffset, 4), [nT, nR, nL] = head, I = new Int16Array(b.buffer, b.byteOffset + 16), m = nT * nR, P = new Float32Array(m * 3);
   for (let i = 0; i < m; i++) { P[i * 3] = I[i] * 2; P[i * 3 + 1] = I[m * 2 + i] * .1; P[i * 3 + 2] = I[m + i] * 2; }
