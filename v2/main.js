@@ -37,8 +37,8 @@ import { installSteady, STEADY, PX } from './steady.js';
 import { installRest, REST } from './rest.js';
 import { ORIGIN, setOrigin, toLocal, toLonLat } from './geo.js';
 import { TileStreamer, TILES, FAR, setAOPixelScale } from './tiles.js';
-import { COVER, objectArrays, outlinesNear } from './covers.js';
-import { BAKE, lend, away, listOf } from './opus/bake.js';   // (?bake=1: work on a block's lists in a worker, without a copy)
+import { COVER, objectArrays, outlinesNear, coveredBy } from './covers.js';
+import { BAKE, lend, away, listOf, finHas, finHeights } from './opus/bake.js';   // (?bake=1: work on a block's lists in a worker, without a copy)
 import { MapLite, MarkerLayer, MercatorCoordinate, easePose } from './maplite.js';
 import { MapLayers } from './map-layers.js';
 import { Labels, blenderItems, homeItems, campusItems } from './labels.js';
@@ -1579,7 +1579,8 @@ const tilesReady = (async () => {
     const t = new TileStreamer({ scene, camera, manifestUrl,
       onShow: (ids) => setHidden(ids, true), onHide: (ids) => setHidden(ids, false), onFade: fadeBuildings,
       // the camera's collision tops from the model (#529), and the plain blocks the model stands over (covers.js)
-      prepare: async (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); { const w = breathe(); if (w) await w; } { const c = clayPrepare(obj, def, renderer); if (c) await c; } { const w = breathe(); if (w) await w; } nightGlass(obj); if (def.attachment || def.landscape) return; { const w = breathe(); if (w) await w; } if (field.ready) field.addTile(obj, def, t.manifest.buildings || {}); { const w = breathe(); if (w) await w; } if (BAKE.on) await coverAway(obj, def, s); else coverOf(obj, def, s); },
+      prepare: async (obj, def, s) => { exactPrepare(obj, def); glassPrepare(obj); { const w = breathe(); if (w) await w; } { const c = clayPrepare(obj, def, renderer); if (c) await c; } { const w = breathe(); if (w) await w; } nightGlass(obj); if (def.attachment || def.landscape) return; { const w = breathe(); if (w) await w; } if (field.ready && !finHas(obj)) field.addTile(obj, def, t.manifest.buildings || {}); { const w = breathe(); if (w) await w; } if (BAKE.on) await coverAway(obj, def, s); else coverOf(obj, def, s); },
+      standing: (obj, def) => coverStanding(obj, def, t.manifest.buildings || {}),   // (?final=1: such a block has its corners only now)
       onChange: () => { dirty = true; sun.shadow.needsUpdate = true; labels.occGen = (labels.occGen || 0) + 1; labels.pendingLayout = true; }, onAnimate: () => { dirty = true; } });
     if (params.get('fade') === '0') t.instant = true;
     // which colours of which campus buildings are clay tile roof (v2/clay.js); before the first tile
@@ -1615,14 +1616,41 @@ function outlinesHere([bx0, bz0, bx1, bz1], near = COVER.NEAR_M) {
   if (fresh) for (const [id, list] of field.byId) for (const e of list) if (e.coverNo === undefined) { e.coverNo = outlineNo++; e.coverId = id; }
   return [...got].filter((e) => e.coverNo !== undefined).sort((a, b) => a.coverNo - b.coverNo).map((e) => ({ id: e.coverId, rings: e.coverRings ||= e.rings.map(([a, b]) => new Float64Array(C.subarray(a * 2, b * 2))) }));
 }
-// (?bake=1) the same question with the block's own lists, lent to the worker (bake-worker.js cover). Only while the block is being made: nothing draws it yet.
-async function coverAway(obj, def, s) {
-  if (!COVER.ON || def.neighborhood) return; if (!field.ready) { coverWait.add(s); return; }
-  const t0 = performance.now(), meshes = []; obj.updateMatrixWorld(true);
-  obj.traverse((o) => { const a = o.isMesh && o.geometry?.attributes?.position; if (!a) return; const l = listOf(a), S = l.S; meshes.push({ pos: S, offset: l.o, stride: l.w, count: l.n, k: !a.normalized ? 1 : S instanceof Int16Array ? 1 / 32767 : S instanceof Uint16Array ? 1 / 65535 : S instanceof Int8Array ? 1 / 127 : S instanceof Uint8Array ? 1 / 255 : 1, signed: a.normalized && (S instanceof Int16Array || S instanceof Int8Array), m: Float64Array.from(o.matrixWorld.elements), idx: o.geometry.index ? o.geometry.index.array : null }); });
+// ...and as a few lists of numbers, for the worker
+function outlinesFlat(def) {
   const near = VEIL_MS ? outlinesHere(def.bounds) : outlinesNear(field, def.bounds), ids = [], ends = [], at = []; let n = 0;
   for (const o of near) { ids.push(o.id); for (const r of o.rings) at.push(n += r.length); ends.push(at.length); }
   const C = new Float64Array(n); { let q = 0; for (const o of near) for (const r of o.rings) { C.set(r, q); q += r.length; } }
+  return { ids, ends, at, C };
+}
+// (?final=1) the model's heights came with its file: only the outlines under them are asked for, and the block does not wait. No answer: later, from the model that stands
+function coverKnown(obj, def, s, raster) {
+  const t0 = performance.now(), job = ++coverSeq, late = () => { coverJobs.delete(job); coverWait.add(s); coverLate(); }; coverJobs.set(job, { s, obj });
+  if (!raster) coverDone({ job, covered: [], raster, ms: 0 });
+  else if (!BAKE.on) late();
+  else away('cover', { known: raster, ...outlinesFlat(def) }).then((r) => (r ? coverDone({ job, ...r }) : late()));
+  coverStats.mainMs += performance.now() - t0;
+}
+// ...its corners are here, and it stands in a moment: the outline that the city does not have is made of them (flycam.js addTile). coverAway has asked without it, so it is asked for here (its name is lifted, coverLift)
+const coverHad = new WeakMap();
+async function coverStanding(obj, def, buildings) {
+  if (!field.ready || def.attachment || def.landscape) return;
+  const work = (def.buildings || []).some((k) => { const b = buildings[k]; return b?.map_ids?.length && b.top > 0 && !b.map_ids.some((id) => field.byId.has(String(id))); });   // (10 of 1328 models, up to .1 s: a step of its own, as in `prepare`)
+  if (work) { const w = breathe(); if (w) await w; }
+  const n = field.polys.length, h = coverHad.get(obj); coverHad.delete(obj); field.addTile(obj, def, buildings);
+  if (h) for (const e of field.polys.slice(n)) {
+    const id = (def.buildings || []).flatMap((k) => buildings[k]?.map_ids || []).map(String).find((k) => field.byId.get(k)?.includes(e)); if (!id) continue;
+    for (const c of coveredBy(h, [{ id, rings: e.rings.map(([a, b]) => new Float64Array(field.coords.subarray(a * 2, b * 2))) }])) if (c.share >= COVER.HIDE_SHARE) coverTop.set(e, { top: c.top, id });
+  }
+  if (work) { const w = breathe(); if (w) await w; }
+}
+// (?bake=1) the same question with the block's own lists, lent to the worker (bake-worker.js cover). Only while the block is being made: nothing draws it yet.
+async function coverAway(obj, def, s) {
+  if (!COVER.ON || def.neighborhood) return; if (!field.ready) { coverWait.add(s); return; }
+  { const h = finHeights(obj); if (h !== undefined) { if (h) coverHad.set(obj, h); coverKnown(obj, def, s, h); return; } }
+  const t0 = performance.now(), meshes = []; obj.updateMatrixWorld(true);
+  obj.traverse((o) => { const a = o.isMesh && o.geometry?.attributes?.position; if (!a) return; const l = listOf(a), S = l.S; meshes.push({ pos: S, offset: l.o, stride: l.w, count: l.n, k: !a.normalized ? 1 : S instanceof Int16Array ? 1 / 32767 : S instanceof Uint16Array ? 1 / 65535 : S instanceof Int8Array ? 1 / 127 : S instanceof Uint8Array ? 1 / 255 : 1, signed: a.normalized && (S instanceof Int16Array || S instanceof Int8Array), m: Float64Array.from(o.matrixWorld.elements), idx: o.geometry.index ? o.geometry.index.array : null }); });
+  const { ids, ends, at, C } = outlinesFlat(def);
   coverStats.mainMs += performance.now() - t0; const r = await lend(obj, 'cover', { meshes, ids, ends, at, C });
   if (!r) { coverOf(obj, def, s); return; } const job = ++coverSeq; coverJobs.set(job, { s, obj }); coverDone({ job, ...r });
 }
@@ -1696,6 +1724,7 @@ async function coverLate() {
     for (const s of [...coverWait]) {
       if (!s.obj && Object.values(s.jobs || {}).some(Boolean)) { open++; continue; }
       const w = breathe(); if (w) await w; const obj = s.obj, L0 = globalThis.__lean; if (!obj) { coverWait.delete(s); continue; }
+      { const h = finHeights(obj); if (h !== undefined) { coverWait.delete(s); coverKnown(obj, s.def, s, h); continue; } }   // (?final=1)
       const far = []; if (L0?.soon) obj.traverse((o) => { const g = o.isMesh && o.geometry, p = g && g.attributes.position; if (!p) return; for (const [a, i] of [[p.isInterleavedBufferAttribute ? p.data : p, false], [g.index, true]]) { const v = a && L0.soon(a, i); if (v?.then) far.push(v.then((x) => { if (x) a.array = x; })); } });   // (lists the page has let go come back from the card without a wait: opus/lean.js)
       if (far.length) { L.back = (L.back || 0) + far.length; await Promise.all(far); } if (s.obj !== obj) { open++; continue; } coverWait.delete(s);
       const t = performance.now(); try { coverOf(s.obj, s.def, s); } catch (e) { console.warn('[v2 covers]', e.message); } const d = performance.now() - t; L.n++; L.ms += d; if (d > L.most) L.most = d;

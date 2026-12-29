@@ -5,6 +5,7 @@
 // Until the answer is there the lists of that block are empty, so its steps wait for each other. If a worker fails, the block fails once and is read again the old way.
 import { FAST } from '../look.js';   // (a phone stays as it was)
 import { rest, LATE } from './pace.js';
+import { ROOM } from './rooms.js';   // (imports nothing)
 const Q = new URLSearchParams(globalThis.location?.search ?? '');
 export const BAKE = { on: FAST && Q.get('opus') === '1' && Q.get('bake') !== '0' && typeof Worker !== 'undefined' && typeof document !== 'undefined', jobs: {}, time: {}, failed: 0 };   // time: per kind of work [how often, ms at work, ms until the answer was here]
 globalThis.__bake = BAKE;
@@ -19,7 +20,8 @@ if (BAKE.on) { for (const f of LISTS) { const href = new URL('../' + f, import.m
 const MANY = Math.max(2, Math.min(+(Q.get('bakers') || 6), (globalThis.navigator?.hardwareConcurrency || 4) - 2)), pool = [], waits = new Map(); let seq = 0;
 function off(why) { if (BAKE.on) console.warn('[bake] off:', why); BAKE.on = false; for (const w of waits.values()) w.no(new Error('bake ' + why)); waits.clear(); }
 // Each worker has to translate a loop into fast code for itself, and that cost as much processor time as the loops (59 s on six workers). So each kind of work has its own worker.
-const HOME = { roofs: [0, 1], cover: [2], crowns: [2], trees: [2], stems: [2], pack: [3], short: [3], parts: [4], clay: [4], walls: [5], mid: [5] };
+// (final: not on all six, each would have to translate the decoder; ?finalcrew=2,4 = which ones, for measuring)
+const HOME = { final: (Q.get('finalcrew') || (MANY < 3 ? '0,1' : '2,4')).split(',').map(Number), roofs: [0, 1], cover: [2], crowns: [2], trees: [2], stems: [2], pack: [3], short: [3], parts: [4], clay: [4], walls: [5], mid: [5] };
 // (28 Dec) The crowns of the trees and the trees of the city (7 to 17 s of work) had the same worker as the covers, which every block needs: until they were done not one block stood, for 5 to 10 s of the loading screen
 if (LATE) Object.assign(HOME, { crowns: [0, 1, 5], trees: [0, 1, 5], stems: [0, 1, 5], cover: [2, 4], sheets: [0, 1] });
 function crew(op) {
@@ -46,6 +48,7 @@ const lists = (v, f, deep = 0) => { if (!v || typeof v !== 'object') return; if 
 const own = new WeakSet();
 // -> what the worker made, or null (then the page does it itself: every list is back in its place)
 export async function lend(obj, op, job) {
+  const A = answers.get(obj); if (A) return answer(A, op, job, obj);   // (?final=1, below: the file of this model says it)
   const H = holders(obj), lent = new Set(); lists(job, (A) => { if (H.has(A.buffer)) lent.add(A.buffer); });
   for (const b of lent) if (!own.has(b)) { const c = b.slice(0), l = H.get(b); own.add(c); BAKE.copied = (BAKE.copied || 0) + b.byteLength; H.delete(b); H.set(c, l); for (const x of l) x.h.array = new x.C(c, x.o, x.n); job = swap(job, b, c); lent.delete(b); lent.add(c); }
   const all = [...lent], { out, back, error } = await ask(op, job, all);
@@ -65,13 +68,71 @@ if (BAKE.on && typeof DecompressionStream !== 'undefined') { const Own = BAKE.gz
     this.readable = t.readable; this.writable = t.writable; } }; }
 BAKE.lend = lend;   // (light.js and parts.js import nothing: workers and tools read them too)
 export const listOf = (a) => { const il = a.isInterleavedBufferAttribute; return { S: il ? a.data.array : a.array, w: il ? a.data.stride : a.itemSize, o: il ? a.offset : 0, n: a.count, norm: !!a.normalized }; };
+// ?final=1 (28 Dec). The answers of the workers for a building model are made once, at the release (final.js, tools/final-shapes.mjs), and the page asks for that file in place of the model. It has the
+// same names, materials and bounds, but its lists hold four zeros each. All steps of the page stay as they are; only lend() hands out what the file says. Nobody may read the zeros: a question that is not in
+// the file is an error, never `null` (then the page would work on them and draw a wrong building), and tiles.js reads the model itself. ?final=check: a list that is read all the same throws and stands in __fin.threw
+const FINAL = Q.get('final') || '1', CHECK = FINAL === 'check';   // (|| '1' = on for all, ?final=0 = off)
+// with one of these in the address a list would be another one than in the file
+const OTHER = ['oneform', 'roofsheet', 'poolwater', 'glassreal', 'towers', 'ownbars', 'ao', 'light', 'cut', 'rooms', 'hours', 'hshop', 'parts', 'packtogether', 'veilold', 'pits', 'cover', 'late', 'strips', 'shapes', 'display', 'cladding', 'finish', 'membrane'];
+// asked: files; used: models that stand; fell: went back to the model itself, `why`; early: asked for before the list was here; misfit: the list has a file, but of another model; ms: decoding; off: the switch that turns it off
+export const FIN = FINAL !== '0' ? { asked: 0, used: 0, fell: 0, threw: [], why: [], early: 0, misfit: 0, files: 0, ms: 0, off: !BAKE.on ? 'bake' : !LATE ? 'late' : OTHER.find((k) => Q.has(k)) || '' } : null; if (FIN) globalThis.__fin = FIN;
+let files = null; const answers = new WeakMap(), heights = new WeakMap();
+if (FIN && !FIN.off) fetch(new URL('./final/fin.json', import.meta.url), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { files = j; FIN.files = Object.keys(j).length; } }).catch((e) => console.warn('[final]', e.message));
+const must = (ok, what) => { if (!ok) throw new Error('final: ' + what); };
+// the file for this block, or null = the model itself
+export function finOf(s, level) {
+  const d = s.def; if (!FIN || FIN.off || !BAKE.on || !d.shape || level !== 'lod0' || s.nofin || d.low || d.lowFoot || d.shapeCut || d.shapeFoot || d.swim || d.membrane) return null;
+  if (!files) { FIN.early++; return null; }
+  const k = d.id.slice(6), e = Object.hasOwn(files, k) ? files[k] : null; if (!e) return null;
+  // `of`: the size of the model the file was made from. The release puts other models in place of some (murals without the artwork) and changes the size in shapes/index.json: then the file is of the old one
+  if (!(e.of > 0) || e.of !== d.bytes?.[0]) { if (!FIN.misfit++) console.warn('[final]', d.id, 'the file in the list is of another model (size', e.of, 'and', d.bytes?.[0] + '): the model itself is read, here and wherever it is so'); return null; }
+  return { url: new URL(`./final/${k}.fin.gz?v=${encodeURIComponent(e.src)}${String(e.from).slice(0, 8)}`, import.meta.url).href, from: e.from, src: e.src };
+}
+export async function finFile(f, signal) {
+  FIN.asked++; const { out, error } = await ask('final', { ...f, night: ROOM.on() }, [], signal); if (error) throw failure(error);
+  lists(out.fin, (A) => own.add(A.buffer)); FIN.ms += out.took; if (BAKE.seen) { const w = rest(); if (w) await w; } return out;
+}
+// the model is open: from now on its questions are answered from the file. (`file` lets go of the lists: an old function that kept such an answer once held 970 MB)
+export function finKeep(obj, file) {
+  const A = file.fin; file.fin = null; obj.traverse((o) => { if (o.isMesh) must(o.geometry.boundingBox && o.geometry.boundingSphere, 'no bounds'); });
+  heights.set(obj, A.raster); A.raster = null; answers.set(obj, A);
+  if (CHECK) obj.traverse((o) => { const g = o.geometry; if (!g) return; for (const k in g.attributes) g.attributes[k].array = watched(g.attributes[k].array, o.name + ' ' + k); if (g.index) g.index.array = watched(g.index.array, o.name + ' index'); });
+}
+export const finHas = (obj) => answers.has(obj);
+BAKE.shop = (obj) => answers.get(obj)?.shop;   // (hours.js. undefined: no such file; null: no shop)
+// the model's heights for main.js, once. undefined: no such file; null: nothing of it is tall enough
+export function finHeights(obj) { const h = heights.get(obj); heights.delete(obj); return h; }
+async function answer(A, op, job, obj) {
+  let out = op === 'sheets' || op === 'parts' || op === 'pack' ? A[op] : null; must(out, op + ' is not in the file'); A[op] = null;   // (taken out: each is asked for once)
+  if (op === 'sheets') must(out.dry === true && out.skins.length === job.meshes.length, 'sheets of other meshes');
+  else if (op === 'parts') must(out.length === job.list.length && out.every((p, i) => p.kind === job.list[i].kind && (p.kind !== 'pane' || !!job.list[i].rooms === A.night)), 'other glass or walls');
+  else { const jobs = job.batch || [job]; must(ROOM.on() === A.night, 'another time of day'); const L = []; obj.traverse((o) => { if (o.isMesh) L.push(o); });
+    must(out.items.length === jobs.length && out.items.every((p, i) => same(p, jobs[i].g.attributes) && L.some((o) => o.name === A.names[i] && o.geometry.attributes.position.array === jobs[i].g.attributes.position.array)), 'other meshes'); if (!job.batch) out = out.items[0]; }
+  if (CHECK && op !== 'pack') for (const o of op === 'parts' ? out : [out.skins]) for (const k in o) if (ArrayBuffer.isView(o[k])) o[k] = watched(o[k], op + ' ' + k);
+  if (BAKE.seen) { const w = rest(); if (w) await w; } return out;
+}
+// the packed lists belong to this mesh: each list it has is in them. (Glass and mirror glass have the same lists: the name of the mesh is asked for too)
+const same = (p, g) => { const L = new Set([...p.corner, ...p.surface, ...p.flat].map((c) => c.name)); return !!p.ao === ('_ao' in g) && Object.keys(g).every((k) => k === 'position' || k === '_ao' || L.has(k)); };
+// light.js is through: all was asked for, and no piece kept its zeros. (It leaves a piece as it is when two share a material, with too many lists, or when the workers were turned off in the middle)
+export function finDone(obj) {
+  const A = answers.get(obj); must(A && !A.sheets && !A.pack && !A.parts?.length, 'not all was asked for');
+  obj.traverse((o) => { if (o.isMesh) must(o.geometry.isInstancedBufferGeometry || o.parent.geometry?.isInstancedBufferGeometry, o.name + ' was not packed'); }); answers.delete(obj); FIN.used++;
+}
+export function finFell(id, e) { FIN.fell++; if (FIN.why.length < 60) FIN.why.push(id + ': ' + e.message); console.warn('[final]', id, e.message, '- the model itself is read'); }
+// (?final=check) a list that knows how long it is, and nothing else
+const OPEN = new Set(['length', 'byteLength', 'BYTES_PER_ELEMENT', 'constructor', Symbol.toStringTag]);
+function watched(list, name) {
+  const no = (k) => { const e = new Error(`final: ${name} [${String(k)}] was read`); FIN.threw.push(name + ' [' + String(k) + '] ' + (e.stack || '').split('\n').slice(3, 6).map((l) => l.trim().replace(/^at |https?:\/\/[^/]*/g, '')).join(' < ')); throw e; };
+  return new Proxy(list, { get: (t, k) => (OPEN.has(k) ? t[k] : no(k)), set: (t, k) => no(k), has: (t, k) => no(k), ownKeys: () => no('all') });
+}
+const failure = (error) => (error === 'AbortError' ? new DOMException('aborted', 'AbortError') : new Error(error.split('\n')[0]));
 // a block's file, read and taken apart in a worker. (north/ comes out of packs on the live site, and only the page can ask those: opus/northpack.js)
 const views = new WeakMap(), ready = new WeakSet(); let dec = '';
 export async function blockFile(url, zip, signal) {
   let buf = null; if (globalThis.__northpack && url.includes('/north/')) { const r = await fetch(url, { signal }); if (!r.ok) throw new Error(url + ' ' + r.status); buf = await r.arrayBuffer(); }
   dec ||= import.meta.resolve('three/addons/libs/meshopt_decoder.module.js');
   const { out, error } = await ask('file', { url, buf, zip, dec }, [], signal, buf ? [buf] : []);
-  if (error) throw error === 'AbortError' ? new DOMException('aborted', 'AbortError') : new Error(error.split('\n')[0]);
+  if (error) throw failure(error);
   for (const b of out.views || []) own.add(b); if (BAKE.seen) { const w = rest(); if (w) await w; } return out;
 }
 export function openBlock(loader, file, path) {
