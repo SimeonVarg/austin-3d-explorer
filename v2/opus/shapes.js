@@ -1,7 +1,7 @@
 // Real shapes (?opus=1): buildings made from photos by lanes/shapes/tools/build.mjs take the place of their survey copies.
 // Each one is its own small tile (opus/shapes/<slug>.glb), so it streams, casts shadows, is walked into, picked and disposed of like any other.
 // ?shapes=0 = the survey copies again.
-import {dressShape} from './shapes-dress.js'
+import {dressShape, roofSheets} from './shapes-dress.js'
 import {tilePools} from './pool-water.js'
 import {takeOut} from './shapes-gone.js'
 import {lowList, lower} from './shapes-low.js'
@@ -33,7 +33,7 @@ export async function addShapes(manifest, base, hide) {
     // parts: one file with many houses (lanes/houses): every house keeps its own name, place, height and plain block; _building in the file = its number in this list
     if (s.parts) for (const [i, p] of s.parts.entries()) manifest.buildings['shape-' + slug + '-' + i] = {tile: 'shape_' + slug, map_ids: p.map_ids, name: p.name, model: 'photo', x: p.x, z: p.z, top: p.top}
     else manifest.buildings['shape-' + slug] = {tile: 'shape_' + slug, map_ids: s.map_ids, name: s.name, model: 'photo', x: (x0 + x1) / 2, z: (z0 + z1) / 2, top: s.top}
-    manifest.tiles.push({id: 'shape_' + slug, lod0: 'opus/shapes/' + slug + (s.gz ? '.glb.gz' : '.glb'), bounds: s.bounds, buildings: s.parts ? s.parts.map((_, i) => 'shape-' + slug + '-' + i) : ['shape-' + slug], bytes: [s.bytes, 0], localRange: s.range, shape: true, ...(s.coat ? {coat: s.coat} : {})})
+    manifest.tiles.push({id: 'shape_' + slug, lod0: 'opus/shapes/' + slug + (s.gz ? '.glb.gz' : '.glb'), bounds: s.bounds, buildings: s.parts ? s.parts.map((_, i) => 'shape-' + slug + '-' + i) : ['shape-' + slug], bytes: [s.bytes, 0], localRange: s.range, shape: true, foot: s.foot, ...(s.coat ? {coat: s.coat} : {})})
   }
   await lowList(manifest, base)
 }
@@ -50,7 +50,7 @@ export function cutShapes(obj, def, THREE) { for (const _ of cutting(obj, def, T
 // (the same in small steps: tiles.js lets a picture come between two of them)
 export function* cutting(obj, def, THREE) { yield* cuts(obj, def, THREE); if (def.swim) { yield; tilePools(obj, THREE, def) } }      // swimming pools of the old tiles get their water, after the cut (?poolwater=0: flat)
 function* cuts(obj, def, THREE) {
-  if (def.shape) { dressShape(obj, THREE, def.id); yield }
+  if (def.shape) { yield* roofSheets(obj, def.foot, THREE, def.id); dressShape(obj, THREE, def.id); yield }
   if (def.low || def.lowFoot) yield* lower(obj, def)          // old buildings that stood too high (heights.json)
   if (!def.shapeCut && !def.shapeFoot) return
   const drop = new Set(def.shapeCut || []), all = def.shapeFoot || []

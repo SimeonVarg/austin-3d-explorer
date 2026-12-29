@@ -88,7 +88,7 @@ function where(lane, s, q, out) {
 function deckReader(scene) {
   const cells = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let count = 0;
   scene.traverse((o) => {
-    const low = o.name === 'bridge foot road'; if (o.name !== 'bridge decks' && !low || !o.geometry?.index) return;      // low: the short road bridges over the creeks, a hand above the water (foot-bridges.bin.gz)
+    const low = o.name === 'bridge foot road' || o.name.startsWith('bridge foot sheet'); if (o.name !== 'bridge decks' && !low || !o.geometry?.index) return;      // low: the short road bridges over the creeks, a hand above the water (foot-bridges.bin.gz)
     o.updateWorldMatrix(true, false); const P = o.geometry.attributes.position, I = o.geometry.index;
     for (let k = 0; k < I.count; k += 3) {
       a.fromBufferAttribute(P, I.getX(k)).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, I.getX(k + 1)).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, I.getX(k + 2)).applyMatrix4(o.matrixWorld);

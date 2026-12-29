@@ -473,8 +473,11 @@ async function buildBridges() {
   for (const [k, v] of Object.entries(LOOK.ROAD)) cols[k] = to8(hexToLinear(v));
   const side = to8(hexToLinear(B.SIDE)), under = to8(hexToLinear(B.UNDER)), top = B.TOP ? to8(hexToLinear(B.TOP)) : null;
   const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-  const out = new Map();
+  const out = new Map(), body = [], own = [];
+  // I-35 downtown and the lake's street bridges have a body of their own (opus-proof/next/i35/tools): their runs get no deck here. Not loaded: the decks as before
+  for (const f of BODIES) try { const L = await footBridges(f); body.push(...L); own.push(...L.runs); } catch (e) { console.warn(f, e.message); }
   for (const r of runs) {
+    if (own.some((o) => r.pts.some((q) => Math.hypot(q[0] - o[0], q[1] - o[1]) < 2))) continue;
     const pre = approach(r.a, r.name).reverse(), post = approach(r.b, r.name);
     if (DECK_ROAD) { deckRoad(tiles(out, 'decks'), tiles(out, 'decks:edge'), r, pre, post, B, ease); continue; }
     // points at most STEP_M apart, so a ramp inside a long straight piece bends where it should (a 260 m piece has two points)
@@ -497,7 +500,7 @@ async function buildBridges() {
     // Mac a draw call costs about as much as 4,000 (one a map square was 48 calls)
     deck(tiles(out, 'decks'), tiles(out, 'decks:edge'), path, h, top || cols[r.c] || cols.default, side, under, B.THICK_M);
   }
-  const list = [], transfer = [];
+  const list = [...body], transfer = body.flatMap((o) => [o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer]);
   for (const [key, buf] of out) { const o = buf.pack(true); o.key = key; list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); }
   if (FOOT_BRIDGES) try { for (const o of await footBridges()) { list.push(o); transfer.push(o.pos.buffer, o.nrm.buffer, o.col.buffer, o.idx.buffer); } } catch (e) { console.warn('foot bridges', e.message); }
   postMessage({ type: 'bridges', tiles: list }, transfer);
@@ -549,8 +552,9 @@ function deck(top_, edge, path, h, top, side, under, thick) {
 // The foot bridges over the lake, its boardwalks and the railroad bridge: roads.geojson gives no foot way the bridge mark, so planBridges never sees them and they lay flat on the
 // water. Baked by lanes/walls/tools/foot_bridges.py; they go the same way as the road decks (same material, no new program). ?footbridges=0 leaves them out
 const FOOT_BRIDGES = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('footbridges') !== '0'; })();
-async function footBridges() {
-  const r = await fetch(new URL('./opus/foot-bridges.bin.gz', import.meta.url)); if (!r.ok) throw Error(r.status);
+const BODIES = (() => { const q = new URLSearchParams(self.location.search); return FOOT_BRIDGES ? ['freeway', 'lake'].filter((k) => q.get(k + 'body') !== '0') : []; })();      // ?freewaybody=0, ?lakebody=0: as before
+async function footBridges(file = 'foot-bridges') {
+  const r = await fetch(new URL(`./opus/${file}.bin.gz`, import.meta.url)); if (!r.ok) throw Error(r.status);
   let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), list = []; let at = b.byteOffset + 4 + n;
   if (at % 4) { b = b.slice(4 + n); at = 0; }
@@ -560,10 +564,11 @@ async function footBridges() {
     at += v * 12; const idx = new Uint32Array(i), I = new Int32Array(b.buffer, at, i); at += i * 4; let last = 0; for (let k = 0; k < i; k++) idx[k] = last += I[k];
     list.push({ key, pos, nrm, col, idx });
   }
+  list.runs = J.runs || [];
   return list;
 }
 const DECK_ROAD = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('deckroad') !== '0'; })();
-const DR = { ASPHALT: [7, 7, 7], CONCRETE: [10, 10, 9], WHITE: [60, 60, 57], YELLOW: [60, 38, 6], WALK: [27, 25, 22], RAIL: [30, 28, 25], SIDE: [26, 25, 22], UNDER: [13, 12, 11],   // linear x 255
+const DR = { ASPHALT: [8, 8, 8], CONCRETE: [10, 10, 9], WHITE: [60, 60, 57], YELLOW: [60, 38, 6], WALK: [27, 25, 22], RAIL: [30, 28, 25], SIDE: [26, 25, 22], UNDER: [13, 12, 11],   // linear x 255
   RAIL_W: .3, RAIL_H: .9, KERB_M: .06, DASH_M: 3.05, PERIOD_M: 12.2 };
 // measured in the City's 2025 aerial, metres from the yellow line: kerb, outer edge, dashed lines, solid lines (Lady Bird Lake's three street bridges)
 const DECK_MEASURED = { 'South Congress Avenue 18.8': [8.7, 12.4, [3], [6.4]], 'South 1st Street 27.4': [11.9, 14.9, [3.2, 6.2], [9.2, 9.6]], 'South Lamar Boulevard 15.2': [6.4, 7.6, [3.6], []] };

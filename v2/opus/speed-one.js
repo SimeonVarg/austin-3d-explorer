@@ -11,6 +11,7 @@
 import * as THREE from 'three'
 import { CUT, scaleStep } from './light.js'
 import { lean } from './lean.js'
+import { LATE } from './pace.js'
 
 let WINDOW = 2048, MOST = 128; const STEP = 16                       // numbers of four for each building, for each call (32 KB), buildings in a call
 const CORNER = '(qK < 1.5 ? (qK < .5 ? qP0 : qP1) : (qK < 2.5 ? qP2 : qP3))', MAIN = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/
@@ -135,18 +136,21 @@ export function one(E) {
       else if (S.stride) load += `int u = int(c.w) + gl_InstanceID * ${S.stride}, w;\n` + [...new Set(S.flats.map((f) => f[2] >> 2))].map((q) => `w = u + ${q}; vec4 q${q}_ = ${at('w')};\n`).join('') + S.flats.map(([k, n, o]) => `${k} = q${o >> 2}_.${'xyzw'.slice(o & 3, (o & 3) + n)};\n`).join('') }
     load += '}\n'
     const prev = m.onBeforeCompile, key = m.customProgramCacheKey, names = new Map(S.flats.map((f) => [f[0], f[1]]))
-    j.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); let v = sh.vertexShader, f = sh.fragmentShader; const must = (a, b) => { if (!v.includes(a)) throw Error('not found: ' + a); v = v.split(a).join(b) }
+    j.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); const v0 = sh.vertexShader, f0 = sh.fragmentShader, text = () => { let v = v0, f = f0; const must = (a, b) => { if (!v.includes(a)) throw Error('not found: ' + a); v = v.split(a).join(b) }
       must('attribute float qK;', ''); must('attribute vec4 qP0, qP1, qP2, qP3;', ''); must(CORNER, 'qPk'); if (!shadow) { must('attribute vec2 qL;', ''); must('texelFetch(qT, ivec2(', 'texelFetch(qT, qO + ivec2(') } else if (v.includes('qT')) throw Error('a table in the shadow')
       v = v.replace(/vec4 qAt\(int i\) \{[^\n]*\n/, `vec4 qAt(int i) { int t = (int(qj[gl_DrawID * ${STEP}].w) + gl_InstanceID) * 4 + i; return vec4(texelFetch(qR, ivec3(t & 4095, (t >> 12) & 511, t >> 21), 0)) * (1. / 32767.); }\n`)   // (strips: shapes-dress.js)
       v = v.replace('high=shDots;', `high=qj[gl_DrawID * ${STEP} + 8].w;`)
       const left = new Set(names.keys()); v = v.replace(/attribute\s+(\w+)\s+([\w\s,]+);/g, (all, type, list) => { const L = list.split(',').map((x) => x.trim()); if (!L.every((x) => names.has(x) && SIZE[names.get(x)] === type)) return all; for (const x of L) left.delete(x); return `${type} ${L.join(', ')};` }); if (!shadow && left.size) throw Error('lists: ' + [...left])
       let i = body(v); v = top + v.slice(0, i) + load + v.slice(i)
-      if (!shadow) { const pic = sh.uniforms.qT && sh.uniforms.qT.value; if (!pic || !pic.isTexture || pic.image.width !== WIDE) throw Error('no table'); S.pic = pic; f = f.replace(/uniform\s+float\s+uFade\s*;/, 'flat varying float uFade;')
+      if (!shadow) { f = f.replace(/uniform\s+float\s+uFade\s*;/, 'flat varying float uFade;')
         if (/uniform\s+int\s+sdCount\s*;/.test(f)) f = f.replace(/uniform\s+vec4\s+sdAt\[[^\]]*\]\s*;/, BLOCK + 'flat varying ivec2 qSd;').replace(/uniform\s+vec3\s+sdRgb\[[^\]]*\]\s*;/, '').replace(/uniform\s+int\s+sdCount\s*;/, '').replace(/\bsdAt\[(\w+)\]/g, 'qj[qSd.y + $1 * 2]').replace(/\bsdRgb\[(\w+)\]/g, 'qj[qSd.y + $1 * 2 + 1].xyz').replace(/\bsdCount\b/g, 'qSd.x')
         if (S.clear) { f = 'flat varying float qSide;\n' + f; i = body(f); f = f.slice(0, i) + '\n if (gl_FrontFacing == (qSide < 1.5)) discard;\n' + f.slice(i) } }   // (1 = only its inside, 2 = only its outside)
       if (!shadow && cover()) f = f.replace('gl_FragColor.rgb*=vStrip.x;', '{ float a=vStrip.y*4., k=clamp(floor(a+.5),1.,4.); gl_FragColor=vec4(gl_FragColor.rgb*vStrip.z*(a<1.?.5+.5*a:min(a/k,1.5)),k*.25); }')
+      return [v, f] }
+      if (!shadow) { const pic = sh.uniforms.qT && sh.uniforms.qT.value; if (!pic || !pic.isTexture || pic.image.width !== WIDE) throw Error('no table'); S.pic = pic }
       j.holds = { fade: sh.uniforms.uFade || null, n: sh.uniforms.sdCount || null, at: sh.uniforms.sdAt || null, rgb: sh.uniforms.sdRgb || null }
-      sh.vertexShader = v; sh.fragmentShader = f; ext.forEach((t, k) => { sh.uniforms['qR qN qF qT'.split(' ')[k]] = { value: t } }) }
+      // (28 Dec) the text is made only when somebody reads it, and that is only a program that is not there yet: for most parts three.js finds the program by its key (LATE)
+      let done = null; const read = (i) => ({ configurable: true, enumerable: true, get: () => (done || (done = text()))[i] }); if (LATE) Object.defineProperties(sh, { vertexShader: read(0), fragmentShader: read(1) }); else [sh.vertexShader, sh.fragmentShader] = text(); ext.forEach((t, k) => { sh.uniforms['qR qN qF qT'.split(' ')[k]] = { value: t } }) }
     j.customProgramCacheKey = () => key.call(m) + '|one ' + speed.gen + ' ' + S.lists + (shadow ? ' s' : S.clear ? ' c' : ''); return j }
 
   // one empty square stands for all: three.js makes the program and its values with it (a draw of nothing)
@@ -171,14 +175,19 @@ export function one(E) {
     for (const u of r.ps.p.getUniforms().seq) { const n = u.id; if (MANY.has(n) || LIT.has(n) || FOGU.has(n) || HOOK.has(n) || STD.has(n) || n === 'envMap' || n === 'dfgLUT' || n === 'receiveShadow' || n === 'toneMappingExposure') continue; const x = a.mu[n], y = r.mu[n]; if (x === y) continue; if (x === undefined || y === undefined || !alike(x.value, y.value)) return false } return true }
   function enroll(p, S) {   // which group draws this part? (asked once for each part and kind of picture)
     // 0 = never, 1 = yes, 2 = its program is not ready yet
-    const t = performance.now(), w = late(); let q = S.q[p.no]; if (q === undefined) { q = { G: null, fade: null, n: null, at: null, rgb: null, jm: vary(S.o.material, S, false), tick: 0, key: '' }; q.key = q.jm.customProgramCacheKey() + S.rs; S.in.set(p, q); S.q[p.no] = q; own.enrolled++ }
+    const t = performance.now(), w = late(); let q = S.q[p.no]
+    // (28 Dec) two parts that share a group in one kind of picture (the city) share one in the other (the mirror) too: the second one is not asked again. A question costs 3 to 7 ms
+    if (LATE && q === undefined) for (const [o, a] of S.in) { const G = o !== shade && a.G ? a.G.mate?.get(p) : undefined; if (G === undefined || G.n === 0 || G.rs !== S.rs || G.lists !== S.lists) continue
+      q = { G, fade: a.fade, n: a.n, at: a.at, rgb: a.rgb, jm: null, tick: 0, key: a.key }; S.in.set(p, q); S.q[p.no] = q; G.n++; own.enrolled++; own.mated = (own.mated | 0) + 1; own.enrolMs += performance.now() - t; return 1 }
+    if (q === undefined) { q = { G: null, fade: null, n: null, at: null, rgb: null, jm: vary(S.o.material, S, false), tick: 0, key: '' }; q.key = q.jm.customProgramCacheKey() + S.rs; S.in.set(p, q); S.q[p.no] = q; own.enrolled++ }
     if (w !== null && asked.get(q.key) === w.tick) { q.tick = w.tick; return 2 }
     const jm = q.jm, missed = w !== null ? w.missed : 0; let d = null
     try { d = make(jm, S.rs, p) } catch (e) { console.warn('[opus speed-one]', S.o.name, e.message) } if (d === null && w !== null && w.missed !== missed) { q.tick = w.tick; asked.set(q.key, w.tick); own.enrolMs += performance.now() - t; return 2 }
     q.jm = null; asked.delete(q.key); if (d === null) return no('no draw')
     S.page = T.put(S.pic); if (S.page === null) return no('no room in the tables'); wrap(); const h = jm.holds; q.fade = h.fade; if (h.n) { q.n = h.n; q.at = h.at; q.rgb = h.rgb }
     let G = p.groups.find((G) => G.rs === S.rs && G.lists === S.lists && G.d !== null && fits(G.d.mr, d.mr)); if (G === undefined) p.groups.push(G = { name: S.m.name || S.o.name, cover: cover() && S.o.material.userData.strips === true, rs: S.rs, lists: S.lists, jm, d, rep: S, n: 0, L: [], no: ++own.groupN, now: 0, i: 0, sum: 0, num: 0 }); else jm.dispose()
-    G.n++; q.G = G; own.enrolMs += performance.now() - t; return 1 }
+    G.n++; q.G = G; if (LATE) for (const [o, a] of S.in) if (o !== p && o !== shade && a.G) { (a.G.mate ||= new Map()).set(p, G); (G.mate ||= new Map()).set(o, a.G) }
+    own.enrolMs += performance.now() - t; return 1 }
 
   // ── the block of numbers of all buildings of a pass
   const six = new Int32Array(MOST).fill(6), zero = new Int32Array(MOST)

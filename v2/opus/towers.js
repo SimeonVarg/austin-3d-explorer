@@ -15,6 +15,7 @@ import { ahead, took, placesOf, numbersOf } from './parts.js';
 import { GLASS_REAL } from '../glass.js';
 import { numbers } from './letgo.js';
 const Q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+const OLD_WALK = Q.get('mirror') === 'old', WALK = (Q.get('mirrorsteps') || '12,3').split(',').map((v) => Math.min(24, Math.max(1, v | 0))), SOFT = (Q.get('mirrorsoft') || '.09,.05').split(',').map((v) => Math.max(.001, +v || .03).toFixed(4)), ROOF = Q.get('mirrorroof') === '0' ? '0.' : '1.';      // ?mirrorroof=0: roofs as walls. The mirrored ray: ?mirror=old the nine fixed stops of before, ?mirrorsteps=9,4 fewer stops, ?mirrorsoft=.012,.02 sharp edges
 export const OPUS = Q.get('opus') === '1' && Q.get('towers') !== '0';
 const DIR = new URL('./', import.meta.url).href;
 const X0 = -4224, Z0 = -14400, SX = 8448, SZ = 19968;                    // the map's place, metres
@@ -40,7 +41,7 @@ export function towersData() {
 
 // ---- shared GLSL ------------------------------------------------------------------------------------------------------------
 export const TW_GLSL = `
-uniform sampler2D twCity; uniform float twOn; uniform vec4 twTune;
+uniform sampler2D twCity; uniform float twOn; uniform vec4 twTune; float twPx = .05, twDd = 0.;      // twPx: metres of wall per dot of the screen at this pane; twDd: how far the mirrored ray turns from dot to dot (a bent pane squeezes the picture)
 float twH1(vec2 p) { p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 vec3 twH3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 float twN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -56,6 +57,10 @@ vec4 twField(vec2 p, float lod) {
   float k = twN(p / 38.); vec3 far = mix(vec3(.035, .045, .022), vec3(.135, .125, .11), smoothstep(.35, .75, k));   // off the map: yards and roofs
   return vec4(mix(far, t.rgb * t.rgb, inside), 400. * t.a * t.a * inside); }
 #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV) && NUM_DIR_LIGHTS > 0
+#ifdef TW_HALVE
+// how much of the mirrored ray's end at t metres is a wall: a roof line is as soft as the panes are uneven: each one leans a little, which moves the line by some metres from pane to pane (sharper than that the glass gets spotty)
+float twWall(vec3 p, float t, float spread, out vec4 f) { f = twField(p.xz, log2(max(t * spread / 6., 1.))); float soft = .8 + TW_SOFT * t; return smoothstep(-soft, soft, f.a - max(p.y, 0.) - 1.) * smoothstep(1., 4., f.a); }
+#endif
 // what a pane at P mirrors along d (world): city or sky, in light units; amb = the sky's light on the ground (irradiance)
 vec3 twMirror(vec3 P, vec3 d, vec3 N, vec3 amb, float spread) {
   vec3 sunC = directionalLights[0].color, sunD = (vec4(directionalLights[0].direction, 0.) * viewMatrix).xyz;
@@ -63,6 +68,27 @@ vec3 twMirror(vec3 P, vec3 d, vec3 N, vec3 amb, float spread) {
   vec3 sky = textureCubeUV(envMap, envMapRotation * up, .07).rgb * envMapIntensity * twTune.w;
   sky = mix(vec3(dot(sky, vec3(.2126, .7152, .0722))), sky, .62);
   if (d.y > .55) return sky;
+#ifdef TW_HALVE
+  float ground = d.y < -1e-3 ? P.y / -d.y : 1e5, wallK = 0., wallAt = 0.; vec3 S = P + N * 7.; vec4 f = vec4(0.), hit = vec4(0.);
+  // the stops run from the pane to the place where the ray meets the ground and the last one lies on it (fixed distances jumped over whole buildings, and each number that switched on or off left a hard line in the glass);
+  // the first stop inside a wall is then halved back to the wall itself, so its storeys stand where they are
+  float near = 4., end = max(5., d.y < -.02 ? min(ground, 1400.) : d.y > .02 ? min(1400., (330. - S.y) / d.y) : 1400.), bow = d.y < -.15 ? 1.25 : 2.2, lo = near, hi = end, kl = 0., kh = 1.;
+  for (int i = 1; i <= TW_STEPS; i++) {
+    float t = mix(near, end, pow(float(i) / float(TW_STEPS), bow)), k = twWall(S + d * t, t, spread, f);
+    if (k > wallK) { wallK = k; hit = f; wallAt = t; }
+    if (k > .5) { hi = t; kh = k; break; }
+    lo = t; kl = k; }
+  if (wallK > .5) {
+    for (int j = 0; j < TW_HALVE; j++) { float t = .5 * (lo + hi), k = twWall(S + d * t, t, spread, f); if (k > .5) { hi = t; kh = k; } else { lo = t; kl = k; } }
+    wallAt = mix(lo, hi, clamp((.5 - kl) / max(kh - kl, .001), 0., 1.));                              // without this last step the place jumps, which drew fine lines in bent panes
+    float lod = log2(max(wallAt * spread / 6., 1.)); vec2 at = S.xz + d.xz * wallAt; hit = twField(at, lod);
+    f = twField(at + d.xz / max(length(d.xz), .01) * 9., lod); hit = mix(hit, f, smoothstep(-2., 2., f.a - hit.a)); }      // colour and height of the house from 9 m inside it, not from its soft edge
+  wallK = clamp(wallK * 2., 0., 1.);
+  // looking down one sees the roof and the side of a house: their shares follow from its height and the angle (the map, 6 m a dot, does not know the edge). The roof lies in the sun.
+  // Low houses are in the air photo of the ground already. (All painted as shaded walls, whole houses stood as dark round islands in the glass, with their floors as rings)
+  float down = max(-d.y, 0.) / max(length(d.xz), .1), roofK = 18. * down / (18. * down + max(hit.a, 1.)) * TW_ROOF;
+  wallK *= mix(1., smoothstep(3., 14., hit.a), TW_ROOF * smoothstep(.02, .10, down));
+#else
   float ground = d.y < -1e-3 ? P.y / -d.y : 1e5, t = 11., last = 5., wallK = 0., wallAt = 0.; vec3 S = P + N * 7.; vec4 f = vec4(0.), hit = vec4(0.);
   for (int i = 0; i < TW_STEPS; i++) {
     if (t > ground) break;
@@ -72,13 +98,29 @@ vec3 twMirror(vec3 P, vec3 d, vec3 N, vec3 amb, float spread) {
     if (k > wallK) { wallK = k; hit = f; wallAt = .5 * (last + t); }
     if (wallK > .97) break;
     last = t; t *= TW_STRIDE; }
+#endif
   vec3 rad = vec3(0.), hz = mix(sky, vec3(dot(sky, vec3(.33))), .35), seen = sky;
   if (wallK > .02) { float dist = wallAt; f = hit;                                                    // a neighbour's side: its own colour, sun on it or shade, its floors as a dark rhythm
     vec3 h = P + d * dist; vec2 toP = -normalize(d.xz + vec2(1e-5));
     float lit = max(dot(toP, sunD.xz), 0.);
+#ifdef TW_HALVE
+    float wd = max(.05, (twPx + dist * max(.0025, min(twDd, .03))) * 2.), up1 = sqrt(max(1. - d.y * d.y, .05));             // storeys and bays, which melt into their average before they are as thin as a dot
+    float fl = twBand(h.y / 3.7, wd / up1 / 3.7, .28, .78) * mix(1., twBand(dot(h.xz, vec2(.8, .6)) / 3.3, wd * 1.8 / 3.3, .16, .84), .55);
+    fl = mix(.40, fl, (1. - roofK) * smoothstep(7., 16., f.a) * smoothstep(10., 38., dist));                              // a low house has no rows of floors
+    vec3 a = mix(f.rgb, vec3(.17, .155, .135), .45) * (.88 - .37 * fl) * (.74 + .26 * smoothstep(0., 30., h.y));
+#else
     float fl = twBand(h.y / 3.7, max(.12, dist * spread * .34), .28, .78);
     vec3 a = mix(f.rgb, vec3(.17, .155, .135), .45) * (1. - .62 * fl);
-    rad = mix(a * (sunC * lit + amb * .55) * .3183 * twTune.z, hz, (1. - exp(-dist / 2600.)) * .85);
+#endif
+#ifdef TW_HALVE
+    vec3 way = mix(a * (sunC * (lit + .07 * max(sunD.y, 0.)) + amb * .55), f.rgb * (sunC * max(sunD.y, 0.) * .85 + amb), roofK);      // a side also gets the light of the bright ground
+#else
+    vec3 way = a * (sunC * lit + amb * .55);
+#endif
+#ifdef TW_HALVE
+    { float Lw = dot(way, vec3(.2126, .7152, .0722)) * .3183 * twTune.z, Lh = dot(hz, vec3(.2126, .7152, .0722)) * 1.5; way *= mix(Lh / (Lh + max(Lw - .92 * Lh, 0.) + 1e-5), 1., roofK); }      // a white wall in the sun stays under the sky's brightness: else windows across the street turned cream and stood out in pieces
+#endif
+    rad = mix(way * .3183 * twTune.z, hz, (1. - exp(-dist / 2600.)) * .85);
   }
   if (wallK < .97 && ground < 4000.) {
     f = twField((P + d * ground).xz, log2(max(ground * spread / 6., 1.)));
@@ -86,7 +128,11 @@ vec3 twMirror(vec3 P, vec3 d, vec3 N, vec3 amb, float spread) {
     seen = mix(f.rgb * (sunC * max(sunD.y, 0.) * shade + amb) * .3183 * twTune.z, hz, (1. - exp(-ground / 2600.)) * .85);
     seen = mix(seen, sky, smoothstep(2000., 4000., ground));
   }
+#ifdef TW_HALVE
+  return mix(seen, rad, wallK); }
+#else
   return mix(seen, rad, smoothstep(.02, .97, wallK)); }
+#endif
 #endif
 `;
 
@@ -192,7 +238,7 @@ const GLASS_BODY = `
   vec2 cell = floor(vTwA) + vTwB.x * vec2(7., 13.); vec3 r = twH3(cell);
   float see = 1. - smoothstep(.24, .66, big);                                   // a pane is still more than a pixel or so
   vec3 flatN = normalize((vec4(vNormal, 0.) * viewMatrix).xyz), tang = normalize(vec3(-flatN.z, 0., flatN.x) + vec3(1e-6, 0., 0.)); vec2 at = vec2(dot(twP, tang), twP.y);
-  float mpp = max(length(dFdx(twP)), length(dFdy(twP)));
+  float mpp = max(length(dFdx(twP)), length(dFdy(twP))); twPx = mpp;
   // rooms: some lit deep, some dark; whole suites and floors alike
   float suite = mix(.5, twN(at / vec2(8.5, 3.75) + vTwB.x), 1. - smoothstep(1.2, 4., mpp)), floorK = mix(.5, twH1(vec2(cell.y, vTwB.x)), 1. - smoothstep(.3, .8, w.y));
   float room = (.45 + .55 * suite + .35 * floorK) * mix(1., .55 + .9 * r.x, see);
@@ -228,7 +274,7 @@ ${ONE_TILE ? `  if (twStain > .5) { body = paint * .42; twKeep = .8; }` : `  #if
   #endif`}
   // each pane sits a little off its neighbours
   if (abs(twWN.y) < .6) { vec2 tilt = (r.xy - .5) * (kind > .5 ? .022 : .010) * see + (vec2(suite, floorK) - .5) * .012;
-    vec2 q = fract(vTwA) - .5; tilt += q * (r.z < .5 ? -.016 : .016) * (1. - smoothstep(.05, .16, big)) * (kind > .5 ? 1. : .5);
+    vec2 q = fract(vTwA) - .5; tilt += q * (r.z < .5 ? -TW_BOW : TW_BOW) * (1. - smoothstep(.05, .16, big)) * (kind > .5 ? 1. : .5);
     twWN = normalize(twWN + tang * tilt.x + vec3(0., tilt.y, 0.)); }
   diffuseColor.rgb = mix(diffuseColor.rgb * mix(.5, .16, twDay) + body * .5, body, twDay);
   roughnessFactor = mix(roughnessFactor, .10 + .5 * twMetal, twDay); metalnessFactor = mix(metalnessFactor, 0., twDay);
@@ -241,7 +287,8 @@ if (twDay > .001) {
   if (dot(d, twWN) < .02) d = normalize(d + twWN * .05);
   float F = twF0 + (1. - twF0) * pow(1. - c, 5.);
   vec3 amb = (irradiance + iblIrradiance) * 1.35;
-  vec3 m = twMirror(twP, d, twWN, amb, .055) * twCoat * 1.12 * F * twKeep * (1. - twMetal) * twTune.x;
+  twDd = length(fwidth(d));
+  vec3 m = twMirror(twP, d, twWN, amb, TW_SPREAD) * twCoat * 1.12 * F * twKeep * (1. - twMetal) * twTune.x;
   reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, m, twDay * TW_GROUND);
   reflectedLight.directSpecular *= mix(1., (1. - twMetal) * 1.4, twDay);
   reflectedLight.directDiffuse *= 1. - .75 * twDay * (1. - twMetal) * twClad * clamp((twKeep - .55) / .45, 0., 1.);   // the sun does not light the dark room behind a coated pane like a painted wall (blinds and bars keep it)
@@ -261,14 +308,14 @@ export function towerGlass(o, def) {
     prev && prev.call(m, s, r); Object.assign(s.uniforms, U); if (ONE_TILE) { s.uniforms.twStain = { value: +isStained }; s.uniforms.twShop = { value: +isShop }; }
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 twA; attribute vec4 twB; attribute vec4 twC;\nvarying vec2 vTwA; flat varying vec4 vTwB; flat varying vec4 vTwC;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwA = twA; vTwB = twB; vTwC = twC;');
-    s.fragmentShader = '#define TW_STEPS 9\n#define TW_STRIDE 1.62\n#define TW_GROUND ' + (ONE_TILE ? 'mix(1., smoothstep(4.2, 5.6, twP.y), twShop)' : shop ? 'smoothstep(4.2, 5.6, twP.y)' : '1.') + '\n' + (ONE_TILE ? 'uniform float twStain, twShop;\n' : stained ? '#define TW_STAINED\n' : '') + s.fragmentShader
+    s.fragmentShader = (OLD_WALK ? '#define TW_BOW .016\n#define TW_STEPS 9\n#define TW_STRIDE 1.62\n#define TW_SPREAD .055\n' : `#define TW_BOW .010\n#define TW_STEPS ${WALK[0]}\n#define TW_HALVE ${WALK[1]}\n#define TW_SPREAD ${SOFT[1]}\n#define TW_SOFT ${SOFT[0]}\n#define TW_ROOF ${ROOF}\n`) + '#define TW_GROUND ' + (ONE_TILE ? 'mix(1., smoothstep(4.2, 5.6, twP.y), twShop)' : shop ? 'smoothstep(4.2, 5.6, twP.y)' : '1.') + '\n' + (ONE_TILE ? 'uniform float twStain, twShop;\n' : stained ? '#define TW_STAINED\n' : '') + s.fragmentShader
       .replace('fgFar*=1.-smoothstep(', 'fgFar*=1.-twDay; fgFar*=1.-smoothstep(')              // (nor the far glass of opus/shapes-dress.js)
       .replace('if(fmK>.001){', 'fmK *= 1. - twDay; if (fmK > .001) {')                        // by day this mirror takes the place of street-mirror.js
       .replace('#include <lights_physical_fragment>', GLASS_BODY + '\n#include <lights_physical_fragment>')
       .replace('#include <aomap_fragment>', GLASS_LIGHT + '\n#include <aomap_fragment>');
     s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec2 vTwA; flat varying vec4 vTwB; flat varying vec4 vTwC;\n' + TW_GLSL + GLASS_PRE + '\nvoid main() {');
   };
-  m.customProgramCacheKey = () => key() + '|tw-glass8' + (stained ? 's' : '') + (shop ? 'd' : '');
+  m.customProgramCacheKey = () => key() + (OLD_WALK ? '|tw-glass8' : '|tw-glass9') + (stained ? 's' : '') + (shop ? 'd' : '');
   m.needsUpdate = true;
   return true;
 }
@@ -435,7 +482,7 @@ export function towerFar(sh) {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 twS; attribute vec4 twG; flat varying vec4 vTwS; flat varying vec4 vTwG;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwS = twS; vTwG = twG;');
   const was = sh.fragmentShader;
-  sh.fragmentShader = '#define TW_STEPS 3\n#define TW_STRIDE 3.2\n' + was
+  sh.fragmentShader = (OLD_WALK ? '#define TW_BOW .016\n#define TW_STEPS 3\n#define TW_STRIDE 3.2\n' : `#define TW_BOW .010\n#define TW_STEPS 4\n#define TW_HALVE 3\n#define TW_SOFT ${SOFT[0]}\n#define TW_ROOF ${ROOF}\n`) + was
     .replace(/(vec3 win3 = [^;]+;)/, '$1\n  if (vTwS.x > .01) win3 = vTwS.xyz;')
     .replace(/diffuseColor\.rgb = mix\(diffuseColor\.rgb, (vec3\([^)]*\)), win\);/, `
   { vec2 at = fc; float near = 1. - smoothstep(.3, .8, max(w.x, w.y)); vec3 r = twH3(floor(at) + vTwG.w * 255.);
@@ -447,6 +494,7 @@ export function towerFar(sh) {
     diffuseColor.rgb = mix(diffuseColor.rgb, glass, win); twWin = win; }`)
     .replace('#include <aomap_fragment>', `
 #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV) && NUM_DIR_LIGHTS > 0
+twPx = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
 if (twWin > .02) { float day = smoothstep(.2, 6., length(directionalLights[0].color));
   if (day > .001) { vec3 v = (vec4(vViewPosition, 0.) * viewMatrix).xyz, P = cameraPosition - v, N = normalize((vec4(geometryNormal, 0.) * viewMatrix).xyz); v = normalize(v);
     float c = clamp(dot(v, N), 0., 1.), F0 = .10 + .10 * vTwS.x * vTwS.y * (.6 + .8 * fract(vTwG.w * 17.3)); vec3 d = reflect(-v, N);

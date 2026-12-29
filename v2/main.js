@@ -10,7 +10,8 @@ import {installCars} from './opus/cars.js';
 import {traffic} from './flow.js';
 import {streetLight} from './lamplight.js';
 import {installCycles} from './cycles.js';
-import {pavementSky,setHorizon} from './open-sky.js';
+import {pavementSky,setHorizon,groundDay} from './open-sky.js';
+import {deckGrain} from './opus/street-base.js';
 import {creekCut, syncBed} from './creek-grade.js';
 import {installVehicles} from './vehicles.js';
 import {setInteriors} from './interiors.js';
@@ -28,7 +29,7 @@ import { setPavement } from './pavement.js';
 import * as THREE from 'three';
 globalThis.__came = true;   // (all parts of the program are here: the guard in index.html may rest)
 import {setStreetMirror} from './street-mirror.js';
-import { rest as breathe, paceFrame, pace } from './opus/pace.js';
+import { rest as breathe, paceFrame, pace, room, parts as paceParts, LATE } from './opus/pace.js';
 import { startWarm, warmBusy } from './opus/warm.js';
 import { FlyControls, CollisionField, FLY } from './flycam.js';
 import { LOOK, QUALITY, FAST, PHONE_QUERY } from './look.js';
@@ -1427,11 +1428,11 @@ function addRibbons(list, order, into) {
 // raised bridge decks (city-worker.js buildBridges, LOOK.BRIDGE): solid, lit by their own normals, cast shadows (the edges take none); not
 // hidden with the flat ribbons when the ground photograph comes in. ?bridges=0 leaves them out.
 if (params.get('bridges') === '0') LOOK.BRIDGE.ON = false;   // before the worker starts: it then draws the bridges as flat strips again
-const bridgeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+const bridgeMaterial = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay), bridgeFine = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay); bridgeFine.color.setScalar(.25);      // (fine: corner colours times 4, so that dark asphalt has shades; the same program)
 function addBridges(list) {
   for (const t of list) {
-    const m = new THREE.Mesh(geometryOf(t, true), bridgeMaterial);
-    m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key;
+    const m = new THREE.Mesh(geometryOf(t, true), t.key.startsWith('fine') ? bridgeFine : bridgeMaterial);
+    m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key; m.visible = !t.key.startsWith('foot sheet');      // (a sheet is only read: by the cars and the lamps)
     for (const a of [m.geometry.attributes.position, m.geometry.attributes.normal, m.geometry.index]) a.stays = true;   // (the cars and the deck lamps read the decks later)
     cityGroup.add(m); city.bridges.push(m);
   }
@@ -2078,6 +2079,7 @@ function frame(now) {
   if (flow !== null) { if (veilUp || filmPlaying || frameLog.on) flow.away?.(); else if (flow.follow?.(now, moved, map)) moved = true; }
   const moving = moved || (frameLog.on && frameLog.orbit);   // the verify scripts' timed orbit is camera motion too
   inFlow = flow !== null && !veilUp && !filmPlaying && !frameLog.on && flow.wants(now);
+  gather(now, moving);
   if (flow === null) adaptFrame(now, moving); else if (frames > 2) flow.warm();
   if (!moving && wasMoving && (steady || SHADOW_MOVE_MULT > 1 || shadowWaits)) { if (steady) steadySoft = true; else dirty = true; }   // the camera stopped: draw the still with the still's shadow box, and with a fresh shadow map
   wasMoving = moving; shadowMovingNow = moving;
@@ -2108,7 +2110,7 @@ function frame(now) {
   if (inFlow) {   // (opus/flow.js: what changes in the city changes between two drawn pictures, never inside one)
     flow.frame(now, Object.assign(() => { dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); }, { pieces:
       [() => { if (tiles) tiles.update(now); }, () => { water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); }, () => { if (!carsOver?.has('street')) movingCars?.update(now); if (!carsOver?.has('people')) campus?.step(now); }, () => { opusCars?.update(now); }, () => { rapid?.reflect?.(renderer); }] }));   // (one after the other between two drawn pictures: a slow computer gives each a picture of the screen of its own)
-    pace.ms = Math.max(1.5, Math.min(pace.ms, (slowPage ? 6 : 9) - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
+    pace.ms = LATE ? room(now) : Math.max(1.5, Math.min(pace.ms, (slowPage ? 6 : 9) - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
     if (rest) { rest.reset(); restFrom = now; }
     dirty = true; restAt = -1e9; cardDrop();   // (the first picture of the rest is a whole one, at once)
     adapt.lastDraw = now; frames++; return;
@@ -2167,6 +2169,17 @@ function frame(now) {
   frames++;
 }
 requestAnimationFrame(frame);
+// (28 Dec) The camera stands and blocks still come (after the opening flight: hundreds). Each one had the whole city drawn again and again while it faded in, so the loading got a tenth of the time.
+// Now those that are ready wait for each other and come in together: MOST at a time (30 at once were a stop of .3 s), after MS at the latest; while the last ones still fade in, FADE more with each picture. ?late=0 = as before
+const GATHER = { MS: +(params.get('gather') || 250), MOST: +(params.get('gathermost') || 8), FADE: +(params.get('gatherfade') || 3) }; let gatherAt = 0, gatherPic = -1, gatherLet = 0;
+function gather(now, moving) {
+  const on = LATE && GATHER.MS > 1 && !moving && !inFlow && !veilUp && !filmPlaying && !frameLog.on && !!tiles && tiles.active + (tiles.queue?.length || 0) > 0;
+  const few = () => { if (!paceParts.open && paceParts.line.length && (frames !== gatherPic || now - gatherLet > 120)) { gatherPic = frames; gatherLet = now; paceParts.end(GATHER.FADE); } };   // (a few with each picture)
+  if (!on) { if (paceParts.hold) { few(); if (!paceParts.line.length) paceParts.hold = false; } return; }   // (a hand moves the camera: not all that wait in one picture)
+  if (!paceParts.hold || tiles.fading.size) { paceParts.hold = true; gatherAt = now; few(); return; }   // (while some fade in, the city is drawn again anyway)
+  const n = paceParts.line.length; if (!n || paceParts.open || n < GATHER.MOST && now - gatherAt < GATHER.MS) return;
+  gatherAt = now; paceParts.end(GATHER.MOST);
+}
 // (24 Dec) A laptop's graphics card that gets nothing to do falls asleep, and the first move after it waited .86 s for it to wake up (2 of 3 rests of 60 s; with a small sign every 3 s: .06 s).
 // So at rest the page gives the card one empty order every AWAKE_MS, up to AWAKE_LONG after the last touch (then it may sleep: power). A hand that comes back wakes it before its first real order. ?awake=0 = off
 const AWAKE_MS = params.get('awake') === '0' ? 0 : +(params.get('awake') || 2500), AWAKE_LONG = 5 * 60000;

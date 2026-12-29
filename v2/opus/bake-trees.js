@@ -1,5 +1,6 @@
 // The heavy work on the trees, for bake-worker.js (Claude Opus 5.6, 23 Dec). Not with ?bake=0. The loops are the page's own (trees-real.js, main.js stemsIn), so the numbers are the same.
 import { crownField } from '../boughs.js';
+import { sprays } from './sprays.js';
 // = trees-real.js trimCards
 function trimCards(THREE, geo, oct) {
   const pos = geo.attributes.position, uv = geo.attributes.uv, col = geo.attributes.color, idx = geo.index.array;
@@ -27,10 +28,10 @@ function trimCards(THREE, geo, oct) {
   return g;
 }
 const geoOf = (THREE, { at, ix }) => { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(at)) g.setAttribute(k, a.w === a.size && !a.o ? new THREE.BufferAttribute(a.S, a.size, a.norm) : new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a.S, a.w), a.size, a.o, a.norm)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g; };
-// = trees-real.js prep, for the leaves of one kind of tree: list = [{ near, mid: lists, trims: [near, mid], c: centre, r: crown radius }]
+// = trees-real.js prep, for the leaves of one kind of tree: list = [{ near, mid: lists, trims: [near, mid], c: centre, r: crown radius }]; with wood: { wood, shape, seed } the second answer is the sprays (sprays.js) in place of the mid cards
 export function crowns(THREE, list, go) {
-  return list.map(({ near, mid, trims, c, r }) => { const src = [geoOf(THREE, near), geoOf(THREE, mid)], bake = crownField(src[0].attributes.position, r);
-    return src.map((s, k) => { const geo = trimCards(THREE, s, trims[k]); if (!geo) return null; const pos = geo.attributes.position, n = new Float32Array(pos.count * 3);
+  return list.map(({ near, mid, trims, c, r, wood, shape, seed }) => { const src = [geoOf(THREE, near), geoOf(THREE, wood || mid)], bake = crownField(src[0].attributes.position, r);
+    return src.map((s, k) => { if (k && wood) return sprays(THREE, { leaf: src[0], wood: s, c, r, shape, seed, field: bake }, go); const geo = trimCards(THREE, s, trims[k]); if (!geo) return null; const pos = geo.attributes.position, n = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
         let dx = pos.getX(i) - c[0], dy = pos.getY(i) - c[1] + 0, dz = pos.getZ(i) - c[2]; const l = Math.hypot(dx, dy, dz) || 1;
         dx /= l; dy = dy / l + 0.28; dz /= l; const l2 = Math.hypot(dx, dy, dz); n[i * 3] = dx / l2; n[i * 3 + 1] = dy / l2; n[i * 3 + 2] = dz / l2;

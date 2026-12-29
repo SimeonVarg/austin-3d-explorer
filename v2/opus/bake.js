@@ -4,7 +4,7 @@
 //   blockFile / openBlock   reading, unpacking and taking apart a .glb       lend   one piece of work on a block's lists (bake-worker.js `ops`)
 // Until the answer is there the lists of that block are empty, so its steps wait for each other. If a worker fails, the block fails once and is read again the old way.
 import { FAST } from '../look.js';   // (a phone stays as it was)
-import { rest } from './pace.js';
+import { rest, LATE } from './pace.js';
 const Q = new URLSearchParams(globalThis.location?.search ?? '');
 export const BAKE = { on: FAST && Q.get('opus') === '1' && Q.get('bake') !== '0' && typeof Worker !== 'undefined' && typeof document !== 'undefined', jobs: {}, time: {}, failed: 0 };   // time: per kind of work [how often, ms at work, ms until the answer was here]
 globalThis.__bake = BAKE;
@@ -20,6 +20,8 @@ const MANY = Math.max(2, Math.min(+(Q.get('bakers') || 6), (globalThis.navigator
 function off(why) { if (BAKE.on) console.warn('[bake] off:', why); BAKE.on = false; for (const w of waits.values()) w.no(new Error('bake ' + why)); waits.clear(); }
 // Each worker has to translate a loop into fast code for itself, and that cost as much processor time as the loops (59 s on six workers). So each kind of work has its own worker.
 const HOME = { roofs: [0, 1], cover: [2], crowns: [2], trees: [2], stems: [2], pack: [3], short: [3], parts: [4], clay: [4], walls: [5], mid: [5] };
+// (28 Dec) The crowns of the trees and the trees of the city (7 to 17 s of work) had the same worker as the covers, which every block needs: until they were done not one block stood, for 5 to 10 s of the loading screen
+if (LATE) Object.assign(HOME, { crowns: [0, 1, 5], trees: [0, 1, 5], stems: [0, 1, 5], cover: [2, 4], sheets: [0, 1] });
 function crew(op) {
   while (pool.length < MANY) { const w = new Worker(new URL('./bake-worker.js' + location.search, import.meta.url), { type: 'module' }); w.load = 0; pool.push(w);
     w.onmessage = ({ data }) => { w.load--; const j = waits.get(data.no); if (!j) return; waits.delete(data.no); const t = BAKE.time[j.op] ||= [0, 0, 0]; t[0]++; t[1] += data.ms || 0; t[2] += performance.now() - j.t0; j.yes(data); };

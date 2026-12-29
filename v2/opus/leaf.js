@@ -26,13 +26,14 @@ export const leafColor = (sp) => (LEAF.COLOR[sp] || LEAF.COLOR.pecan).map((v) =>
 const U = { opLeafWrap: { value: LEAF.WRAP }, opLeafHue: { value: LEAF.HUE }, opLeafGain: { value: 1 } };
 if (OPUS) window.__leafU = U;
 // sh: the shader after trees-real.js made its own changes. root: the GLSL for the tree's place on the ground (xz)
-// after: where in the vertex shader the tree's own colour is worked out
-export function leafShader(sh, root, after = '#include <begin_vertex>') {
+// after: where in the vertex shader the tree's own colour is worked out. hue: only that colour (the sprays have their own light: sprays.js)
+export function leafShader(sh, root, after = '#include <begin_vertex>', hue = false) {
   if (!OPUS) return;
   Object.assign(sh.uniforms, U);
   sh.vertexShader = 'varying vec3 vOpLeaf; uniform float opLeafHue;\n' + sh.vertexShader.replace(after, `${after}
     { vec2 c = floor(${root} * 2.0 + .5); float a = fract(sin(dot(c, vec2(.129898, .78233))) * 43758.5453), b = fract(sin(dot(c, vec2(.269113, .41981))) * 24634.6345);
       vec3 t = mix(vec3(.88, .98, 1.02), vec3(1.18, 1.05, .80), a) * (.82 + .36 * b); vOpLeaf = mix(vec3(1.), t, opLeafHue); }`);
+  if (hue) { sh.fragmentShader = 'varying vec3 vOpLeaf; uniform float opLeafGain;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vOpLeaf * opLeafGain;'); return; }
   sh.fragmentShader = 'varying vec3 vOpLeaf; uniform float opLeafWrap, opLeafGain;\n' + sh.fragmentShader
     .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vOpLeaf * opLeafGain;\n#ifdef USE_MAP\n { float vd = length(vViewPosition); vec3 gn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= mix(smoothstep(.05, .27, abs(dot(gn, vViewPosition / vd))), 1., smoothstep(35., 60., vd)); }   // a card seen from its edge is a stripe, not leaves\n#endif')   // (the near and mid leaves replace the alpha test: this place is the same for all)
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

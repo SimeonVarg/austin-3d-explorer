@@ -111,7 +111,7 @@ function shape(THREE, n) { const g = new THREE.BufferGeometry(), a = {pos: new F
 // a building model, just read: its pools get a surface of their own, a finger over the flat face (which stays, and is there while this program is still being built)
 const column = (a) => { const I = a.isInterleavedBufferAttribute, v = I ? a.data.array : a.array, B = {Int8Array: 127, Uint8Array: 255, Int16Array: 32767, Uint16Array: 65535}[v.constructor.name]; return {v, w: I ? a.data.stride : a.itemSize, o: I ? a.offset : 0, k: a.normalized && B ? 1 / B : 1} }
 export function poolsOf(obj, THREE, id) {
-  if (!ON) return
+  if (!ON || obj.userData.dry) return   // (dry: a worker has looked already, opus/sheets.js)
   const t0 = performance.now(), slug = String(id || '').replace(/^shape_/, ''), L = []; obj.updateMatrixWorld(true)
   obj.traverse((o) => { if (!o.isMesh || !o.geometry.index || !/^(opaque|glass|glass_mirror)$/.test(o.material.name) || !o.geometry.attributes.color || !o.geometry.attributes.normal) return
     const g = o.geometry, P = column(g.attributes.position), N = column(g.attributes.normal), C = column(g.attributes.color), e = o.matrixWorld.elements, own = g.attributes._building, upAt = .9 / N.k

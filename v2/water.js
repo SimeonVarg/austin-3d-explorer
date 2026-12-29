@@ -38,9 +38,9 @@ export const WATER = {
   // Sized for Lady Bird Lake (2026-12-16): a narrow reservoir, a few hundred metres of fetch, so its wind waves are a metre or two
   // long. The first set (6.5, 2.2 and 23 m) drew even pale stripes across the whole lake from the owner's Lady Bird Lake camera:
   // the 23 m layer is a few long, regular waves that a pixel at 1-2 km still resolves (a swell no city lake has).
-  LAYERS: [[1.6, 10, 0.95, 0.6], [0.55, 340, 0.55, 0.35], [3.8, 30, 1.45, 0.15]],
-  WAVE_SPREAD_DEG: 35,            // the waves in each layer travel within this many degrees of the layer's direction (wind waves: crests line up)
-  SLOPE: 0.24,                    // rms wave slope per unit layer strength (Cox-Munk: ~0.15 for a 4 m/s breeze over all layers)
+  LAYERS: [[0.9, 10, 0.75, 0.5], [0.42, 340, 0.5, 0.4], [2.3, 30, 1.15, 0.12]],      // (until 28 Dec 1.6, 0.55 and 3.8 m, 35 degrees, slope .24: from a height every crest was a line, a zebra lake)
+  WAVE_SPREAD_DEG: 70,            // the waves in each layer travel within this many degrees of the layer's direction (wind waves: crests line up)
+  SLOPE: 0.14,                    // rms wave slope per unit layer strength (Cox-Munk: ~0.15 for a 4 m/s breeze over all layers)
   DISTORT: 0.045,                 // how far a slope of 1 moves the mirror image, in screen widths
   STREAK: 2.6,                    // ...and how much more along the view (up/down on the screen) than across: torn vertical streaks
   DISTORT_NEAR_M: 30,             // the mirror distortion fades in over this distance (no swimming image right under the camera)

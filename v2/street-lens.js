@@ -215,7 +215,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
       light*=1.-${mine?'.05':'.15'}*dot(off,off);
       vec3 color=sqrt(max(light,vec3(0.)));
       if(printK>0.)color=printColor(min(vec3(1.),color));
-      ${mine?'color=opusGrade(color);':''}
+      ${mine?'color=opusGrade(color,1.-smoothstep(.3,.9,-d/csRange.y));':''}
       gl_FragColor=vec4(color,1.);
     }`);
   let full=null,half=null,frames=0,done=null;

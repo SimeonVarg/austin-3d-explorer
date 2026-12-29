@@ -5,6 +5,8 @@
 const q=new URLSearchParams(location.search);
 const enabled=q.get('north')==='1'&&q.get('botany')==='1';
 const bark={value:null},gain={value:0};
+// opus: the bark keeps its colour much farther than its bumps, and ends at its own mean (measured from the picture): no brown trunk that turns slate grey. ?barktone=0: as before
+const tone=q.get('opus')==='1'&&q.get('barktone')!=='0';
 let started=false;
 export function trunks(T,shader){
  if(!enabled)return;
@@ -38,6 +40,8 @@ export function trunks(T,shader){
    vec3 wood=mix(grey,diffuseColor.rgb,.59)*vec3(1.46,1.14,.91);
    wood*=mix(.26,2.45,val*val+.28*val);
    wood=mix(wood,grey*vec3(1.61,1.65,1.29),smoothstep(.72,.94,val)*.61);
+   ${tone?`diffuseColor.rgb=mix(diffuseColor.rgb,mix(grey,diffuseColor.rgb,.59)*vec3(1.43,1.12,.89)+grey*vec3(.047,.048,.037),barkStrength);
+   fade=barkStrength*(1.-smoothstep(110.,190.,length(vViewPosition)));`:''}
    diffuseColor.rgb=mix(diffuseColor.rgb,wood*(1.-.56*occlusion),fade);
  }
  `);

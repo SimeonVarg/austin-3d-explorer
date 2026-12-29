@@ -82,7 +82,10 @@ let fileP = null;
 const deep = () => (q.get('pits') === '0' ? null : bin(new URL('./trees-deep.bin', import.meta.url)).then((b) => { const v = new Int16Array(b.slice(0, 10).buffer); return { x0: v[0], z0: v[1], q: v[2], w: v[3], h: v[4], d: b.slice(10) }; }).catch(() => null));
 // the packed file: 'TREE', squares, then per square ix iz count, then five byte planes: x lo, z lo, x/z hi, radius code, form
 const fixes = () => (FIX ? bin(new URL('./trees-fix.bin', import.meta.url)).then((b) => new Int32Array(b.slice(8).buffer)).catch(() => null) : null);
-export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes(), deep()]).then(([b, fix, pit]) => {
+// planted trees with more than a quarter of the crown over a carriageway, one bit a tree (tools: next/trees/tools/over.py): their lowest leaves hang 4.4 m up, or at half the height of a small tree. ?overroad=0: as before
+const overs = () => (q.get('overroad') === '0' ? null : bin(new URL('./trees-over.bin', import.meta.url)).catch(() => null));
+const lowest = (f) => Math.min(...FORMS[f].lobes.map((l) => l[4])), roadLift = (file, i, f, h) => (file.over && file.over[i >> 3] >> (i & 7) & 1 ? (Math.min(.5, 4.4 / (h * lowest(f))) - .08) / .92 : 0);   // (a grove: its lowest crown)
+export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes(), deep(), overs()]).then(([b, fix, pit, over]) => {
   const dv = new DataView(b.buffer, b.byteOffset), nSq = dv.getUint32(4, true), n = dv.getUint32(8, true); let o = 12; const sq = [];
   for (let i = 0; i < nSq; i++, o += 8) sq.push([dv.getInt16(o, true), dv.getInt16(o + 2, true), dv.getUint32(o + 4, true)]);
   const pl = [0, 1, 2, 3, 4].map((k) => b.subarray(o + k * n, o + (k + 1) * n)), X = new Float32Array(n), Z = new Float32Array(n), R = new Float32Array(n), F = new Uint8Array(n);
@@ -90,7 +93,7 @@ export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./tree
   for (const [ix, iz, c] of sq) for (let e = i + c; i < e; i++) {
     X[i] = ix * SQ + (pl[0][i] | (pl[2][i] & 15) << 8) * STEP; Z[i] = iz * SQ + (pl[1][i] | (pl[2][i] >> 4) << 8) * STEP; R[i] = pl[3][i] * .1; F[i] = pl[4][i];
   }
-  return { n, X, Z, R, F, fix, pit };
+  return { n, X, Z, R, F, fix, pit, over: over?.length === n + 7 >> 3 ? over : null };
 }).catch((e) => { console.warn('[trees-city]', e.message); return { n: 0, X: [], Z: [], R: [], F: [] }; }));
 // the old lists' crowns get the size the City's canopy survey gives them (opus/trees-grow.bin: one byte a tree in the order of the lists, radius in 0.1 m, 0 = as it was)
 export async function growOld(files) {
@@ -151,7 +154,7 @@ export function packCity({ lists, groups, file, nF }) {
   };
   lists.forEach((l, gi) => { for (let i = 0; i < l.length; i += 7) { const x = l[i], z = l[i + 1], r = l[i + 2], h = l[i + 3], u = HASH(Math.round(x * 10) * 7919 + Math.round(z * 10)), f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, l[i + 4], l[i + 5], l[i + 6] || liftOf(f, h)); } });
   const old = k;
-  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
+  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   const start = new Uint32Array(nS * 128 + 1); for (let i = 0; i < N; i++) start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++;
   for (let c = 0; c < nS * 128; c++) start[c + 1] += start[c];
@@ -188,7 +191,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     const f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, v, y, roadside.get(Math.round(x * 2) * 180000 + Math.round(z * 2)) || liftOf(f, h));
   } }
   const old = ready ? ready.old : k;
-  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3))); }
+  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
   const xOf = (i) => X0 + (A[i] & 131071) * STEP, zOf = (i) => Z0 + (B[i] & 131071) * STEP, rOf = (i) => (A[i] >>> 17 & 127) * .2, hOf = (i) => (B[i] >>> 17 & 127) * .25;
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   await step(); const start = ready ? ready.start : new Uint32Array(nS * 128 + 1); if (!ready) for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++; }
@@ -221,7 +224,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     const trunkM = mk(null), sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -4, 4); cam.matrixAutoUpdate = false; sc.matrixWorldAutoUpdate = true;
     const flat = new THREE.Scene(), fcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fm = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { t: { value: big.texture } }, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 v; uniform sampler2D t; void main() { gl_FragColor = texture2D(t, v); }' });
     flat.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fm)); flat.children[0].frustumCulled = false;
-    const probe = new THREE.Scene(); for (const f of forms) for (const l of f.lobes) { const b = buckets[l.si][l.vi].near; probe.add(new THREE.Mesh(b.leaf.geometry, leafM[manifest.species[l.sp].leafCard])); if (!f.shrub) probe.add(new THREE.Mesh(b.trunk.geometry, trunkM)); }
+    const probe = new THREE.Scene(); for (const f of forms) for (const l of f.lobes) { const b = buckets[l.si][l.vi].near; probe.add(new THREE.Mesh(buckets[l.si][l.vi].cards || b.leaf.geometry, leafM[manifest.species[l.sp].leafCard])); if (!f.shrub) probe.add(new THREE.Mesh(b.trunk.geometry, trunkM)); }
     yield [[probe, cam, big], [flat, fcam, atlas]];
     const rt0 = renderer.getRenderTarget(), face0 = renderer.getActiveCubeFace(), mip0 = renderer.getActiveMipmapLevel(), auto = renderer.autoClear, col0 = renderer.getClearColor(new THREE.Color()), al0 = renderer.getClearAlpha(), tm0 = renderer.toneMapping;
     renderer.autoClear = false; renderer.setClearColor(0, 0); renderer.toneMapping = THREE.NoToneMapping;
@@ -231,7 +234,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
       sc.clear(); const liftA = f.shrub ? 0 : liftOf(fi, 9.5);   // a tree of middle height
       for (const l of f.lobes) {
         const b = buckets[l.si][l.vi].near, g = new THREE.Group(); g.position.set(l.x, l.y - f.cy, l.z); g.rotation.y = l.yaw; g.scale.set(l.s * l.w, l.s, l.s * l.w);
-        const leaf = new THREE.Mesh(b.leaf.geometry, leafM[manifest.species[l.sp].leafCard]); leaf.frustumCulled = false; leaf.onBeforeRender = (r, s, c, ge, m) => { m.uniforms.uLight.value = l.light; m.uniforms.uLift.value = liftA; m.uniformsNeedUpdate = true; }; g.add(leaf);
+        const leaf = new THREE.Mesh(buckets[l.si][l.vi].cards || b.leaf.geometry, leafM[manifest.species[l.sp].leafCard]); leaf.frustumCulled = false; leaf.onBeforeRender = (r, s, c, ge, m) => { m.uniforms.uLight.value = l.light; m.uniforms.uLift.value = liftA; m.uniformsNeedUpdate = true; }; g.add(leaf);
         if (!f.shrub) { const t = new THREE.Mesh(b.trunk.geometry, trunkM); t.frustumCulled = false; t.onBeforeRender = (r, s, c, ge, m) => { m.uniforms.uLift.value = liftA; m.uniformsNeedUpdate = true; }; g.add(t); }
         sc.add(g);
       }
@@ -249,6 +252,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     atlas.viewport.set(0, 0, atlas.width, atlas.height);
     renderer.setRenderTarget(rt0, face0, mip0); renderer.autoClear = auto; renderer.setClearColor(col0, al0); renderer.toneMapping = tm0;
     big.dispose(); fm.dispose(); trunkM.dispose(); Object.values(leafM).forEach((m) => m.dispose());
+    let own = false; for (const vs of buckets) for (const b of vs) if (b.cards) { b.cards.dispose(); own = true; } if (own) for (const t of Object.values(leafTexes)) t.dispose();   // (the flat cards were for these pictures only: opus/sprays.js)
   }
   const bake = () => { for (const _ of bakes()); };
   async function bakeLater() {

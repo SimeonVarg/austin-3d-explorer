@@ -11,6 +11,9 @@ float sdN(vec2 v){vec2 p=floor(v),s=fract(v);s=s*s*(3.-2.*s);return mix(mix(sdH(
 float sdE(float x,float h,float w){return 1.-smoothstep(h-w,h+w,abs(fract(x+.5)-.5));}
 float sdC(vec2 t,vec2 s,float px){vec2 u=t/s; u.x+=mod(floor(u.y),2.)*.5; return (sdH(floor(u)+s*91.)-.5)*(1.-smoothstep(s.y*.22,s.y*.6,px));}
 float sdG(vec2 t,float px){return .34*sdC(t,vec2(.33,.1354),px)+mix(.04,.17,smoothstep(.035,.09,px))*sdC(t,vec2(.71,.2708),px)+mix(.01,.07,smoothstep(.08,.2,px))*sdC(t,vec2(1.3,.54),px);}   // brick seen from far: groups of bricks keep their own tone after the single brick is smaller than a pixel, so a wall never turns into plaster
+vec3 sdRoof=vec3(1.);
+float sdL(float x,float p,float w,float px){float d=abs(fract(x/p+.5)-.5)*p;px=max(px,.0005);return mix(clamp((d+w)/px+.5,0.,1.)-clamp((d-w)/px+.5,0.,1.),2.*w/p,smoothstep(.35,.85,px/p));}   // the share of a pixel under a line of half width w, every p metres
+float sdV(float px,float size){return 1.-smoothstep(.28,.95,px/size);}
 `
 // t = metres along the wall and up (or x, z on the ground); px = metres in one pixel. Each pattern fades to its own average.
 const skins = `
@@ -18,8 +21,18 @@ const skins = `
   vec3 sdP=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz, sdW=normalize((vec4(vNormal,0.)*viewMatrix).xyz);
   bool sdUp=abs(sdW.y)>.6; vec2 sdT=sdUp?sdP.xz:vec2(dot(sdP.xz,normalize(vec2(-sdW.z,sdW.x)+1e-5)),sdP.y);
   float sdF=max(length(dFdx(sdP)),length(dFdy(sdP))), sdS=floor(vSkin+.5); vec3 c=vColor.rgb;
-  float foot=sdUp?1.:1.-.14*(1.-smoothstep(.05,1.2,sdP.y));
-  if(sdS<2.5&&sdS>.5){                                  // 1 brick, 2 mixed brick (tan, cream, brown)
+  float foot=sdUp?1.:1.-.14*(1.-smoothstep(.05,1.2,sdP.y)); vec2 sdX=dFdx(sdP.xz), sdY=dFdy(sdP.xz);
+  if(vSkin>35.9){                                       // 36, 37 flat roof of welded sheets (roofSheets below; the angle of the seams travels in the number): the pattern of the older roofs (roofs.js), put on after the paint curve
+    float q=floor(vSkin), th=(q-36.+(vSkin-q)/.9)*1.5708, s=floor(sdH(floor(c.rg*255.+.5)*.37+q)*200.), L=smoothstep(.20,.34,dot(c,vec3(.2126,.7152,.0722))), wear=.25+.75*sdH(vec2(s,4.7)); vec2 A=vec2(cos(th),sin(th)), C=vec2(-A.y,A.x);
+    float a=dot(sdP.xz,A), b=dot(sdP.xz,C), pa=abs(dot(sdX,A))+abs(dot(sdY,A)), pb=abs(dot(sdX,C))+abs(dot(sdY,C)), sw=sdH(vec2(s,1.3))<.5?1.95:3.05, row=floor(b/sw);
+    float zone=sdH(floor(vec2(a/23.+sdH(vec2(s,8.)),b/(sw*6.)))+s*.37), n=sdN(sdP.xz*.1+s*1.7)*.62+sdN(sdP.xz*.213+7.7+s)*.30+sdN(sdP.xz*.43+3.1)*.16; vec3 k=vec3(1.+(zone<.34?-.09:zone>.8?.05:0.)*sdV(max(pa,pb),14.));
+    k*=1.+.15*(sdH(vec2(row,s))-.5)*sdV(pb,sw*1.4);
+    k*=1.-.46*(sdL(b,sw,.032,pb)-.064/sw)-(.08+.04*L)*(sdL(b,sw,.20,pb)-.40/sw)-.38*sdL(a+14.*sdH(vec2(row,s+2.)),14.,.032,pa)*sdV(pb,sw);
+    float pond=smoothstep(.055,.23,n)*(.35+.65*wear); k*=mix(vec3(1.),mix(vec3(1.32),vec3(.84,.815,.77),L),pond)*(1.-.16*L*wear*(1.-smoothstep(0.,.034,abs(n-.055)))*sdV(sdF,.9));
+    vec2 g=vec2(a,b)/7.3, i=floor(g), f=(fract(g)-.5)*7.3; float h=sdH(i+s);
+    if(h<.36){ vec2 r=vec2(.35+1.2*sdH(i+7.),.3+.8*sdH(i+11.))-abs(f-vec2(sdH(i+3.)-.5,sdH(i+5.)-.5)*3.6); k*=1.+clamp(min(r.x/max(pa,.01),r.y/max(pb,.01))+.5,0.,1.)*(h<.15?.15:-.22); }
+    sdRoof=k*(1.+.20*sdN(sdP.xz*.85+s)*sdV(sdF,1.1)+.10*sdN(sdP.xz*4.1)*sdV(sdF,.24));
+  } else if(sdS<2.5&&sdS>.5){                                  // 1 brick, 2 mixed brick (tan, cream, brown)
     vec2 u=sdT/vec2(.213,.0677); if(sdUp)u=sdT/vec2(.213,.0677); u.x+=mod(floor(u.y),2.)*.5; vec2 id=floor(u);
     float near=1.-smoothstep(.012,.045,sdF), h=sdH(id), k=sdH(id+37.); vec2 w=clamp(sdF*.6/vec2(.213,.0677),vec2(.002),vec2(.4));
     float m=max(sdE(u.x,.024,w.x),sdE(u.y,.075,w.y));
@@ -68,7 +81,7 @@ const skins = `
     float w=sdS>17.5?.055:.115, v=(sdS>16.5&&sdS<17.5?sdT.y:sdT.x)/w, near=1.-smoothstep(w*.14,w*.42,sdF), q=.5+.5*cos(6.2832*v);
     diffuseColor.rgb=c*mix(1.,.42+1.16*smoothstep(.12,.86,q),near)*(1.+.05*sdN(sdT*vec2(.33,.28)));
   } else if(sdS<19.5&&sdS>18.5){                        // 19 folded sheet metal cladding: upright panels of uneven width, each a little tilted, a raised seam with its shadow between them
-    float u=sdT.x/.43, i=floor(u), a=i+.5*(sdH(vec2(i,3.))-.5); if(u<a){i-=1.;a=i+.5*(sdH(vec2(i,3.))-.5);} float b=i+1.+.5*(sdH(vec2(i+1.,3.))-.5), t=(u-a)/max(b-a,.2), h=sdH(vec2(i,8.));
+    vec2 w=length(sdW.xz)>.05?normalize(vec2(-sdW.z,sdW.x)):sdP.z>650.?vec2(.951,.309):vec2(.996,.087); float u=(sdUp?dot(sdP.xz,w):sdT.x)/.43, i=floor(u), a=i+.5*(sdH(vec2(i,3.))-.5); if(u<a){i-=1.;a=i+.5*(sdH(vec2(i,3.))-.5);} float b=i+1.+.5*(sdH(vec2(i+1.,3.))-.5), t=(u-a)/max(b-a,.2), h=sdH(vec2(i,8.));
     float near=1.-smoothstep(.10,.42,sdF), l=clamp(sdF*2.2,.012,.3), m=1.-smoothstep(.09-l*.3,.09+l,t), e=smoothstep(.93-l,.93,t);
     diffuseColor.rgb=c*mix(1.,(.87+.18*h+.10*t)*(1.-.40*m+.10*e),near)*(1.+.05*sdN(sdT*vec2(.21,.05)));
   } else if(sdS<20.5&&sdS>19.5){                        // 20 paving in two tones like a chess board, tiles of 0.67 m: the colour of the spec and a pale one
@@ -149,11 +162,38 @@ const DOTS = {value: 1}, BACK = {value: sn('stripback', .30)}, dots = () => { DO
 let lid = null
 // closed: whatever code later wants to add to "every material" (wall finish, sky shade, roofs ...) finds nothing to change here
 function lidOf(THREE) { const m = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.FrontSide}), none = () => {}, key = () => 'cap'; m.name = 'cap'; return Object.defineProperties(m, {onBeforeCompile: {get: () => none, set() {}}, customProgramCacheKey: {get: () => key, set() {}}}) }
+// The flat roofs of a model get the roof sheet (skin 36, 37) while it is read: pieces of 25 square metres or more, 3.6 m wide and over 3.2 m up, grey or white, that have no other pattern.
+// The seams run the long way of the piece, along the walls of its outline `foot`; whole degrees travel as hundredths of the skin number (light.js keeps those). ?roofsheet=0 = plain as before
+const list_ = (a) => { const il = a.isInterleavedBufferAttribute, v = il ? a.data.array : a.array; return [v, il ? a.data.stride : a.itemSize, il ? a.offset : 0, a.normalized ? 1 / ({1: v instanceof Int8Array ? 127 : 255, 2: v instanceof Int16Array ? 32767 : 65535}[v.BYTES_PER_ELEMENT] || 1) : 1] }
+export function* roofSheets(obj, foot, THREE, id = '') {
+  if (obj.userData.sheeted || !ONE || SQ.get('roofsheet') === '0' || !foot?.length || /garage|parking|stadium|bridge/.test(id)) return      // (their flat pieces are decks)
+  const turn = new Float32Array(90); foot.forEach((p, i) => { const q = foot[(i + 1) % foot.length], x = q[0] - p[0], z = q[1] - p[1]; turn[Math.round(Math.atan2(z, x) * 180 / Math.PI + 360) % 90] += Math.hypot(x, z) })
+  let deg = 0, most = 0; for (let i = 0; i < 90; i++) { const s = turn[(i + 89) % 90] * .6 + turn[i] + turn[(i + 1) % 90] * .6; if (s > most) { most = s; deg = i } }
+  const cs = Math.cos(deg * Math.PI / 180), sn = Math.sin(deg * Math.PI / 180); obj.updateMatrixWorld(true)
+  const list = []; obj.traverse((o) => { if (o.isMesh && o.material.name === 'opaque' && o.geometry.index) list.push(o) })
+  for (const o of list) {
+    const g = o.geometry, ix = g.index.array, { position, normal, color, _skin } = g.attributes, n = position.count, e = o.matrixWorld.elements; if (!normal || !color) continue
+    const [N, nw, n0, nk] = list_(normal), [P, pw, p0, pk] = list_(position), [C, cw, c0] = list_(color), [S, sw, s0] = _skin ? list_(_skin) : [], up = .97 / nk; let root = null, X, Z
+    for (let i = 0, a = n0 + 1; i < n; i++, a += nw) { if (N[a] < up) continue; const s = S ? S[s0 + i * sw] : 0; if (s && s !== 8 && s !== 10) continue
+      const q = p0 + i * pw, x = P[q] * pk, y = P[q + 1] * pk, z = P[q + 2] * pk; if (e[1] * x + e[5] * y + e[9] * z + e[13] < 3.2) continue
+      const c = c0 + i * cw, r = C[c], v = C[c + 1], b = C[c + 2], hi = Math.max(r, v, b); if (hi - Math.min(r, v, b) > .25 * hi) continue
+      if (!root) { root = new Int32Array(n).fill(-1); X = new Float32Array(n); Z = new Float32Array(n) }
+      root[i] = i; X[i] = e[0] * x + e[4] * y + e[8] * z + e[12]; Z[i] = e[2] * x + e[6] * y + e[10] * z + e[14] }
+    yield; if (!root) continue
+    const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i }, bad = [], flat = []
+    for (let i = 0; i < ix.length; i += 3) { const a = ix[i], b = ix[i + 1], c = ix[i + 2], k = (root[a] >= 0) + (root[b] >= 0) + (root[c] >= 0); if (!k) continue
+      if (k < 3) { for (const v of [a, b, c]) if (root[v] >= 0) bad.push(v); continue } flat.push(a, b, c); const r = find(a); root[find(b)] = r; root[find(c)] = r }      // (a piece that also touches a wall or a slope is no flat roof)
+    yield; const piece = new Map(); for (let i = 0; i < flat.length; i += 3) { const a = flat[i], b = flat[i + 1], c = flat[i + 2], r = find(a); let p = piece.get(r); if (!p) piece.set(r, p = [0, Infinity, -Infinity, Infinity, -Infinity])
+      p[0] += Math.abs((X[b] - X[a]) * (Z[c] - Z[a]) - (X[c] - X[a]) * (Z[b] - Z[a])) / 2; for (let k = 0; k < 3; k++) { const v = flat[i + k], u = X[v] * cs + Z[v] * sn, w = Z[v] * cs - X[v] * sn; if (u < p[1]) p[1] = u; if (u > p[2]) p[2] = u; if (w < p[3]) p[3] = w; if (w > p[4]) p[4] = w } }
+    for (const v of bad) piece.delete(find(v)); let A = null
+    for (const v of flat) { const p = piece.get(find(v)); if (!p || p[0] < 25 || Math.min(p[2] - p[1], p[4] - p[3]) < 3.6) continue; if (!A) { A = new Float32Array(n); if (S) for (let j = 0; j < n; j++) A[j] = S[s0 + j * sw] } A[v] = (p[2] - p[1] >= p[4] - p[3] ? 36 : 37) + deg / 100 }
+    if (A) g.setAttribute('_skin', new THREE.BufferAttribute(A, 1)); yield } }
 export function dressShape(obj, THREE, id) {
   let pit = false; obj.traverse((o) => { if (o.isMesh && o.material.name === 'cap') pit = true })
   if (pit && SQ.get('pits') === '0') { const L = []; obj.traverse((o) => { if (o.isMesh) L.push(o) }); for (const o of L) o.visible = false; return }
   poolsOf(obj, THREE, id)                                                          // swimming pools get their water (?poolwater=0: flat blue paint)
   const rooms = globalThis.__hours?.shopRooms?.(obj, THREE, id) ?? null            // after sunset: shop glass and lamps for modelled rooms (hours.js); by day null, nothing changes
+  const late = !!globalThis.__hours?.windows?.(), kindOf = (s, x, y, z) => { s.uniforms.v2Kind = {value: new THREE.Vector3(x, y, z)} }   // (after sunset every pane and every painted part has the same text, shop or not, and gets its own numbers: hours.js v2Kind)
   obj.traverse((o) => {
     if (!o.isMesh) return
     const m = o.material, g = o.geometry
@@ -202,17 +242,19 @@ ${gm ? '' : '#include <aomap_fragment>'}`)
   { float f=pow(1.-saturate(dot(geometryNormal,geometryViewDir)),4.); diffuseColor.a=mix(.20,.80,f); vec3 shine=totalSpecular*2.2; outgoingLight=vec3(.018,.026,.028)*v2NightRadiance+shine/diffuseColor.a; }
   #include <opaque_fragment>`) })
       // night, and no lamps in the modelled room: the pane shows the lit shop of hours.js (v2shop), as the city's own shop glass does
-      if (rooms?.pane) chain(m, '|shape-shop' + rooms.kind, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
+      if (late) chain(m, '|shape-shop', (s) => { kindOf(s, rooms?.pane ? rooms.kind : 0, 0, 0); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `
   { vec3 q=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz, n=normalize((vec4(normal,0.)*viewMatrix).xyz); float px=max(length(dFdx(q)),length(dFdy(q)));
-    if(q.y<4.6&&abs(n.y)<.5){ outgoingLight=v2shop(q,n,normalize(q-cameraPosition),px,${rooms.kind === 2 ? '2.' : '0.'})*v2NightRadiance+totalSpecular; diffuseColor.a=1.; } }
+    if(v2Kind.x>.5&&q.y<4.6&&abs(n.y)<.5){ outgoingLight=v2shop(q,n,normalize(q-cameraPosition),px,v2Kind.x>1.5?2.:0.)*v2NightRadiance+totalSpecular; diffuseColor.a=1.; } }
   #include <opaque_fragment>`) })
     } else if (m.name === 'opaque') {
       // The builders give true paint colours (white wall .6). This city's sun and camera are set for Astra's paint, which is 2 to 4 times darker (his cream trim .22, ours .58), so true colours burned out.
       // One place turns true paint into this city's paint: ?paint= is the share of the colour that stays, ?shapesun= the share of the sun.
       // The shine must be cut by the same share. Without that the glare on a dull wall was 3 times too strong for its paint: red walls came out pink, gold brick brown, black grey. ?shapeshine=1 = before. Smooth metal keeps its shine.
-      const q = new URLSearchParams(location.search), num = (k, d) => { const v = parseFloat(q.get(k)); return (v > 0 && v <= 1 ? v : d).toFixed(3) }, paint = num('paint', .30), sun = num('shapesun', 1), shine = num('shapeshine', +paint), curve = num('paintcurve', .3)
+      const q = new URLSearchParams(location.search), num = (k, d) => { const v = parseFloat(q.get(k)); return (v > 0 && v <= 1 ? v : d).toFixed(3) }, paint = num('paint', .30), sun = num('shapesun', 1), shine = num('shapeshine', +paint), curve = num('paintcurve', .3), knee = num('whiteknee', .35), least = q.get('paintfloor') === '0' ? '0.' : '.0075'
       // ?paintcurve=.001 = before. It keeps brick, clay and dark roofs apart from white in full sun: the camera pushes every middle colour up to near white (opus-proof/sim.py). White (.6) stays as it is.
-      chain(m, `|shape-paint${paint}-${sun}-${shine}-${curve}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `diffuseColor.rgb*=${paint}*pow(clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.6,.03,1.2),${curve});
+      // (Dec 28) By day white loses a third (above .10 only a part of the paint counts), or walls and roofs in the sun burn to one flat white; and nothing is blacker than dark metal (.0075), or roof machines are black holes. ?whiteknee=1, ?paintfloor=0 = before
+      chain(m, `|shape-paint${paint}-${sun}-${shine}-${curve}-${knee}-${least}`, (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `diffuseColor.rgb*=${paint}*pow(clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.6,.03,1.2),${curve});
+{ float day=1.-${lit}, wl=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)); if(wl>.10)diffuseColor.rgb*=mix(1.,(.10+(wl-.10)*${knee})/wl,day); diffuseColor.rgb+=max(0.,${least}*day-max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))); }
 #include <roughnessmap_fragment>`).replace('#include <aomap_fragment>', `reflectedLight.directDiffuse*=${sun};
   { float dull=mix(1.,${shine},smoothstep(.25,.6,roughnessFactor)); reflectedLight.directSpecular*=dull; reflectedLight.indirectSpecular*=dull; }
 #include <aomap_fragment>`) })
@@ -221,6 +263,7 @@ ${gm ? '' : '#include <aomap_fragment>'}`)
       if (ONE || g.attributes._skin) chain(m, '|shape-skin' + (lamps ? 'L' : ''), (s) => {
         s.vertexShader = 'attribute float _skin;\nflat varying float vSkin;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin=_skin;')
         s.fragmentShader = noise + 'flat varying float vSkin;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + skins)
+          .replace('#include <roughnessmap_fragment>', 'diffuseColor.rgb*=sdRoof;\n#include <roughnessmap_fragment>')
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif(vSkin>28.5&&vSkin<29.5)roughnessFactor=.13;')
           .replace('#include <aomap_fragment>', 'if(vSkin>28.5&&vSkin<29.5){reflectedLight.directSpecular*=.4;reflectedLight.indirectSpecular*=.4;}\n#include <aomap_fragment>')
         if (lamps) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -238,9 +281,9 @@ if(_finish>99.5){ float kind=floor((_finish-99.5)*.1), full=floor(kind/3.); vec3
 #endif`)
         s.fragmentShader = 'flat varying vec3 vStrip;\n' + s.fragmentShader.replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb*=vStrip.x;'); m.userData.strips = true })
       // night, shop buildings: painted boards, letters and awnings (skin 10) between 2.4 and 6 m have sign lamps: vivid colours and white letters shine in their own colour, plain trim does not
-      if (g.attributes._skin && rooms?.kind === 1) chain(m, '|shape-signs' + (rooms.pane ? '' : 'h'), (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  if(vSkin>9.5&&vSkin<10.5){ float y=cameraPosition.y-(vec4(vViewPosition,0.)*viewMatrix).y, a=max(vColor.r,max(vColor.g,vColor.b)), b=min(vColor.r,min(vColor.g,vColor.b)), w=max(smoothstep(.45,.75,(a-b)/max(a,.02))*smoothstep(.05,.16,a),smoothstep(.56,.66,b));
-    totalEmissiveRadiance+=vColor.rgb*(w*.75*smoothstep(${rooms.pane ? '2.2,2.7' : '2.9,3.2'},y)*(1.-smoothstep(5.3,6.4,y))*${lit}*v2NightRadiance); }`) })
+      if (late && (ONE || g.attributes._skin)) chain(m, '|shape-signs', (s) => { kindOf(s, 0, ...(rooms?.kind !== 1 ? [0, 0] : rooms.pane ? [2.2, 2.7] : [2.9, 3.2])); s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if(v2Kind.y>0.&&vSkin>9.5&&vSkin<10.5){ float y=cameraPosition.y-(vec4(vViewPosition,0.)*viewMatrix).y, a=max(vColor.r,max(vColor.g,vColor.b)), b=min(vColor.r,min(vColor.g,vColor.b)), w=max(smoothstep(.45,.75,(a-b)/max(a,.02))*smoothstep(.05,.16,a),smoothstep(.56,.66,b));
+    totalEmissiveRadiance+=vColor.rgb*(w*.75*smoothstep(v2Kind.y,v2Kind.z,y)*(1.-smoothstep(5.3,6.4,y))*${lit}*v2NightRadiance); }`) })
       const L = rooms?.lamps.length ? [...(m.userData.lamps || []), ...rooms.lamps].slice(0, LAMPS) : m.userData.lamps
       if (ONE || L && L.length) {
         const at = Array.from({length: LAMPS}, (_, i) => new THREE.Vector4(...(L && L[i] ? [L[i][0], L[i][1], L[i][2], L[i][3]] : [0, -999, 0, 1]))), rgb = Array.from({length: LAMPS}, (_, i) => new THREE.Vector3(...(L && L[i] ? L[i].slice(4, 7) : [0, 0, 0]))), n = {value: Math.min(LAMPS, L ? L.length : 0)}
