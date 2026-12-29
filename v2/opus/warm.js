@@ -17,7 +17,7 @@ const GZIP = BAKE.gzip || globalThis.DecompressionStream, early = BAKE.on && lis
 const tell = (n, phase) => { try { globalThis.loaderData?.('card program ' + n, phase); } catch (e) {} };   // (js/loader.js: the numbers on the loading screen)
 export function startWarm(renderer) {
   if (!ON || !renderer.extensions.has('KHR_parallel_shader_compile')) return;
-  const gl = renderer.getContext(), at = new Map(), queue = [], going = new Set(), asked = new Set(), B = BAKE.on, MOST = +q.get('warmmost') || (B ? Math.min(12, Math.max(4, (navigator.hardwareConcurrency || 8) - 4)) : 40), FEW = +q.get('warmfew') || Math.min(MOST, 6), t0 = performance.now();
+  const gl = renderer.getContext(), at = new Map(), queue = [], going = new Set(), asked = new Set(), B = BAKE.on, MOST = +q.get('warmmost') || (B ? Math.min(12, Math.max(4, (navigator.hardwareConcurrency || 8) - 4)) : 40), FEW = +q.get('warmfew') || Math.min(MOST, HM > '1900' ? 12 : 9), t0 = performance.now();
   warm.on = true; let open = true;
   // The texts were taken from a card with a 32 KB block of numbers and depth numbers that run from far to near. Where the browser has only 16 KB (every Mac) or no EXT_clip_control (Safari), three.js and speed-one.js write these two lines in another way
   const HALF = gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 32768, PLAIN = !renderer.capabilities.reversedDepthBuffer, fit = (t) => { if (HALF) t = t.replace('qj[2048]', 'qj[1024]'); if (PLAIN) t = t.replace('#define USE_REVERSED_DEPTH_BUFFER\n', ''); return t; };

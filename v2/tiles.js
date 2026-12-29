@@ -60,7 +60,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { LOOK, BRICK_MIPS_SLUGS, fastPart } from './look.js';
 import { light, reachAll, everywhere } from './opus/light.js';
 import { slim } from './opus/slim.js';
-import { BAKE, blockFile, openBlock } from './opus/bake.js';
+import { BAKE, blockFile, openBlock, finOf, finFile, finKeep, finDone, finFell } from './opus/bake.js';
 
 const PQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 // Fronts, decks and pools drawn by hand over the OLD copy of a building (terracotta.js, court.js, podium.js, san-antonio.js): they stay away once that building has a new model (its number is cut out of the tile). ?oldfronts=1 = drawn again.
@@ -301,10 +301,12 @@ function coverageFade(material, all) {   // all: the hook alone, it never fades 
 const shadowDepth = LOOK.SHADOW_SLOPE_BIAS > 0
   ? new THREE.MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: LOOK.SHADOW_SLOPE_BIAS, polygonOffsetUnits: 0 }) : null;
 
+const WARM_JOBS = +(new URLSearchParams(globalThis.location?.search || '').get('warmjobs') || 1);   // blocks at once while the card still builds its programs and the flight has enough blocks (fill)
 export class TileStreamer {
-  constructor({ scene, camera, manifestUrl, onShow, onHide, onChange, onFade, onAnimate, prepare }) {
+  constructor({ scene, camera, manifestUrl, onShow, onHide, onChange, onFade, onAnimate, prepare, standing }) {
     this.scene = scene; this.camera = camera; this.url = manifestUrl;
     this.prepare = prepare || (() => {});
+    this.standing = standing || (() => {});      // (obj, def): before a block stands that came with the workers' answers (?final=1): what else needs its corners
     this.onShow = onShow || (() => {}); this.onHide = onHide || (() => {}); this.onChange = onChange || (() => {});
     this.onFade = onFade || (() => {});          // (mapIds, k): the plain extrusions of these ids at k of the way into the haze
     this.onAnimate = onAnimate || (() => {});    // a fade moved: draw a frame
@@ -532,7 +534,7 @@ export class TileStreamer {
     const queue = this.queue; let most = this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES;
     // Keep making progress on the destination when the first leg is covered.
     // Leave most of the processor available to the shader compiler.
-    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && this.enough()) most = 9;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
+    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && this.enough()) most = WARM_JOBS;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
     if (BAKE.on) {
       BAKE.seen = !this.rush;
       // Use the normal worker limit along the flight and at its destination.
@@ -559,9 +561,10 @@ export class TileStreamer {
     s.jobs[level] = job; this.active++;
     const step = async () => { const w = breathe(); if (w) await w; return job.stale; };   // (opus/pace.js: a picture may come between two steps)
     const url = new URL(level === 'far' ? s.coat.file : s.def.lod0, this.base).href, mark = [['', performance.now()]], at = (n) => mark.push([n, performance.now()]);   // (stats.stages: where the time of a block goes)
+    const fin = finOf(s, level); let half = null, again = false;   // (?final=1, opus/bake.js: the file with the workers' answers, in place of the model)
     (async () => {
       try {
-        const own = BAKE.on ? await blockFile(url, !!s.def.shape, ctrl.signal) : null, r = own || await fetch(url, { signal: ctrl.signal });   // (opus/bake.js: read and unpacked in a worker)
+        const own = fin ? await finFile(fin, ctrl.signal) : BAKE.on ? await blockFile(url, !!s.def.shape, ctrl.signal) : null, r = own || await fetch(url, { signal: ctrl.signal });   // (opus/bake.js: read and unpacked in a worker)
         if (!own && !r.ok) throw new Error(url + ' ' + r.status);
         let buf = own ? null : await r.arrayBuffer(); if (!own && s.def.shape && new Uint8Array(buf, 0, 1)[0] === 31) buf = opened(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());   // (opus/shapes/*.glb.gz)
         if (job.stale) return; at('file');
@@ -572,6 +575,7 @@ export class TileStreamer {
         this.stats.bytes += own ? own.bytes : buf.byteLength;
         if (job.stale) { disposeObject(gltf.scene); this.stats.discarded++; return; }
         const obj = gltf.scene; at('parse');
+        if (fin) finKeep(half = obj, own);
         if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
         if (LATE && s.def.shape) { await sheetsAhead(obj, s.def, THREE); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }   // (flat roofs and pools, in a worker)
         for (const _ of cutting(obj, s.def, THREE)) if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
@@ -726,7 +730,9 @@ export class TileStreamer {
         if (ROOFS && level !== 'far' && !s.def.shape) { await roofs(obj, s.def, mapping); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } for (const o of kinds) if (/wall|hand/.test(o.userData.kind)) roofNone(o, o.userData.kind === 'hand'); }   // (Opus: real roofs, opus/roofs.js)
         if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
         await light(THREE, obj, s.def); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // the photo-made buildings, small on the graphics card; the shorter lists of the others (opus/light.js)
+        if (fin) finDone(obj);   // (an error if any piece was not answered from the file)
         await slim(obj); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // (opus/slim.js: shorter lists for the card)
+        if (fin) { await this.standing(obj, s.def); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }   // (before the wait for the arrival: it can be long work)
         at('page'); const g = between(); if (g) { if (LATE && s.jobs[level] === job) { job.free = true; this.active--; if (globalThis.__v2speed) this.fill(); } await g; if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
         at('gap'); this.stats.loaded++;
         const first = !s.full && !s.far;
@@ -737,7 +743,8 @@ export class TileStreamer {
         obj.visible = false;
         if (!(s.fade && s.fade.phase === 'out')) { this.group.add(obj); this.show(); this.onAnimate(); }
       } catch (e) {
-        if (e.name !== 'AbortError') { this.stats.failed++; console.warn('[v2 tiles]', s.def.id, level, e.message); (s.failed ||= {})[level] = (s.failed[level] || 0) + 1;
+        if (fin && e.name !== 'AbortError' && !(half && s.full === half)) { again = s.nofin = true; finFell(s.def.id, e); if (half) disposeObject(half); }   // (the model itself, at once: below)
+        else if (e.name !== 'AbortError') { this.stats.failed++; console.warn('[v2 tiles]', s.def.id, level, e.message); (s.failed ||= {})[level] = (s.failed[level] || 0) + 1;
           // (24 Dec) the file itself did not arrive (not: is not there): after two tries the block was missing for the whole visit. Now it is asked for again after 1, 3 and 8 s, then every 20 s
           if (mark.length === 1 && !/ 4\d\d$/.test(e.message)) { const n = (s.lost ||= {})[level] = (s.lost[level] || 0) + 1; s.failed[level] = TILES.MAX_TRIES;
             const ask = () => { if (n > 3 && document.hidden) { setTimeout(ask, 20000); return; } // Send failed requests through the ordinary priority queue. After a
@@ -746,7 +753,8 @@ export class TileStreamer {
               if (this.wanted(s, level) && !s.jobs[level] && !s.parked) this.last = 0
              }; setTimeout(ask, [1000, 3000, 8000][n - 1] || 20000); } }
       } finally {
-        if (s.jobs[level] === job) { s.jobs[level] = null; if (!job.free) this.active--; if (globalThis.__v2speed) this.fill(); }
+        half = null;
+        if (s.jobs[level] === job) { s.jobs[level] = null; if (!job.free) this.active--; if (again && this.wanted(s, level)) this.start(s, level); if (globalThis.__v2speed) this.fill(); }
         const Z = this.stats.stages ||= {}; for (let i = 1; i < mark.length; i++) { const z = Z[mark[i][0]] ||= [0, 0]; z[0]++; z[1] += mark[i][1] - mark[i - 1][1]; }
       }
     })();

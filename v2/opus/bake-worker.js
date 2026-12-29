@@ -23,6 +23,14 @@ const ops = {
     const r = openGlb(buf, await mesh); if (!r) { go.push(buf); return { raw: buf, bytes: buf.byteLength }; }
     go.push(...r.views); return r;
   },
+  // (?final=1) the file with the answers that were made at the release, in place of the model and of the work on it
+  async final({ url, night, from, src, no }, go) {
+    const c = new AbortController(); stops.set(no, c); let buf; try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(url + ' ' + r.status); buf = await r.arrayBuffer(); } finally { stops.delete(no); }
+    if (new Uint8Array(buf, 0, 1)[0] === 31) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const { isFin, openFin } = await import('./final.js'), t0 = performance.now(); if (!isFin(buf)) throw new Error(url + ' is no such file');
+    const r = openFin(buf, { night }), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, new DataView(buf).getUint32(4, true)))); if (r.from !== from || r.src !== src) throw new Error(url + ' is not the one in the list');   // (an old copy)
+    go.push(...r.buffers); return { json: r.json, views: [], bytes: r.bytes, fin: { ...r.answers, names: head.meshes.map((m) => m.name) }, took: performance.now() - t0 };
+  },
   async unzip({ all }, go) { const b = await new Response(all.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); go.push(b); return { b }; },
   parts({ list }, go) { const out = parts(list); for (const r of out) for (const v of Object.values(r)) if (v?.buffer) go.push(v.buffer); return out; },
   clay({ list }, go) { return list.map((j) => { const r = clayMarks(j); if (r.mark) go.push(r.mark.buffer); return r; }); },
@@ -47,14 +55,14 @@ const ops = {
   stems(job, go) { return stems(job, go); },
   sheets(job, go) { return sheets(job, go); },   // (28 Dec) flat roofs and pools of a model
   async trees(job, go) { globalThis.window ||= globalThis; const { packCity } = await import('./trees-city.js'), r = packCity(job); go.push(r.A.buffer, r.B.buffer, r.data.buffer, r.lift.buffer, r.start.buffer); return r; },
-  async cover({ meshes, ids, ends, at, C }, go) { const { rasterOf, coveredBy } = await import('../covers.js'), t0 = performance.now();
+  async cover({ meshes, known, ids, ends, at, C }, go) { const { rasterOf, coveredBy } = await import('../covers.js'), t0 = performance.now();
     const outlines = []; let r = 0, f = 0; ids.forEach((id, i) => { const rings = []; for (; r < ends[i]; r++) { rings.push(C.subarray(f, at[r])); f = at[r]; } outlines.push({ id, rings }); });
-    const raster = rasterOf(meshes), covered = coveredBy(raster, outlines); if (raster) go.push(raster.h.buffer); return { covered, raster, ms: performance.now() - t0 }; },
+    const raster = known || rasterOf(meshes), covered = coveredBy(raster, outlines); if (raster) go.push(raster.h.buffer); return { covered, raster, ms: performance.now() - t0 }; },
 };
 onmessage = async ({ data: { no, op, job, lent, stop } }) => {
   if (stop) { stops.get(stop)?.abort(); return; }
   busy(); const go = [], t0 = performance.now(); let out = null, error = null;
-  try { if (op === 'file') job.no = no; out = await ops[op](job, go); } catch (e) { error = e?.name === 'AbortError' ? 'AbortError' : String(e?.stack || e); go.length = 0; }
+  try { if (op === 'file' || op === 'final') job.no = no; out = await ops[op](job, go); } catch (e) { error = e?.name === 'AbortError' ? 'AbortError' : String(e?.stack || e); go.length = 0; }
   weigh(lent, go); try { postMessage({ no, out, back: lent, error, ms: performance.now() - t0 }, [...new Set([...(lent || []), ...go])]); } catch (e) { postMessage({ no, out: null, back: lent, error: String(e) }, lent || []); }
   tidy();   // (nothing to do for a while: the garbage goes)
 };

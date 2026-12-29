@@ -293,6 +293,7 @@ export function shopClass(id, F, lamps, top) {
 // shapes-dress.js, after sunset only: which glass of a new building is shop glass, and lamps for its modelled rooms (glass you look through)
 export function shopRooms(obj, THREE, id) {
   if (!HOURS || hour.night <= .01) return null;
+  const S = globalThis.__bake?.shop?.(obj); if (S !== undefined) { if (S) obj.traverse((o) => { const m = o.material; if (o.isMesh && !Array.isArray(m) && /^glass/.test(m.name)) m.userData.v2ShopFloor = S.kind; }); return S; }   // (?final=1: what this function said at the release, opus/bake.js)
   const glass = [], pane = [], mats = [], v = new THREE.Vector3(); let own = [], top = 0; obj.updateMatrixWorld(true);
   obj.traverse((o) => { const m = o.material; if (!o.isMesh || Array.isArray(m)) return; if (m.name === 'opaque' && m.userData.lamps) own = m.userData.lamps; const to = m.name === 'pane' ? pane : /^glass/.test(m.name) ? glass : null; if (!to) return; if (to === glass) mats.push(m);
     const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count; for (let i = 0; i < n; i += 3) { const t = []; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, I ? I.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); t.push(v.x, v.y, v.z); } top = Math.max(top, t[1]); if (Math.min(t[1], t[4], t[7]) < SHOP.TOP + 1) to.push(t); } });
