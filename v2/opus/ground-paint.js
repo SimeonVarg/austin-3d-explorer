@@ -11,6 +11,8 @@ export const NOISE = `
   const mat2 opR = mat2(.8, .6, -.6, .8);
   float opF2(vec2 p) { return .62 * opN(p) + .38 * opN(opR * p * 2.13 + 19.); }`;
 
+// (28 Dec) an edge of the ground is a ramp two texels wide at its true place, and every edge of asphalt has a pale kerb 15 cm wide. ?edges=0 = as before
+const EDGES = typeof location === 'undefined' || new URLSearchParams(location.search).get('edges') !== '0';
 const BASE_FS = `
   precision highp float; precision highp int;
   uniform highp sampler2D tCls; uniform sampler2D tTone; uniform vec4 rect; uniform vec2 cell; uniform vec4 toneBox; uniform float have;
@@ -21,13 +23,20 @@ const BASE_FS = `
   float crack(vec2 p, float wave, float width) { vec2 q = p + (vec2(opN(p / 2.3), opN(p / 2.3 + 31.)) - .5) * 2.2;                 // a wandering sealed crack
     float n = abs(opN(q / wave) - .5), g = .9 / wave; return (1. - smoothstep(0., max(width, rect.w * .6) * g, n)) * min(1., width / (rect.w * .6)); }
   // the classes around a point: every 0.5 m texel carries its class and, at an edge, how much of it belongs to the neighbour (sub-pixel, so kerbs run true)
+  vec3 group(int c) { return c == 2 || c == 3 ? vec3(1, 0, 0) : c == 4 || c == 12 || c == 13 ? vec3(0, 1, 0) : vec3(0, 0, 1); }      // asphalt, paving, all the rest
+  int at(ivec2 t) { return int(texelFetch(tCls, clamp(t, ivec2(0), ivec2(1031)), 0).r * 255. + .5) & 15; }
+  int beside(ivec2 t, int c) {      // whom a texel shares with: the class, not its own, that most of its four neighbours carry (-1: none; the bake counts the same way, tools/clean_map.py)
+    int a = at(t - ivec2(1, 0)), b = at(t + ivec2(1, 0)), d = at(t - ivec2(0, 1)), e = at(t + ivec2(0, 1));
+    if (a != c && (a == b || a == d || a == e)) return a; if (b != c && (b == d || b == e)) return b; if (d != c && d == e) return d;
+    return a != c ? a : b != c ? b : d != c ? d : e != c ? e : -1; }
   void gather(vec2 q, out float w[16], out float hard) {
-    float n[16]; for (int i = 0; i < 16; i++) { w[i] = 0.; n[i] = 0.; } hard = 0.; float sum = 0.; ivec2 b = ivec2(floor(q - .5)); int C[16]; float K[16], D[16]; int j = 0;
+    float shareK = texelFetch(tCls, ivec2(0), 0).r > .92 ? 16. : 6.;      // a cleaned tile counts its shares in sixteenths and says so in its first texel (tools/clean_map.py)
+    float n[16]; for (int i = 0; i < 16; i++) { w[i] = 0.; n[i] = 0.; } hard = 0.; float sum = 0.; ivec2 b = ivec2(floor(q - .5)); int C[16], E[16]; float K[16], D[16]; int j = 0;
     for (int y = -1; y < 3; y++) for (int x = -1; x < 3; x++) { ivec2 t = clamp(b + ivec2(x, y), ivec2(0), ivec2(1031)); vec2 d = vec2(t) + .5 - q; int v = int(texelFetch(tCls, t, 0).r * 255. + .5), c = v & 15;
-      float k = max(0., 1. - dot(d, d) * .25); k = k * k * k; C[j] = c; K[j] = k; D[j] = float(v >> 4) / 6.; n[c] += k + .02; sum += k; if (c != 0 && c != 1 && c != 6 && c != 9 && c != 10) hard = 1.; j++; }
+      float k = max(0., 1. - dot(d, d) * .25); k = k * k * k; C[j] = c; K[j] = k; D[j] = float(v >> 4) / shareK; E[j] = -1;${EDGES ? ' if (v > 15) E[j] = beside(t, c);' : ''} n[c] += k + .02; sum += k; if (c != 0 && c != 1 && c != 6 && c != 9 && c != 10) hard = 1.; j++; }
     int A = 0, B = 0; for (int i = 1; i < 16; i++) if (n[i] > n[A]) A = i; B = A == 0 ? 1 : 0; for (int i = 0; i < 16; i++) if (i != A && n[i] > n[B]) B = i;
     if (n[B] <= 0.) B = A;
-    for (int i = 0; i < 16; i++) { float e = K[i] * D[i] / sum; w[C[i]] += K[i] / sum - e; w[C[i] == A ? B : A] += e; }
+    for (int i = 0; i < 16; i++) { float e = K[i] * D[i] / sum; w[C[i]] += K[i] / sum - e; w[E[i] >= 0 ? E[i] : C[i] == A ? B : A] += e; }
   }
   void main() {
     if (have < .5) { gl_FragColor = vec4(0.); return; }
@@ -35,7 +44,15 @@ const BASE_FS = `
     float w[16]; float hard = 0.; gather((p - cell) * 2. + 4., w, hard);
     if (hard < .5) gather((p - cell) * 2. + 4. + (vec2(opN(p * .9), opN(p * .9 + 17.)) - .5) * 2.4 + (vec2(opN(p * 3.1), opN(p * 3.1 + 17.)) - .5) * 1.1, w, hard);      // planting meets planting on a loose line, a kerb on a true one
     float hardK = w[2] + w[3], softK = w[0] + w[1] + w[6] + w[9] + w[10];
-    float sharp = clamp(2.2 / tx, 2., 16.), s2 = 0.; for (int i = 0; i < 16; i++) { w[i] = pow(w[i], sharp); s2 += w[i]; } for (int i = 0; i < 16; i++) w[i] /= s2;
+    float kb = 0., pv = 0., asph = 0.;${EDGES ? `
+    // how far this point lies outside the asphalt, in metres (the kernel climbs 1.164 a metre at an edge), and what that makes it: asphalt, kerb, paving, living ground
+    float hP = w[4] + w[12] + w[13], out_ = max(1. - hardK, 1e-3), r = min(.9 * tx, .25), dA = (.5 - hardK) / 1.164; asph = 1. - smoothstep(-r, r, dA);
+    kb = (1. - asph - smoothstep(.15 - r, .15 + r, dA)) * (1. - .7 * min(1., (w[5] + w[14]) / out_)); kb = max(kb, 0.);
+    pv = smoothstep(-r, r, (hP / out_ - .5) / 1.164 * max(out_, .35));
+    float sharp = clamp(.55 / tx, 1., 5.), s2 = 0.; vec3 sum = vec3(0.); for (int i = 0; i < 16; i++) { w[i] = pow(w[i], sharp); sum += w[i] * group(i); }
+    vec3 part = vec3(asph, vec2(pv, 1. - pv) * (1. - asph - kb)) * step(vec3(1e-6), sum) / max(sum, vec3(1e-6));
+    for (int i = 0; i < 16; i++) { w[i] *= dot(part, group(i)); s2 += w[i]; } for (int i = 0; i < 16; i++) w[i] *= (1. - kb) / max(s2, 1e-6);` : `
+    float sharp = clamp(2.2 / tx, 2., 16.), s2 = 0.; for (int i = 0; i < 16; i++) { w[i] = pow(w[i], sharp); s2 += w[i]; } for (int i = 0; i < 16; i++) w[i] /= s2;`}
     vec4 tone = texture2D(tTone, (p - toneBox.xy) * toneBox.zw);       // r pavement age, g how green the photograph shows the yard, b tree cover
     float big = opF2(p / 47.), mid = opF2(opR * p / 12.3 + 7.), sm = nz(opR * (opR * p) + 3., 3.1), fine = .5 * (nz(p, .9) + nz(opR * p + 5., .66)), grit = nz(opR * p + 11., .34);
     vec3 col = vec3(0.);
@@ -54,7 +71,7 @@ const BASE_FS = `
       col += w[1] * mix(vec3(.052, .043, .025), vec3(.029, .036, .013), smoothstep(.22, .72, l)) * (.70 + .34 * fine + .24 * grit); }
     if (w[2] + w[3] > .004) {
       float age = tone.r + (big - .5) * .22 + (mid - .5) * .16;
-      vec3 a = mix(vec3(.0225, .0225, .0229), vec3(.051, .0500, .048), clamp(age, 0., 1.));
+      vec3 a = mix(vec3(.0252, .0252, .0257), vec3(.0571, .0560, .0538), clamp(age, 0., 1.));
       vec3 st = a * (.86 + .10 * sm + .05 * grit), lot = a * (.90 + .15 * sm + .06 * grit);
       float ck = band(.35) * max(crack(p, 13., .09), .8 * crack(p.yx + 71., 21., .11)); st *= 1. - .17 * ck; lot *= 1. - .27 * ck;
       float seal = smoothstep(.56, .60, opN(opR * p / 19. + 60.)) * band(3.); st *= 1. - .07 * seal; lot *= 1. - .12 * seal;                       // patches of newer seal coat
@@ -74,12 +91,12 @@ const BASE_FS = `
     if (w[12] > .004) { vec2 dp = opR * p; float pl = mix(.5, opH(vec2(floor(dp.x / .16), floor(dp.y / 3.6))), band(.5)); col += w[12] * mix(vec3(.052, .037, .026), vec3(.100, .076, .055), clamp(mid * .7 + pl * .3, 0., 1.)); }
     if (w[14] > .004) col += w[14] * mix(vec3(.046, .043, .040), vec3(.074, .069, .062), clamp(mid * .5 + sm * .5, 0., 1.)) * (.84 + .18 * fine + .14 * grit);
     if (w[11] > .004) col += w[11] * vec3(.170, .140, .098) * (.92 + .12 * fine);
-    // the kerb: a thin pale edge wherever pavement meets planting
-    float kerb = (1. - smoothstep(.10, .46, abs(hardK - softK))) * smoothstep(.82, .96, hardK + softK); col = mix(col, vec3(.112, .108, .099), kerb * min(.72, .30 / max(tx, .30)));
+    ${EDGES ? 'col += kb * vec3(.128, .123, .112) * (.90 + .12 * mid + .08 * grit);' : `// the kerb: a thin pale edge wherever pavement meets planting
+    float kerb = (1. - smoothstep(.10, .46, abs(hardK - softK))) * smoothstep(.82, .96, hardK + softK); col = mix(col, vec3(.112, .108, .099), kerb * min(.72, .30 / max(tx, .30)));`}
     // tree cover: cool, soft shade and leaf litter on the ground below it
     float soft = w[0] + w[1] + w[9] + w[10] + w[6]; col = mix(col, col * vec3(.72, .74, .74), tone.b * (.55 + .35 * soft));
     // alpha says what the ground is, for the near ground's shader: 1 living, .8 paved, .6 asphalt
-    gl_FragColor = vec4(col, 1. - .4 * (w[2] + w[3]) - .2 * (w[4] + w[13] + w[12]));
+    gl_FragColor = vec4(col, 1. - .4 * (w[2] + w[3]) - .2 * (w[4] + w[13] + w[12] + kb));
   }`;
 
 const MARK_VS = `

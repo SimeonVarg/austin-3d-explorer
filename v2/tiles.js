@@ -35,7 +35,8 @@ import { streetMirror } from './street-mirror.js';
 import { towerGlass, towerWall, towerRange, towersData, towerAhead } from './opus/towers.js';
 import { opened } from './opus/n1.js';
 import { districtMirror } from './north-reflect.js';
-import { rest as breathe, between } from './opus/pace.js';
+import { rest as breathe, between, parts, LATE, waiting } from './opus/pace.js';
+import { sheetsAhead } from './opus/sheets.js';
 import { onePlan } from './opus/oneplan.js';
 import { ONE_TILE, kindOf, PLAIN_ROOF, plainShade, whiteMaps } from './opus/onetile.js';
 import { roomsOn } from './interiors.js';
@@ -92,6 +93,7 @@ const smooth = (k) => k * k * (3 - 2 * k);
 // A third is enough to soften the change from the plain block to the model. ?fadepeak=1 = as before.
 const PEAK = PQ.get('opus') === '1' ? +(PQ.get('fadepeak') ?? .3) : 1; if (PEAK < 1) { TILES.FADE.OUT_MS = 160; TILES.FADE.IN_MS = 420; }
 const LEVELS = ['far', 'lod0'];
+const MORE_DECODES = +(PQ.get('latejobs') || 16), MORE_WAIT = 6, SMALL = 50;   // (28 Dec) after the loading screen: so many blocks at once, but no new one while so many steps wait for the page. SMALL: at rest a block under so many dots comes without a fade (each picture of a fade is the whole city again)
 
 // The fade: every lit material of a tile mixes its final colour toward the haze colour (main.js fog_fragment's hazeC) by uFade.
 // One uniform per tile, shared by the tile's materials; the program is shared by every tile (customProgramCacheKey).
@@ -410,13 +412,14 @@ export class TileStreamer {
         if (d > (s.def.localRange || TILES.LOAD_DISTANCE_M)) continue;
         box.min.set(x0, 0, z0); box.max.set(x1, s.top, z1);
         const visible = views[views.length - 1].seen.intersectsBox(box);
-        s.way = { first: Infinity, last: Infinity, px: (visible ? 10000 : 0) - d, arrival: true };
+        s.way = { first: Infinity, last: Infinity, px: LATE ? (visible ? 1e6 : 0) + this.looks(s, d) : (visible ? 10000 : 0) - d, arrival: true };   // (LATE: the largest on the screen first)
         way.push(s);
       }
     }
     way.sort((a, b) => a.way.first === b.way.first ? b.way.px - a.way.px : a.way.first - b.way.first); way.forEach((s, i) => { s.way.no = i; });
     this.way = way.length ? new Set(way) : null; this.wayOn = !!way.length; this.last = 0;
   }
+  looks(s, d) { const [x0, z0, x1, z1] = s.def.bounds; return Math.max(s.top, Math.min(x1 - x0, z1 - z0, (s.def.buildings || []).length > 1 ? 18 : 30)) / Math.max(20, d) * 1000; }   // (28 Dec) how large a block looks from d metres
   // the blocks of the flight that do not stand yet, in the order they are needed
   // (a block that the flight has passed before it came: it is behind the camera. It comes after every block that is still to be seen)
   wayPast(s, t) { return !!this.wayFrom && !s.inView && s.way.last + 300 < t; }
@@ -509,7 +512,7 @@ export class TileStreamer {
     this.plannedFor = this.camera.matrixWorld.elements.join(',');
     for (const s of all) {
       // cancel loads that are no longer wanted, drop copies that are no longer wanted
-      for (const level of LEVELS) if (s.jobs[level] && !this.wanted(s, level)) { const j = s.jobs[level]; j.ctrl.abort(); j.stale = true; s.jobs[level] = null; this.active--; this.stats.aborted++; }
+      for (const level of LEVELS) if (s.jobs[level] && !this.wanted(s, level)) { const j = s.jobs[level]; j.ctrl.abort(); j.stale = true; s.jobs[level] = null; if (!j.free) this.active--; this.stats.aborted++; }
       if (!s.want) { if (s.full || s.far) this.drop(s); continue; }
       if (s.full && s.far && !this.wanted(s, 'lod0')) this.dropFull(s);     // past the line: the far copy alone
     }
@@ -518,7 +521,9 @@ export class TileStreamer {
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
     const flightTime = performance.now() - this.wayFrom;
     const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) && !this.wayPast(q.s, flightTime) ? q.s.way.no : Infinity;
-    queue.sort((a, b) => (this.wayOn && turn(a) !== turn(b) ? turn(a) - turn(b) : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (a.s.d - b.s.d));
+    if (LATE) for (const q of queue) { q.big = this.looks(q.s, q.s.d); q.turn = turn(q); }   // (asked once for each, not in every comparison)
+    const turnOf = LATE ? (q) => q.turn : turn;
+    queue.sort((a, b) => (this.wayOn && turnOf(a) !== turnOf(b) ? turnOf(a) - turnOf(b) : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (LATE ? b.big - a.big : a.s.d - b.s.d));
     this.wakes = 0;
     this.queue = queue; this.fill();
   }
@@ -527,14 +532,20 @@ export class TileStreamer {
     const queue = this.queue; let most = this.rush ? TILES.RUSH_DECODES : TILES.MAX_DECODES;
     // Keep making progress on the destination when the first leg is covered.
     // Leave most of the processor available to the shader compiler.
-    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && (this.wayEnough ? this.wayEnough() : !this.wayLeft().length)) most = 9;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
+    if (BAKE.on && this.rush && globalThis.__warm?.on && this.wayOn && this.enough()) most = 9;   // (a first visit: enough blocks of the flight stand, the card still builds its programs: the processor is for those. The other blocks go on as soon as the programs are ready)
     if (BAKE.on) {
       BAKE.seen = !this.rush;
       // Use the normal worker limit along the flight and at its destination.
       // Keep spare capacity for rendering when only unrelated tiles remain.
       if (BAKE.seen && this.wayOn && queue?.length && !queue[0].s.way) most = 2;
+      else if (LATE && BAKE.seen && !PQ.has('decodes')) most = Math.max(most, Math.min(MORE_DECODES, this.active + MORE_WAIT - waiting()));   // (28 Dec) more blocks at once as long as the workers are the slow part, not the page
     }
     while (queue && this.active < most && queue.length) { const { s, level } = queue.shift(); if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) this.start(s, level); }
+  }
+
+  enough() {   // (28 Dec) asked again at every block that is ready, each time over all blocks of the flight: now four times a second at most
+    const now = performance.now(); if (LATE && now - this.enoughAt < 250) return this.enoughWas;
+    this.enoughAt = now; return this.enoughWas = this.wayEnough ? this.wayEnough() : !this.wayLeft().length;
   }
 
   start(s, level) {
@@ -562,6 +573,7 @@ export class TileStreamer {
         if (job.stale) { disposeObject(gltf.scene); this.stats.discarded++; return; }
         const obj = gltf.scene; at('parse');
         if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
+        if (LATE && s.def.shape) { await sheetsAhead(obj, s.def, THREE); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }   // (flat roofs and pools, in a worker)
         for (const _ of cutting(obj, s.def, THREE)) if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
         const dining=PQ.get('patio')==='1'&&s.def.id==='vHy_-1_-3'?await lunchroom(THREE):null;
         if(job.stale){if(dining)disposeObject(dining);disposeObject(obj);this.stats.discarded++;return;}
@@ -715,7 +727,7 @@ export class TileStreamer {
         if (await step()) { disposeObject(obj); this.stats.discarded++; return; }
         await light(THREE, obj, s.def); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // the photo-made buildings, small on the graphics card; the shorter lists of the others (opus/light.js)
         await slim(obj); if (job.stale) { disposeObject(obj); this.stats.discarded++; return; }   // (opus/slim.js: shorter lists for the card)
-        at('page'); const g = between(); if (g) { await g; if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
+        at('page'); const g = between(); if (g) { if (LATE && s.jobs[level] === job) { job.free = true; this.active--; if (globalThis.__v2speed) this.fill(); } await g; if (job.stale) { disposeObject(obj); this.stats.discarded++; return; } }
         at('gap'); this.stats.loaded++;
         const first = !s.full && !s.far;
         if (level === 'far') s.far = obj; else s.full = obj;
@@ -734,7 +746,7 @@ export class TileStreamer {
               if (this.wanted(s, level) && !s.jobs[level] && !s.parked) this.last = 0
              }; setTimeout(ask, [1000, 3000, 8000][n - 1] || 20000); } }
       } finally {
-        if (s.jobs[level] === job) { s.jobs[level] = null; this.active--; if (globalThis.__v2speed) this.fill(); }
+        if (s.jobs[level] === job) { s.jobs[level] = null; if (!job.free) this.active--; if (globalThis.__v2speed) this.fill(); }
         const Z = this.stats.stages ||= {}; for (let i = 1; i < mark.length; i++) { const z = Z[mark[i][0]] ||= [0, 0]; z[0]++; z[1] += mark[i][1] - mark[i - 1][1]; }
       }
     })();
@@ -743,7 +755,7 @@ export class TileStreamer {
 
   // A tile has arrived: its extrusions fade out into the haze (OUT_MS), then the model replaces them and fades in (IN_MS).
   appear(s, now) {
-    if (this.instant || this.quick || s.woken || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
+    if (this.instant || this.quick || s.woken || LATE && (!s.inView || parts.hold && this.looks(s, s.d) < SMALL) || !(TILES.FADE.OUT_MS + TILES.FADE.IN_MS > 0)) {
       s.fadeU.value = 0;
       this.add(s); this.onShow(s.mapIds, s.def); this.onChange(this);
       return;

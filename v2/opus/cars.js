@@ -100,10 +100,11 @@ vec3 carTurn(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * 
 `;
 const NORMAL = `#include <beginnormal_vertex>
  objectNormal = carTurn(objectNormal, carAt.w);`;
+const KINDS = q.get('carkinds') !== '0';      // each car has its own length and height, and 6 of 10 carry no roof rails (in the near model their upper corners lie 8 m too high and their lower ones 16 m, as a mark: the program takes that off and lays them flat below the roof). ?carkinds=0: one size number, rails on all
 const PLACE = `
- { float size = .965 + .07 * carInk.a; vec3 at = vec3(carAt.x, carAt.z, carAt.y);
+ { ${KINDS ? 'vec3 own = fract(carInk.a * vec3(17., 61., 113.)); vec2 size = vec2(.97 + .07 * own.x, .96 + .09 * own.y); if (transformed.y > 4.) { float k = floor(transformed.y / 8.); transformed.y -= 8. * k + (own.z < .6 ? .30 - .12 * k : 0.); }' : 'vec2 size = vec2(.965 + .07 * carInk.a);'} vec3 at = vec3(carAt.x, carAt.z, carAt.y);
    float far = length((modelMatrix * vec4(at, 1.)).xyz - cameraPosition), keep = 1. - smoothstep(carFade.x, carFade.y, far);
-   transformed = carTurn(transformed * vec3(size, size * keep, 1.), carAt.w) + at; }`;
+   transformed = carTurn(transformed * vec3(size.x, size.y * keep, 1.), carAt.w) + at; }`;
 function carry(mat, key) {
   const before = mat.onBeforeCompile;
   mat.onBeforeCompile = (s, r) => {
@@ -113,7 +114,7 @@ function carry(mat, key) {
       .replace('#include <beginnormal_vertex>', NORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>' + PLACE);
   };
   mat.userData.carFade ||= { value: new THREE.Vector4(1e7, 2e7, 0, 0) };
-  mat.customProgramCacheKey = () => 'opus cars ' + key;
+  mat.customProgramCacheKey = () => 'opus cars ' + key + KINDS;
   return mat;
 }
 
@@ -239,6 +240,8 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
   };
   Promise.all([packed('vehicles.bin.gz'), packed('vehicles.json'), fetchPacked('cars.bin.gz'), CARS.MOVE ? fetchPacked('cars-lanes.bin.gz').catch((e) => { console.warn('Opus traffic', e.message); return null; }) : null]).then(async ([raw, meta, places, roads]) => {
     const geo = readFleet(THREE, raw, meta), paint = carry(bodyMaterial(THREE), 'paint');
+    if (KINDS) for (const m of [1, 4]) { const p = geo[2 * m + 1].attributes.position; const x = geo[2 * m + 1].index.array; for (let i = 0; i < p.count; i++) if (p.getY(i) > SHAPE[m].roof + .02) p.setY(i, p.getY(i) + 8);
+      for (let i = 0; i < x.length; i += 3) for (let k = 0; k < 3; k++) if (p.getY(x[i + k]) > 4 && p.getY(x[i + k]) < 12) for (let j = 0; j < 3; j++) if (p.getY(x[i + j]) < 4) p.setY(x[i + j], p.getY(x[i + j]) + 16); }
     const farPaint = carry(bodyMaterial(THREE), 'paint'); farPaint.side = THREE.FrontSide; farPaint.userData.carFade.value.set(CARS.TINY_M * .8, CARS.TINY_M, 0, 0);
     const glass = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: .198, roughness: .09, transparent: true, depthWrite: false, opacity: .688, forceSinglePass: true });
     glass.name = 'Car glass'; carry(glass, 'glass'); if (NIGHT) { pavementSky(paint); pavementSky(farPaint); }

@@ -9,7 +9,7 @@
 // average exactly the share of each pixel it really covers and fades smoothly with distance. Not a blur: close up nothing changes.
 // Phone: the CPU keeps only the lamps within reach of the camera in each mesh (count), so the GPU never draws the whole city's lamps.
 import * as THREE from 'three';
-import { HOURS, hourLampGlow, hourPosts, liftPosts } from './opus/hours.js';
+import { HOURS, cityPoles, hourLampGlow, hourPosts, liftPosts } from './opus/hours.js';
 
 // ── PARAMETERS (taste values: one-line edits) ───────────────────────────
 export const LAMP_LOOK = {
@@ -106,10 +106,11 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
   const pale = new THREE.Color(models.palette.post_pale).convertSRGBToLinear(), uPale = { value: new THREE.Vector3(pale.r, pale.g, pale.b) };
   const fade = phone ? L.FADE_M_PHONE : L.FADE_M, reach = phone ? L.REACH_M_PHONE : L.REACH_M;
   const mat = material(L, uRes, uGlow, uPale, fade);
+  const CITY_MAX = 1600; let city = null;
   const types = models.types.map((model, ti) => {
-    const mine = rows.filter((r) => r[4] === ti);
-    const mesh = new THREE.InstancedMesh(geometry(model, ti, L, models.palette), mat, Math.max(1, mine.length));
-    const aVar = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, mine.length)), 1);
+    const mine = rows.filter((r) => r[4] === ti), room = Math.max(1, mine.length + (HOURS && ti === 1 ? CITY_MAX : 0));      // (1: the cobra-head light, also for the lamps of the whole city)
+    const mesh = new THREE.InstancedMesh(geometry(model, ti, L, models.palette), mat, room);
+    const aVar = new THREE.InstancedBufferAttribute(new Float32Array(room), 1); mesh.instanceMatrix.stays = aVar.stays = true;
     mesh.geometry.setAttribute('aVar', aVar);
     mesh.name = 'lamps ' + model.name; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
     mesh.renderOrder = 2; mesh.count = 0;
@@ -128,6 +129,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
   const last = new THREE.Vector3(Infinity, 0, 0), size = new THREE.Vector2();
   if (HOURS) liftPosts(scene, rows).then((n) => { if (!n) return; stats.onDecks = n; last.set(Infinity, 0, 0); redraw(); }).catch((e) => console.warn('[v2 lamps] decks', e.message));      // posts of the maps that stand on a raised bridge
   const stats = { total: rows.length, byType: types.map((t) => t.rows.length), inReach: 0, draws: types.length, counts: data.counts };
+  if (HOURS) cityPoles(scene, () => { last.set(Infinity, 0, 0); redraw(); }).then((near) => { if (!near) return; city = near; last.set(Infinity, 0, 0); redraw(); }).catch((e) => console.warn('[v2 lamps] city', e.message));
   function recull(cam) {
     if (cam.position.distanceTo(last) < L.RECULL_M) return;
     last.copy(cam.position); stats.inReach = 0;
@@ -140,6 +142,7 @@ export async function installLamps({ scene, renderer, camera, phone = false, red
         Q.setFromAxisAngle(UP, -r[3]);       // our angle turns +x toward +z; three's +y rotation turns +x toward -z
         M4.compose(P.set(r[0], r[1], r[2]), Q, ONE); if (F && dx * dx + dz * dz > F.r2) { F.mesh.setMatrixAt(m, M4); F.aVar.array[m++] = r[5]; continue; } t.mesh.setMatrixAt(n, M4); t.aVar.array[n] = r[5]; n++;
       }
+      if (city && t === types[1]) city(cx, cz, reach, (x, y, z, a) => { if (n >= t.aVar.array.length) return; Q.setFromAxisAngle(UP, -a); t.mesh.setMatrixAt(n, M4.compose(P.set(x, y, z), Q, ONE)); t.aVar.array[n++] = 0; });
       t.mesh.count = n; t.mesh.instanceMatrix.needsUpdate = true; t.aVar.needsUpdate = true; stats.inReach += n + m; if (F) { F.mesh.count = m; F.mesh.instanceMatrix.needsUpdate = F.aVar.needsUpdate = true; }
     }
   }

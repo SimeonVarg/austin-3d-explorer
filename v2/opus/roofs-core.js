@@ -62,7 +62,7 @@ export function exactLook(c, x, z) {
 // ── the old hand made buildings: true roof tones (Dec 22, the lead's "own models" note: tile salmon pink, flat roofs glaring) ──
 // A true colour (concrete .30, white sheet .62) becomes this city's paint by the same curve the new models use (shapes-dress.js), so an old
 // roof beside a new one is the same roof. The tone comes from the 2025 air photo (roofs-real.json, tools/real-tones.mjs); without one: the rule.
-export const cityPaint = (c) => { const k = .30 * clamp(lum(c) / .6, .03, 1.2) ** .3; return c.map((v) => Math.max(.004, v * k)); };
+export const cityPaint = (c) => { let k = .30 * clamp(lum(c) / .6, .03, 1.2) ** .3; const l = lum(c) * k; if (l > .10) k *= (.10 + (l - .10) * .35) / l; return c.map((v) => Math.max(.004, v * k)); };
 export const UT_TILE = [.195, .090, .068];      // UT's clay roofs, true colour: 52 campus roofs in the air photo, sun and shade side together, are .174 .089 .073 (concrete = .30), so .187 .096 .078 lying flat; the new models beside them have .2 .083 .056
 export const tileLook = (m) => ({ kind: KIND.TILE, col: cityPaint(m ? UT_TILE.map((v, i) => v * .5 + clamp(m[i], v * .6, v * 1.5) * .5) : UT_TILE) });
 const greyer = (c, k) => { const L = lum(c); return c.map((v) => L + (v - L) * k); };

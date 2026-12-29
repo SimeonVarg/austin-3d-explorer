@@ -230,8 +230,11 @@ export function shopOf(x, z, nx, nz) {
   const X = Math.abs(nx) > Math.abs(nz), id = [Math.floor((X ? z : x) / SHOP.W), Math.floor((X ? x : z) / SHOP.DEEP), X ? (nx > 0 ? 1 : 0) : (nz > 0 ? 3 : 2)], h = (k) => shopHash(id, k);
   const open = h(0) < SHOP.OPEN, k = SHOP_KIND.findIndex((r) => h(1) < r[0]); return { id, key: id.join(), open, level: open ? .62 + .55 * h(3) : .045, color: SHOP_KIND[k < 0 ? 3 : k][1] };
 }
+// v2Kind: numbers of one material that were written into the text before (29 Dec). Each number made a program of its own, 9 of the 84 the evening start waits for; now one program serves them all.
+// Glass and panes: x = 0 no shop, 1 shops, 2 one lit lobby, -1 the data of each window says it (vShop). Painted parts: y, z = between which heights the light of the sign lamps begins, 0 = none
 const SHOP_GLSL = `
 #define V2_SHOP_NIGHT 1
+uniform vec3 v2Kind;
 float v2sf(ivec3 q, uint k) { uvec3 u = uvec3(q + ivec3(4096)) * uvec3(1597334673u, 3812015801u, 2798796415u); uint n = (u.x ^ u.y ^ u.z) + k * 2654435769u; n ^= n >> 15; n *= 2246822519u; n ^= n >> 13; n *= 3266489917u; n ^= n >> 16; return float(n >> 8) / 16777216.; }
 ivec3 v2shopId(vec3 p, vec3 n) { bool X = abs(n.x) > abs(n.z); return ivec3(int(floor((X ? p.z : p.x) / ${f(SHOP.W)})), int(floor((X ? p.x : p.z) / ${f(SHOP.DEEP)})), X ? (n.x > 0. ? 1 : 0) : (n.z > 0. ? 3 : 2)); }
 vec4 v2shopLight(ivec3 id) { float k = v2sf(id, 1u); vec3 c = ${SHOP_KIND.slice(0, 3).map(([a, r]) => `k < ${f(a)} ? ${v3(r)} : `).join('')}${v3(SHOP_KIND[3][1])}; return vec4(c, v2sf(id, 0u) < ${f(SHOP.OPEN)} ? .62 + .55 * v2sf(id, 3u) : .045); }
@@ -372,9 +375,9 @@ ROOM.on = () => windowsOn() && q.get('rooms') !== '0';      // (rooms.js: the pa
 const roomGain = () => byHeight(HOUR.WINDOW.LEVEL, hour.el) * num('hroom', 1) * 1.05 / Math.max(1, hour.exposure);
 export function hourWindows(THREE, S) {   // once, before any material is made
   if (!windowsOn()) return;
-  for (const id of ['standard', 'physical', 'lambert', 'phong']) if (S[id]) { S[id].uniforms.v2Rooms = { value: null }; S[id].uniforms.v2Glow = { value: null }; }
+  for (const id of ['standard', 'physical', 'lambert', 'phong']) if (S[id]) { S[id].uniforms.v2Rooms = { value: null }; S[id].uniforms.v2Glow = { value: null }; S[id].uniforms.v2GlowK = { value: new THREE.Vector2() }; }
   THREE.ShaderChunk.lights_pars_begin += `
-uniform sampler2D v2Rooms, v2Glow;
+uniform sampler2D v2Rooms, v2Glow; uniform vec2 v2GlowK;
 #if defined(V2_MIRROR_RADIANCE)
 #define V2_ROOM_SEEN 3.   // a lit room is far brighter than the picture can show: the water keeps that
 #elif defined(TONE_MAPPING)
@@ -387,7 +390,7 @@ vec3 v2room(vec2 p) {
   return textureGrad(v2Rooms, t / ${f(HOUR.WINDOW.N)}, dFdx(p) * ${f(.72 / HOUR.WINDOW.N)}, dFdy(p) * ${f(.72 / HOUR.WINDOW.N)}).rgb;
 }\n` + SHOP_GLSL;
 }
-export function hourBind(THREE, u) { if (u.v2Rooms && !u.v2Rooms.value && HOURS) { u.v2Rooms.value = windowSheet(THREE); u.v2Glow.value = glowMap(THREE); } }
+export function hourBind(THREE, u) { if (u.v2Rooms && !u.v2Rooms.value && HOURS) { u.v2Rooms.value = windowSheet(THREE); u.v2Glow.value = glowMap(THREE); u.v2GlowK.value = glowK(THREE); } }
 // the plain buildings: pos = [bay, storey] on the wall, cover = the share of the pixel that is glass; seed = GLSL for a per-building offset
 export function hourWindowGLSL(pos, cover, seed = 'vec2(0.)') {
   if (!windowsOn()) return '';
@@ -432,9 +435,9 @@ export function hourGlassGLSL(panes, cell, vision, wall, shop = '0.') {
 export function hourGlass(THREE, m, night, band) {
   if (!windowsOn()) return;
   const prev = m.onBeforeCompile, panes = !!m.userData.v2GlassReal, shop = m.userData.v2ShopFloor || 0;
-  m.onBeforeCompile = (sh, r) => { prev && prev.call(m, sh, r); const block = hourGlassGLSL(panes, night.CELL_M, [band[0], band[0] + band[1]], night.GLASS_WALL_NY || [.35, .65], shop ? shop + '.' : m.userData.windowDisplay ? '(vShop > .01 ? 1. : 0.)' : '0.'); if (sh.uniforms.displayAmount) sh.uniforms.displayAmount = { value: 0 }; sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', block + '#include <lights_fragment_begin>'); };
+  m.onBeforeCompile = (sh, r) => { prev && prev.call(m, sh, r); const each = /varying\s+float\s+vShop\s*;/.test(sh.fragmentShader), block = hourGlassGLSL(panes, night.CELL_M, [band[0], band[0] + band[1]], night.GLASS_WALL_NY || [.35, .65], each ? '(v2Kind.x < -.5 ? (vShop > .01 ? 1. : 0.) : v2Kind.x)' : 'v2Kind.x'); sh.uniforms.v2Kind = { value: new THREE.Vector3(shop || (each && m.userData.windowDisplay ? -1 : 0), 0, 0) }; if (sh.uniforms.displayAmount) sh.uniforms.displayAmount = { value: 0 }; sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', block + '#include <lights_fragment_begin>'); };
   const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
-  m.customProgramCacheKey = () => key() + '|hour-rooms' + (panes ? 'p' : 'g') + (shop ? 's' + shop : '') + (m.userData.windowDisplay ? 'd' : ''); m.needsUpdate = true;
+  m.customProgramCacheKey = () => key() + '|hour-rooms' + (panes ? 'p' : 'g'); m.needsUpdate = true;
 }
 
 // ── lamps ──────────────────────────────────────────────────────────────
@@ -487,39 +490,43 @@ export const deckSheet = (scene) => (deckP ||= !DECK_LIGHT || q.get('bridges') =
 // the lamp posts themselves (lamps.js calls this with its rows): the ones on a deck are lifted onto it
 export async function liftPosts(scene, rows) { const S = await deckSheet(scene); let n = 0; if (S) for (const r of rows) if (!r[1]) { const h = S.at(r[0], r[2], 1.5); if (h && h[2] > .4) { r[1] = h[2]; n++; } } return n; }
 function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
-  const mine = new Float32Array(lamps), pos = [], lamp = []; let lifted = 0;
-  for (let i = 0; i < lamps.length; i += 4) { const h = S.at(lamps[i], lamps[i + 1]); if (!h || h[2] < 1.2) continue; lifted++; mine[i + 2] = 2; const k = h[0] > 0 ? 1 + .6 / h[0] : 0, x = lamps[i] + (h[1] - lamps[i]) * k, z = lamps[i + 1] + (h[3] - lamps[i + 1]) * k; lamps[i] = x; lamps[i + 1] = z; const R = lamps[i + 2] === 3 ? 9 : 22;      // path lights stand every 10 m in two rows: small soft pools, or they add up to white
+  const mine = new Float32Array(lamps), pos = [], lamp = [], heads = group.children[1].geometry.attributes.position; let lifted = 0;
+  for (let i = 0; i < lamps.length; i += 4) { const h = lamps[i + 2] === 5 ? null : S.at(lamps[i], lamps[i + 1]); if (!h || h[2] < 1.2) continue; lifted++; mine[i + 2] = 2; const k = h[0] > 0 ? 1 + .6 / h[0] : 0, x = lamps[i] + (h[1] - lamps[i]) * k, z = lamps[i + 1] + (h[3] - lamps[i + 1]) * k; lamps[i] = x; lamps[i + 1] = z; heads.array[i / 4 * 3 + 1] = lamps[i + 2] === 2 ? h[2] - 9.5 : h[2]; const R = lamps[i + 2] === 3 ? 9 : 28;      // path lights stand every 10 m in two rows: small soft pools, or they add up to white
     for (const t of S.near(x, z, R)) { const T = S.T, o = t * 9; if (Math.abs((T[o + 1] + T[o + 4] + T[o + 7]) / 3 - h[2]) > 2.6 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
       for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .13, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } }
   // the short road bridges over the creeks lie a hand above the water and hide the pool that lies on the ground there: they get a copy of it, the banks keep theirs (?lowdeck=0: without)
   if (S.low && q.get('lowdeck') !== '0') { const [t0, t1] = S.low, T = S.T, key = (x, z) => Math.floor(x / 48) * 4096 + Math.floor(z / 48), by = new Set(); for (let t = t0; t < t1; t++) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) by.add(key(T[t * 9] + i * 48, T[t * 9 + 2] + j * 48));
-    for (let i = 0; i < lamps.length; i += 4) { const x = lamps[i], z = lamps[i + 1], R = lamps[i + 2] === 3 ? 9 : 22; if (mine[i + 2] === 2 || !by.has(key(x, z))) continue;
+    for (let i = 0; i < lamps.length; i += 4) { const x = lamps[i], z = lamps[i + 1], R = lamps[i + 2] === 3 ? 9 : 28; if (mine[i + 2] === 2 || lamps[i + 2] === 5 || !by.has(key(x, z))) continue;
       for (const t of S.near(x, z, R)) { const o = t * 9; if (t < t0 || t >= t1 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
         for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .06, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } } }
-  if (!pos.length) return { lifted, triangles: 0 };
+  heads.needsUpdate = true; if (!pos.length) return { lifted, triangles: 0 };
   pool.geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(mine, 4)); const h = group.children[1].geometry.attributes.lamp; h.needsUpdate = true;      // no pool below the deck; the heads move with their lamps
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 4));
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours deck pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; uniform float on; ${COLOR}
-      void main() { float R = lamp.z == 3. ? 9. : 22., k = on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, distance(cameraPosition, position))) * (lamp.z == 3. ? .36 : 1.15);
-        vP = (position.xz - lamp.xy) / R; vC = pow(lampColor(lamp.w), vec3(.72)) * k * ${f(byHeight([[0, .16], [-6, .27], [-14, .79]], hour.el) * num('hpool', 1))}; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
+    vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; varying float vF; uniform float on, pool; ${COLOR}
+      void main() { vF = 0.; float R = lamp.z == 3. ? 9. : 28., k = on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, distance(cameraPosition, position))) * (lamp.z == 3. ? .34 : .46);      // (added, not multiplied: hourGlow stops at roof height, a high deck would stay black)
+        vP = (position.xz - lamp.xy) / R; vC = pow(lampColor(lamp.w), vec3(.72)) * k * pool; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
     fragmentShader: pool.material.fragmentShader }));
   m.name = 'hours deck pools'; m.renderOrder = 1.2; group.add(m); return { lifted, triangles: pos.length / 9 };
 }
 
 // what the lamps throw on everything that is not the road: the lower walls, the hedges and the crowns of trees along a lit street. A map of
 // 12 m cells (orange lamps, white lamps), filled when the lamps have come; one read a pixel, after sunset only
-const GLOW = { N: 1280, CELL: 12, X: -300, Z: 900, R_M: 17 }; let glow = null;
+const GLOW = { N: 1280, CELL: 12, X: -300, Z: 900, R_M: 20, PATH_M: 15 }; let glow = null, glowKV = null;
+// how strong it is on level ground and on walls: read by every lit material, so it is a uniform and not a number in their text
+const glowK = (THREE) => (glowKV ||= new THREE.Vector2(1, num('hwallglow', .62)).multiplyScalar(hour.night * byHeight([[-6, .5], [-14, .84]], hour.el) * num('hglow', 1) / Math.max(1, hour.exposure)));
 function glowMap(THREE) {
   if (glow) return glow;
   glow = new THREE.DataTexture(new Uint8Array(GLOW.N * GLOW.N * 2), GLOW.N, GLOW.N, THREE.RGFormat); glow.minFilter = glow.magFilter = THREE.LinearFilter; glow.generateMipmaps = false; glow.colorSpace = THREE.NoColorSpace; glow.unpackAlignment = 1; glow.needsUpdate = true;
   return glow;
 }
-function fillGlow(THREE, lamps) {
-  const t = glowMap(THREE), N = GLOW.N, C = GLOW.CELL, F = new Float32Array(N * N * 2), x0 = GLOW.X - N * C / 2, z0 = GLOW.Z - N * C / 2, R = 3;
-  for (let i = 0; i < lamps.length; i += 4) { const x = (lamps[i] - x0) / C, z = (lamps[i + 1] - z0) / C, a = Math.floor(x), b = Math.floor(z), k = lamps[i + 3] < .16 ? 0 : 1, e = lamps[i + 2] === 2 ? .8 : 1; if (a < R || b < R || a >= N - R || b >= N - R) continue;
-    for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const d = Math.hypot(a + u + .5 - x, b + v + .5 - z) * C / GLOW.R_M; F[((b + v) * N + a + u) * 2 + k] += e * Math.exp(-d * d); } }
+function fillGlow(THREE, lamps, oval) {
+  const t = glowMap(THREE), N = GLOW.N, C = GLOW.CELL, F = new Float32Array(N * N * 2), x0 = GLOW.X - N * C / 2, z0 = GLOW.Z - N * C / 2, R = 4;
+  for (let i = 0; i < lamps.length; i += 4) { const x = (lamps[i] - x0) / C, z = (lamps[i + 1] - z0) / C, a = Math.floor(x), b = Math.floor(z), k = lamps[i + 3] < .16 ? 0 : 1, e = [.62, 1, .8, .8, .8, 1][lamps[i + 2]] ?? .8, M = lamps[i + 2] >= 3 ? GLOW.PATH_M : GLOW.R_M; if (a < R || b < R || a >= N - R || b >= N - R) continue;
+    if (lamps[i + 2] === 5) { const [ux, uz, w, l] = oval.slice(i, i + 4), r = Math.ceil(Math.hypot(w, l) / C); for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { const p = a + u, q2 = b + v; if (p < 0 || q2 < 0 || p >= N || q2 >= N) continue; const dx = (p + .5 - x) * C, dz = (q2 + .5 - z) * C;      // a lit sports field
+      F[(q2 * N + p) * 2 + 1] += 1.5 * lamps[i + 3] * (1 - step(w - 6, w + 6, Math.abs(dx * ux + dz * uz))) * (1 - step(l - 6, l + 6, Math.abs(dz * ux - dx * uz))); } continue; }
+    for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const d = Math.hypot(a + u + .5 - x, b + v + .5 - z) * C / M; F[((b + v) * N + a + u) * 2 + k] += e * Math.exp(-d * d); } }
   const D = t.image.data; for (let i = 0; i < D.length; i++) D[i] = 255 * (1 - Math.exp(-1.1 * F[i])); t.needsUpdate = true;
 }
 export function hourGlow(THREE) {
@@ -528,8 +535,8 @@ export function hourGlow(THREE) {
   THREE.ShaderChunk.lights_fragment_end += `
   { vec3 glP = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz;
     if (glP.y < 26.) { vec2 glA = texture2D(v2Glow, (glP.xz - vec2(${f(GLOW.X - GLOW.N * GLOW.CELL / 2)}, ${f(GLOW.Z - GLOW.N * GLOW.CELL / 2)})) * ${S.toExponential(6)}).rg;
-      float glN = inverseTransformDirection(normal, viewMatrix).y, glY = exp(-max(glP.y - 3., 0.) / 7.5) * (1. - smoothstep(.35, .9, glN) * smoothstep(5., 9., glP.y));
-      reflectedLight.directDiffuse += clamp(diffuseColor.rgb, vec3(.02), vec3(.6)) * (glA.x * vec3(1., .50, .17) + glA.y * vec3(1., .74, .44)) * (glY * ${(hour.night * deep(2) * num('hglow', 1) * .55 / Math.max(1, hour.exposure)).toExponential(5)}); } }\n`;
+      float glN = inverseTransformDirection(normal, viewMatrix).y, glL = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)), glY = exp(-max(glP.y - 6., 0.) / 5.) * (1. - smoothstep(.35, .9, glN) * smoothstep(3.6, 7.2, glP.y));
+      reflectedLight.directDiffuse += min(mix(vec3(glL), diffuseColor.rgb, .74) * clamp(.085 / max(glL, .004), 1., 3.2), vec3(.6)) * (glA.x * vec3(1., .62, .24) + glA.y * vec3(1., .81, .57)) * (glY * mix(v2GlowK.y, v2GlowK.x, abs(glN))); } }\n`;
 }
 
 // ── lit crowns ─────────────────────────────────────────────────────────
@@ -573,38 +580,67 @@ export function hourFloods(THREE) {
 // Lamp heads and the pools under them on every street of the map (tools/bake_hours.py places them along OpenStreetMap's roads by rule;
 // the surveyed lamps of v2/data/lamps.json are marked, and near by those keep their own model and light map), and far head and tail
 // lights on the big roads. Three draws, only after sunset.
-export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
-  if (!HOURS || hour.night <= .01 || q.get('hcity') === '0') return null;
-  const r = await fetch(new URL('./hours-lamps.bin.gz', import.meta.url)); if (!r.ok) throw Error('hours-lamps');
+// ?lampset=1: the lamps of 22 December (fewer, no arms, no poles)
+let cityL = null;
+export const cityLamps = () => (cityL ||= (async () => {
+  const r = await fetch(new URL(q.get('lampset') === '1' ? './hours-lamps.bin.gz' : './hours-lamps2.bin.gz', import.meta.url)); if (!r.ok) throw Error('lamps of the city');
   let b = new Uint8Array(await r.arrayBuffer());
   if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), c = D.getUint32(4, true);
+  const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), c = D.getUint32(4, true), at = 8 + (n + c) * 6, arms = b.length >= at + n;
   const read = (o, m) => { const a = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const p = o + i * 6; a.set([D.getInt16(p, true) / 2, D.getInt16(p + 2, true) / 2, b[p + 4], b[p + 5] / 255], i * 4); } return a; };
+  // the file has the foot of each pole; from here on a lamp is where its light hangs: ARM_M out over the road
+  const lamps = read(8, n), oval = new Float32Array(n * 4), poles = new Float32Array(arms ? n * 4 : 0); let np = 0;
+  for (let i = 0; i < n; i++) { const k = lamps[i * 4 + 2], a = arms ? b[at + i] / 256 * 2 * Math.PI : 0, x = Math.cos(a), z = Math.sin(a); lamps[i * 4 + 2] = k & 15; oval.set([x, z, ...POOL_M[(k & 15) > 2 ? 3 : !arms || k & 16 ? (k & 15) + 4 : k & 15]], i * 4);
+    if (arms && (k & 15) < 2) { poles.set([lamps[i * 4], 0, lamps[i * 4 + 1], a], np++ * 4); lamps[i * 4] += x * ARM_M; lamps[i * 4 + 1] += z * ARM_M; } }
+  return { n, c, lamps, oval, poles, np, cars: read(8 + n * 6, c) };
+})());
+// how far a pool reaches across and along the street: small street, main street, raised motorway (none), lamps with their own light map (seen from far only), and the first two at a crossing
+const POOL_M = [[22, 33], [27, 38], [0, 0], [17, 17], [27, 27], [31, 31], [0, 0]];
+// sports fields with floodlights (fields.json, OpenStreetMap: pitches marked lit; the stadiums only a working light). ?fields=0: dark
+const litFields = () => (q.get('fields') === '0' ? Promise.resolve([]) : fetch(new URL('./fields.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).then((d) => d.fields).catch((e) => { console.warn('Lit fields', e.message); return []; }));
+// their poles, for lamps.js: near(x, z, reach, put) calls put(x, y, z, angle) for each pole in reach. Kept in squares of 128 m, so that a turn of the camera never walks through the whole city.
+// A pole on a raised bridge is lifted onto it when its square is first in reach. By day the file comes when the first picture has long been there. ?poles=0: without
+export async function cityPoles(scene, changed) {
+  if (!HOURS || q.get('poles') === '0') return null;
+  if (hour.night <= .01) await new Promise((r) => setTimeout(r, 9000));
+  const { poles: P, np } = await cityLamps(), C = 128, cells = new Map(); if (!np) return null; let S = null;
+  for (let i = 0; i < np; i++) { const k = Math.floor(P[i * 4] / C) * 4096 + Math.floor(P[i * 4 + 2] / C); (cells.get(k) || cells.set(k, []).get(k)).push(i * 4); }
+  deckSheet(scene).then((s) => { S = s; if (S) changed(); }).catch(() => {});
+  return (x, z, reach, put) => { for (let a = Math.floor((x - reach) / C); a <= Math.floor((x + reach) / C); a++) for (let b = Math.floor((z - reach) / C); b <= Math.floor((z + reach) / C); b++) { const L = cells.get(a * 4096 + b); if (!L) continue;
+    if (S && !L.up) { L.up = true; for (const o of L) { const h = S.at(P[o], P[o + 2], 2.5); if (h && h[2] > .4) { const k = h[0] > 0 ? 1 + .3 / h[0] : 0; P[o] += (h[1] - P[o]) * k; P[o + 1] = h[2]; P[o + 2] += (h[3] - P[o + 2]) * k; } } }
+    for (const o of L) if ((P[o] - x) ** 2 + (P[o + 2] - z) ** 2 < reach * reach) put(P[o], P[o + 1], P[o + 2], P[o + 3]); } };
+}
+const ARM_M = 2.08;      // the cobra-head model (data/lamp_models.json): its glass hangs 2.08 m from the pole, 8.75 m up
+export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
+  if (!HOURS || hour.night <= .01 || q.get('hcity') === '0') return null;
+  const { n, c, lamps: lamps0, oval: oval0, cars } = await cityLamps();
   const PL = await pathLamps(), more = []; if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) more.push(PL.lamps[i], PL.lamps[i + 2], 3, .5);
   const CL = await campusLamps(); if (CL) for (const L of [CL.lamps, CL.old, CL.twins]) for (let i = 0; i < L.length; i += 6) more.push(L[i], L[i + 2], 3, .5); if (CL?.lights) for (const [x, z, h] of CL.lights) more.push(x, z, h > 8 ? 9 : 3, .5);
-  const lamps0 = read(8, n), lamps = new Float32Array(lamps0.length + more.length), cars = read(8 + n * 6, c); lamps.set(lamps0); lamps.set(more, lamps0.length); fillGlow(THREE, lamps); const group = new THREE.Group(); group.name = 'hours street lights';
-  const U = { on: { value: hour.night }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
-  const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .47, .13) : h < .72 ? vec3(1., .68, .35) : vec3(1., .82, .58); }';
-  // the pools: light added to the ground already in the picture, in the picture's own (sRGB) steps, one hue from the middle to the rim
+  const fields = await litFields(), nHeads = (lamps0.length + more.length) / 4, lamps = new Float32Array(nHeads * 4 + fields.length / 6 * 4), oval = new Float32Array(lamps.length); oval.set(oval0); for (let i = lamps0.length; i < nHeads * 4; i += 4) oval.set([1, 0, 17, 17], i); lamps.set(lamps0);
+  for (let i = 0; i < fields.length; i += 6) { const [x, z, w, l, a, s] = fields.slice(i, i + 6), o = nHeads * 4 + i / 6 * 4; lamps.set([x, z, 5, s], o); oval.set([-Math.sin(a), Math.cos(a), w, l], o); } lamps.set(more, lamps0.length); fillGlow(THREE, lamps, oval); const group = new THREE.Group(); group.name = 'hours street lights';
+  const U = { on: { value: hour.night }, pool: { value: byHeight([[1, .14], [-3, .48], [-6, .66], [-14, 1]], hour.el) * num('hpool', 1) }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
+  const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .54, .14) : h < .72 ? vec3(1., .74, .46) : vec3(1., .87, .70); }';
+  // the pools: they multiply the ground that is already in the picture (up to twice as bright, in its own sRGB steps), so asphalt, grass and paint stay themselves; the even
+  // light between the lamps comes from hourGlow. Along a street they are longer than wide, as real street lamps throw their light
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3)); g.setIndex([0, 2, 1, 0, 3, 2]);
-  g.setAttribute('lamp', new THREE.InstancedBufferAttribute(lamps, 4)); g.instanceCount = lamps.length / 4;
+  g.setAttribute('lamp', new THREE.InstancedBufferAttribute(lamps, 4)); g.setAttribute('oval', new THREE.InstancedBufferAttribute(oval, 4)); g.instanceCount = lamps.length / 4;
   const pool = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
-    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; uniform float on; ${COLOR}
-      void main() { float d = distance(cameraPosition, vec3(lamp.x, 0., lamp.y)), R = lamp.z == 1. ? 22. : lamp.z == 2. ? 0. : 17.;
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    vertexShader: `attribute vec4 lamp, oval; varying vec2 vP; varying vec3 vC; varying float vF; uniform float on, pool; ${COLOR}
+      void main() { float d = distance(cameraPosition, vec3(lamp.x, 0., lamp.y)); vF = lamp.z == 5. ? 1. : 0.;
         float k = on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, d)) * (lamp.z == 3. ? smoothstep(900., 3200., d) : 1.);
-        vP = position.xz; vC = pow(lampColor(lamp.w), vec3(.72)) * k * (lamp.z == 1. ? 1.15 : 1.) * ${f(byHeight([[0, .16], [-6, .27], [-14, .79]], hour.el) * num('hpool', 1))};
-        vec3 p = vec3(lamp.x + position.x * R, .1, lamp.y + position.z * R); if (k < .004 || R < 1.) p = vec3(0., -50., 0.);
+        vP = position.xz; vC = (vF > .5 ? vec3(1., .97, .92) * lamp.w : pow(lampColor(lamp.w), vec3(.36)) * (oval.z == oval.w ? .82 : lamp.z == 1. ? 1.1 : .9)) * k * pool; vec2 q = position.xz * oval.zw, u = oval.xy;
+        vec3 p = vec3(lamp.x + u.x * q.x - u.y * q.y, .1, lamp.y + u.y * q.x + u.x * q.y); if (k < .004 || lamp.z == 2.) p = vec3(0., -50., 0.);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
-    fragmentShader: `varying vec2 vP; varying vec3 vC; void main() { float r = dot(vP, vP); if (r > 1.) discard; float a = 1. - r; gl_FragColor = vec4(vC * a * a * (.40 + .60 * exp(-6. * r)), 1.); }` }));
+    fragmentShader: `varying vec2 vP; varying vec3 vC; varying float vF; void main() { float r = dot(vP, vP), a = max(1. - r, 0.); vec2 e = 1. - smoothstep(.84, 1., abs(vP)); gl_FragColor = vec4(min(vC * mix(a * a * (.55 + .45 * exp(-4. * r)), e.x * e.y, vF), 1.), 1.); }` }));
   pool.frustumCulled = false; pool.renderOrder = 1.2; group.add(pool);
   // heads: one point a lamp, as bright as its size on the screen allows
-  const points = (data, body) => { const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.BufferAttribute(new Float32Array((data.length / 4) * 3), 3)); h.setAttribute('lamp', new THREE.BufferAttribute(data, 4));
+  const points = (data, body) => { const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.BufferAttribute(new Float32Array((data.length / 4) * 3), 3)); h.setAttribute('lamp', new THREE.BufferAttribute(data, 4)); h.setDrawRange(0, data === lamps ? nHeads : data.length / 4); h.attributes.position.stays = h.attributes.lamp.stays = true;      // (deckPools writes into both later)
     const p = new THREE.Points(h, new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...body }));
     p.frustumCulled = false; p.renderOrder = 6; group.add(p); return p; };
   const SPOT = 'varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2. - 1.; float r = dot(p, p); if (r > 1.) discard; gl_FragColor = vec4(vC * (1. - r) * (1. - r), 1.); }';
   points(lamps, { name: 'hours lamp heads', fragmentShader: SPOT, vertexShader: `attribute vec4 lamp; varying vec3 vC; uniform float on, px; ${COLOR}
-      void main() { vec3 w = vec3(lamp.x, lamp.z == 1. ? 10.4 : lamp.z == 2. ? 19. : lamp.z == 3. ? 7.5 : 8.6, lamp.y); vec4 v = viewMatrix * vec4(w, 1.); float d = max(length(v.xyz), 1.), s = 1.5 * px / d;
+      void main() { vec3 w = vec3(lamp.x, position.y + (lamp.z == 2. ? 19. : lamp.z == 3. ? 7.5 : 8.72), lamp.y); vec4 v = viewMatrix * vec4(w, 1.); float d = max(length(v.xyz), 1.), s = 1.5 * px / d; v.xyz *= 1. - min(.5, .1 * d) / d;      // half a metre nearer: seen past its own lamp head
         float k = on * (1. - smoothstep(${f(far * .6)}, ${f(far)}, d)) * (lamp.z == 3. ? smoothstep(380., 620., d) : 1.);
         gl_PointSize = clamp(s, 2., 9.); vC = lampColor(lamp.w) * k * clamp(s / 2., .20, 1.) * .95; gl_Position = k < .004 ? vec4(0., 0., 2., 1.) : projectionMatrix * v; }` });
   points(cars, { name: 'hours far car lights', fragmentShader: SPOT, vertexShader: `attribute vec4 lamp; varying vec3 vC; uniform float on, px; uniform vec2 carFrom;
@@ -621,11 +657,11 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
   const size = new THREE.Vector2(), prev = scene.onBeforeRender;
   scene.onBeforeRender = function (rr, s, cam, rt) { prev.call(this, rr, s, cam, rt); if (cam.userData.waterMirror && rt) { MU.px.value = rt.height * .5 * cam.projectionMatrix.elements[5]; return; } if (cam !== camera) return; handOver(); rr.getDrawingBufferSize(size); U.px.value = size.y * .5 * camera.projectionMatrix.elements[5]; };
-  scene.add(group); redraw(); const back = { group, lamps: n, cars: c, U, decks: null };
+  scene.add(group); redraw(); const back = { group, lamps: n, cars: c, U, decks: null }; if (window.__hours) window.__hours.city = back;
   deckSheet(scene).then((S) => { if (!S) return; back.decks = deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }); if (window.__hours) window.__hours.decks = back.decks; redraw(); }).catch((e) => console.warn('Light on the decks', e.message));
   return back;
 }
-if (HOURS) window.__hours = { hour, HOUR, byHeight, shopRooms };
+if (HOURS) window.__hours = { hour, HOUR, byHeight, shopRooms, windows: windowsOn, glow: () => glowKV };
 
 // ── water ──────────────────────────────────────────────────────────────
 // water.js stays the water; this changes what its shader does with the light. A lake seen from a tower: green shallows along the banks
@@ -633,15 +669,15 @@ if (HOURS) window.__hours = { hour, HOUR, byHeight, shopRooms };
 // broken sun.
 export const HOUR_WATER = {
   DEEP: [.034, .072, .066], SHALLOW: [.086, .108, .058], BANK_M: [2, 26],     // the body's colour far from and near the bank (linear, Light B units)
-  GAIN: .86, SIGMA: [.055, .125], PATCH_M: 210, LIFT: .95, GLINT: .5, GLINT_MAX: 3.2,
+  GAIN: .86, SIGMA: [.055, .125], PATCH_M: 210, LIFT: .95, GLINT: .2, GLINT_MAX: 1, GLINT_WIDE: [.0015, .0009],      // the sun on the water: strength, where it saturates, its smallest width (variance of the slopes): a path, not a sheet
 };
 export async function hourWater({ THREE, mat, WATER, sunCol, renderer, redraw }) {
   if (!HOURS || q.get('hwater') === '0') return;
   WATER.BODY = [1, 1, 1];      // the light on the water; its colour is in the shader
   const W = HOUR_WATER, U = mat.uniforms;
-  U.tShore = { value: null }; U.shoreBox = { value: new THREE.Vector4(0, 0, 1, 1) }; U.reflGain.value = num('waterrefl', W.GAIN);
+  U.tShore = { value: null }; U.shoreBox = { value: new THREE.Vector4(0, 0, 1, 1) }; U.hwGlint = { value: new THREE.Vector4(num('glint', W.GLINT), 1 / num('glintmax', W.GLINT_MAX), ...W.GLINT_WIDE) }; U.reflGain.value = num('waterrefl', W.GAIN);
   const at = (a, b) => { if (mat.fragmentShader.split(a).length !== 2) throw Error('water hook: ' + a.slice(0, 40)); mat.fragmentShader = mat.fragmentShader.replace(a, b); };
-  at('uniform float mirrorOn, mirrorFar; uniform samplerCube tSky;', `uniform float mirrorOn, mirrorFar; uniform samplerCube tSky; uniform sampler2D tShore; uniform vec4 shoreBox;
+  at('uniform float mirrorOn, mirrorFar; uniform samplerCube tSky;', `uniform float mirrorOn, mirrorFar; uniform samplerCube tSky; uniform sampler2D tShore; uniform vec4 shoreBox, hwGlint;
         float hwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float hwNoise(vec2 p) { vec2 i = floor(p), u = fract(p); u = u * u * (3. - 2. * u); return mix(mix(hwHash(i), hwHash(i + vec2(1, 0)), u.x), mix(hwHash(i + vec2(0, 1)), hwHash(i + 1.), u.x), u.y); }`);
   // the ripples' phase wanders, so the wave sheet's repeat never lines up into even stripes across the lake
@@ -666,9 +702,9 @@ export async function hourWater({ THREE, mat, WATER, sunCol, renderer, redraw })
   const g0 = mat.fragmentShader.indexOf('float sh = mix(shine.x'), g1 = mat.fragmentShader.indexOf('#if DEBUG == 1'); if (g0 < 0 || g1 < 0) throw Error('water hook: glitter');
   mat.fragmentShader = mat.fragmentShader.slice(0, g0) + `
           // the sun: the share of facets that turn it to the eye (Cox and Munk), never sharper than a soft floor, so it cannot sparkle by pixels
-          vec3 hwH = normalize(V + sunDir); vec2 hwD = -hwH.xz / max(hwH.y, .05) + s * .9 * (1. - .85 * smoothstep(120., 700., dist)); float hwV = max(hwSig * hwSig, .0075) + .004;
+          vec3 hwH = normalize(V + sunDir); vec2 hwD = -hwH.xz / max(hwH.y, .05) + s * .9 * (1. - .85 * smoothstep(120., 700., dist)); float hwV = max(hwSig * hwSig * .18, hwGlint.z) + hwGlint.w;
           float hwG = exp(-dot(hwD, hwD) / (2. * hwV)) / (6.2832 * hwV) / (4. * max(V.y, .12) * pow(max(hwH.y, .2), 4.)) * (f0 + (1. - f0) * pow(1. - clamp(dot(hwH, V), 0., 1.), 5.));
-          col += sunCol * glitter * ${f(W.GLINT)} * hwG / (1. + hwG * ${f(1 / W.GLINT_MAX)}) * smoothstep(-.01, .05, sunDir.y);
+          col += sunCol * glitter * hwGlint.x * hwG / (1. + hwG * hwGlint.y) * smoothstep(-.01, .05, sunDir.y);
           ` + mat.fragmentShader.slice(g1);
   mat.needsUpdate = true;
   try {

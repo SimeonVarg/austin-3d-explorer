@@ -11,7 +11,7 @@ import { warmBusy } from './warm.js';
 import { sentOnce } from './letgo.js';
 import { makePacker } from './pack7.js';   // (28 Dec) the painted tiles lie packed on the card: 57 MB instead of 229
 const DIR = new URL('./', import.meta.url).href, Q = new URLSearchParams(location.search);
-import { streetMarks } from './street-base.js';
+import { streetMarks, giveTone } from './street-base.js';
 import { ON as POOLWATER, cityPools } from './pool-water.js';
 export const OPUS = Q.get('opus') === '1';
 const S = 512, N = 1024, MIPS = 11, LAYERS = 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
@@ -79,6 +79,7 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     const [tone, m, far] = await Promise.all([picture('tone.webp'), fetch(DIR + 'ground/marks.bin.gz').then(unzip), Q.get('opfar') === '0' ? null : picture('far.webp').catch(() => null)]);
     P.U.tTone.value = img(tone); P.U.toneBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); marks = { dv: new DataView(m.buffer, m.byteOffset, m.byteLength), at: d.marks };
     if (far) { U.opFar.value = img(far, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }); U.opFarBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); farPacked(U.opFar.value, far.width, far.height); }
+    giveTone(P.U.tTone.value, P.U.toneBox.value);
     have = new Set(d.tiles); have.old = new Set(Q.get('islands') === '0' ? d.old : []);      // ?islands=0: the tiles in which small paved islands were still lawn (Dec 23)
     U.opOn.value = 1; given = far && !given ? 1 : 2; kick(); redraw();
     streetMarks(marks).then((m) => { if (m === marks) return; marks = m; for (const c of cells.values()) { c.tex?.dispose(); c.geo?.dispose(); } cells.clear(); for (const t of tiles.values()) t.stale = true; dirty = true; kick(); });

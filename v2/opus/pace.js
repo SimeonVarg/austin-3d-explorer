@@ -10,6 +10,15 @@ let veiled = false, from = 0, line = [], spare = 0
 // A chain of nested timeouts is clamped to 4 ms per job in Chrome.
 // Yield to the browser between jobs, sharing one deadline per frame. Never
 // let several outstanding timers each start a new budget on the same frame.
+// (28 Dec) ?late=0 = as before. While the camera flew the jobs got 1.5 ms for each picture, and every step waited for a message of its own that a busy page hands over only after the
+// next picture: one step for each picture, four to eight blocks a second, and 435 to 480 of 1585 blocks were still missing 5 s after the opening flight.
+export const LATE = ON && q.get('late') !== '0', TICK = 1000 / 60, SPARE = +(q.get('latespare') || 3), MOST = +(q.get('latemost') || 8), BUSY = +(q.get('latebusy') || 1.5)
+// While the camera moves the jobs get the time that is really free until the screen asks for the next picture. A picture that misses that moment anyway leaves them no more than before: one new block costs
+// the page some 15 ms in all (its steps, its parts in the picture, the answers of the workers), and 4 to 10 ms for each picture made 33 pictures a second into 20. `now`: when this picture was asked for
+export const room = (now) => { const free = TICK - (performance.now() - now) - SPARE; return free > BUSY ? Math.min(MOST, free) : BUSY }
+if (LATE) pace.still = +(q.get('latestill') || 12)   // (26 ms was never used up as long as each picture had one step; now it is, and the pictures after the flight took over 200 ms)
+export const waiting = () => line.length
+const seen = globalThis.__paceSeen = { line: () => line.length, slices: 0, steps: 0, full: 0, ms: 0 }   // (for tests)
 let queued = false, reset = false, channel
 function schedule(fresh = false) {
   reset ||= fresh
@@ -23,13 +32,22 @@ function schedule(fresh = false) {
 }
 function go() {
   queued = false
-  if (reset) { from = performance.now(); reset = false }
+  if (reset) { from = performance.now(); reset = false; seen.slices++ }
   if (!line.length) return
   if (performance.now() - from >= pace.ms) {
+    seen.full++
     if (veiled) setTimeout(() => { if (veiled && line.length) schedule(true) }, 2)
     return
   }
-  line.shift()()
+  if (LATE) { more(); return }
+  seen.steps++; line.shift()()
+  if (line.length) schedule()
+}
+// step after step in one task until the time is used up. (The work of a step runs a few turns of the promises after its call)
+async function more() {
+  const t0 = performance.now()
+  do { seen.steps++; line.shift()(); for (let i = 0; i < 8; i++) await null } while (line.length && performance.now() - from < pace.ms)
+  seen.ms += performance.now() - t0
   if (line.length) schedule()
 }
 const slice = () => schedule(true)
@@ -42,8 +60,9 @@ export function rest() {
 globalThis.__rest = rest   // (for files that import nothing: opus/light.js)
 // A picture of the city may be drawn in parts (opus/flow.js). What adds, changes or removes something it shows waits for the time between two such pictures
 //     const g = between(); if (g) await g
-export const parts = { open: false, line: [], end() { parts.open = false; for (const r of parts.line.splice(0)) r() } }
-export function between() { return parts.open ? new Promise((r) => parts.line.push(r)) : null }
+// (hold: the camera stands and blocks still come: main.js gather lets those that are ready in together)
+export const parts = { open: false, hold: false, line: [], end(most = parts.hold ? 3 : Infinity) { parts.open = false; for (const r of parts.line.splice(0, most)) r() } }
+export function between() { return parts.open || parts.hold ? new Promise((r) => parts.line.push(r)) : null }
 // main.js, at the start of each picture
 export function paceFrame(moving, veil) { veiled = veil; pace.ms = veil ? pace.veil : moving ? pace.moving : pace.still; slice() }
 // the same steps for a list

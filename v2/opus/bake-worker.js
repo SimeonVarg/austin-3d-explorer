@@ -12,6 +12,7 @@ import { before } from './tidy.js';
 import { opened } from './n1.js';
 import { midJob, wallJob, wallLay, clayMarks, paletteOf, shortLists, openGlb } from './bake-lists.js';
 import { crowns, stems } from './bake-trees.js';
+import { sheets } from './sheets-core.js';
 import { busy, weigh, tidy } from './tidy.js';
 const stops = new Map(); let mesh = null; before.push(partsRest);
 const ops = {
@@ -44,6 +45,7 @@ const ops = {
   short({ list }, go) { return list.map((j) => { const r = shortLists(j, FEWER, CUT.TAU); if (r) go.push(r.J.buffer); return r; }); },
   async crowns({ list, three }, go) { return crowns(await import(three), list, go); },
   stems(job, go) { return stems(job, go); },
+  sheets(job, go) { return sheets(job, go); },   // (28 Dec) flat roofs and pools of a model
   async trees(job, go) { globalThis.window ||= globalThis; const { packCity } = await import('./trees-city.js'), r = packCity(job); go.push(r.A.buffer, r.B.buffer, r.data.buffer, r.lift.buffer, r.start.buffer); return r; },
   async cover({ meshes, ids, ends, at, C }, go) { const { rasterOf, coveredBy } = await import('../covers.js'), t0 = performance.now();
     const outlines = []; let r = 0, f = 0; ids.forEach((id, i) => { const rings = []; for (; r < ends[i]; r++) { rings.push(C.subarray(f, at[r])); f = at[r]; } outlines.push({ id, rings }); });

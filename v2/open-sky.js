@@ -30,6 +30,7 @@ async function load(){
 const header=`
 uniform sampler2D openSkyMap;
 uniform float openSkyK;
+uniform float groundDay;
 vec2 skyUV(vec2 point){
  float z=point.y+1184.;
  return vec2((point.x+1536.)/3072.,(688.+.5*(z+clamp(z,0.,2048.)))/4096.);
@@ -68,20 +69,26 @@ const hardscape=`
  diffuseColor.rgb*=1.+bandK*(.25*irregular+.17*speck-.046);
 `;
 const light=`
- reflectedLight.indirectDiffuse*=max(vec3(.21),1.-vec3(.948,.902,.851)*occlusionK);
- reflectedLight.indirectSpecular*=1.-.53*occlusionK;
+ { float paintK=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),paintHi=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)),grey=1.-smoothstep(.18,.45,(paintHi-min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)))/max(paintHi,.001)),pale=smoothstep(.035,.10,paintK),fill=mix(1.12,mix(1.45,1.,pale),grey);
+ reflectedLight.indirectDiffuse*=max(vec3(.21),1.-vec3(.948,.902,.851)*occlusionK)*mix(vec3(1.),mix(vec3(1.02,1.,.96),mix(vec3(1.07,1.,.86),vec3(1.03,1.,.945),pale),grey)*fill,groundDay*GROUND_OWN);
+ float shine=mix(1.,.25/mix(1.,.25,1.-GROUND_OWN),groundDay);
+ reflectedLight.indirectSpecular*=shine*(1.-.53*occlusionK);reflectedLight.directSpecular*=shine; }
 `;
 const dark={value:0};
+// (Dec 28) This city's asphalt is painted 4 times darker than real asphalt, so its gloss was 4 times too strong: towards a low sun the road
+// went pale beige. By day the ground keeps a quarter of the gloss (as trees, roofs and models do), and shade gets the light that sunny walls
+// and paving throw back: more on dark asphalt, less on pale walks and lawns. 0 after sunset: the night stays as it is. ?groundlight=0 = as before.
+export const groundDay={get value(){return q.get('groundlight')==='0'?0:1-(globalThis.__hours?.hour.night??0)}};
 export function pavementSky(m,land=false,off=false){   // off: the hook alone (street_near.js, one program for all paving)
  if(!active||m.userData.openSky)return;
  load();m.userData.openSky=true;
  const fn=m.onBeforeCompile,key=m.customProgramCacheKey.bind(m);
  m.onBeforeCompile=(s,r)=>{
   fn.call(m,s,r);
-  s.uniforms.openSkyMap=sky;s.uniforms.openSkyK=off?dark:strength;
+  s.uniforms.openSkyMap=sky;s.uniforms.openSkyK=off?dark:strength;s.uniforms.groundDay=off?dark:groundDay;
   s.fragmentShader=header+s.fragmentShader
    .replace('#include <roughnessmap_fragment>',sample+(land?(/float opKind/.test(s.fragmentShader)?painted:ground):hardscape)+'\n#include <roughnessmap_fragment>')
-   .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+light);
+   .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+light.replaceAll('GROUND_OWN',/float hzM = mix/.test(s.fragmentShader)?'(1.-hzW)':'1.'));   // hzW: the far land has its own light and gloss (opus/horizon.js)
  };
  m.customProgramCacheKey=()=>key()+'|pavement-visibility-'+land;
 }

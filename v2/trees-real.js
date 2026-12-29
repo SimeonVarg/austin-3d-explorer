@@ -49,6 +49,8 @@ const { crownDepth } = await bring(() => import('./north-shadow.js'), './north-s
 import { TREE_REAL_LOOK as L } from './street-look.js';
 const { OPUS, LEAF, leafColor, leafShader, crownLift, trunkShader } = await bring(() => import('./opus/leaf.js'), './opus/leaf.js');
 
+const { sprays, sprayShader, spraysOf, U: SPRAY_LIGHT } = await bring(() => import('./opus/sprays.js'), './opus/sprays.js');
+
 const params = new URLSearchParams(location.search);
 const DATA = new URL('./data/trees-real/', import.meta.url).href;
 
@@ -87,6 +89,8 @@ const FORMS = {
   palm: () => 'crape_myrtle',
 };
 
+// empty dots are black in a canvas: they take the colour of the next smaller size, else every leaf gets a black rim
+const fillEmpty = (mips) => { for (let m = mips.length - 2; m >= 0; m--) { const { data: d, width: w, height: h } = mips[m], u = mips[m + 1]; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (!d[i + 3]) { const o = (Math.min(u.height - 1, y >> 1) * u.width + Math.min(u.width - 1, x >> 1)) * 4; d[i] = u.data[o]; d[i + 1] = u.data[o + 1]; d[i + 2] = u.data[o + 2]; } } } };
 // mip chain whose alpha keeps the level-0 coverage (share of texels over the cut): a card or atlas far away keeps its mass
 function coverageTexture(THREE, img, cut, anisotropy) {
   const w = img.width, h = img.height, c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -214,6 +218,7 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     for(const swap of switches)swap(v);
     redraw();
   };
+  const SPRAYS = OPUS && shaped && !testing && !phone && params.get('tufts') !== '0'; if (SPRAYS) window.__sprayU = SPRAY_LIGHT;   // sprays of leaves in place of the flat cards (opus/sprays.js); the cards stay for the pictures of the trees far off
   const manifest = await (globalThis.__soon || fetch)(DATA + 'manifest.json').then((r) => r.json());
   const msaa = !!(renderer && renderer.capabilities && renderer.getContext().getContextAttributes().antialias) || new URLSearchParams(location.search).get('glide') === '1';   // (glide.js: the picture is drawn into a multisampled target of its own)
   const aniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
@@ -258,11 +263,12 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   // mid cards (beyond ~60 m the leaf shapes are under a pixel): the same cards from a texture with the leaves merged into soft clumps
   // (MID_CARD_DOWN x smaller, smooth), drawn as plain coverage. A content level of detail, not a blur of the picture.
   const leafTexesMid = {};
-  for (const kind of Object.keys(leafTexes)) {
+  if (!SPRAYS) for (const kind of Object.keys(leafTexes)) {
     const img = leafImg[kind], c = document.createElement('canvas'); c.width = Math.round(img.width / L.MID_CARD_DOWN); c.height = Math.round(img.height / L.MID_CARD_DOWN);
     const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);   // (made by the processor: read back from the card it waited 3.8 s behind the programs)
     leafTexesMid[kind] = coverageTexture(THREE, c, L.ALPHA_CUT, aniso);
   }
+  const sprayTex = {}; if (SPRAYS) await Promise.all(speciesNames.map(async (sp) => { const [file] = spraysOf(sp, manifest.species[sp].leafCard); sprayTex[file] ||= imageOf(DATA + file).then((img) => { const t = coverageTexture(THREE, img, L.ALPHA_CUT, aniso); fillEmpty(t.mipmaps); t.colorSpace = THREE.NoColorSpace; return t; }); sprayTex[sp] = await sprayTex[file]; }));
   // The alpha test, antialiased AND mip-aware (rule 15). Near: three's alpha to coverage (smoothstep over the pixel's own alpha slope).
   // Where one pixel spans many texels of the card (log2 texels per pixel between ALPHA_LOD[0] and [1]) the card's leaf shapes are
   // below the pixel, so the sharpened edge would flip with every sub-texel of motion: the raw (mipped, coverage-preserving) alpha is used
@@ -294,10 +300,11 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
       { vec2 q = floor(gl_FragCoord.xy); float hh = fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715)))); if (hh >= vFadeV) discard; }
     #endif
     ${OPUS ? `diffuseColor.a = smoothstep(${LEAF.COVER[0].toFixed(3)}, ${LEAF.COVER[1].toFixed(3)}, diffuseColor.a - .9 * (1.0 - min(1.0, 2.0 * vFadeV)));` : 'diffuseColor.a *= vFadeV;'}`;
-  const fadeShader = (sh, isImpostor, duv, lod) => {
+  const fadeShader = (sh, isImpostor, duv, lod, still = false) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + (isImpostor ? 'attribute vec4 aImp;\n' : 'attribute float aFade;\n') + 'varying float vFadeV;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFadeV = ' + (isImpostor ? 'aImp.x' : 'aFade') + ';');
-    if (!isImpostor && roadside.size) {
+    if (still) { if (roadside.size) sh.vertexShader = 'attribute float aLift;\n' + sh.vertexShader; }   // (the sprays lift themselves)
+    else if (!isImpostor && roadside.size) {
       sh.vertexShader='attribute float aLift;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         float branch=smoothstep(.016,.129,max(length(position.xz),position.y));
@@ -305,7 +312,7 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
       `);
     }
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFadeV;')
-      .replace('#include <alphatest_fragment>', alphaChunk(duv, lod));
+      .replace('#include <alphatest_fragment>', still ? '#include <alphatest_fragment>' : alphaChunk(duv, lod));
   };
   // MeshStandardMaterial (cheaper than Physical) with Physical's specularIntensity = L.SPECULAR, exactly: at IOR 1.5 Physical's F0 is
   // 0.04 x the intensity and its F90 the intensity, so the same two numbers are set after Standard's own (F0 0.04, F90 1)
@@ -326,6 +333,13 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
     };
     m.customProgramCacheKey = () => 'v2-treecard' + msaa + mid; return m;
+  };
+  // one material for near and middle: only uNear differs, so both copies of a tree are lit and drawn by the same words
+  const sprayMaterial = (sp, near, crown) => {
+    const m = new THREE.MeshStandardMaterial({ map: sprayTex[sp], color: leafTint(sp), vertexColors: true, side: THREE.DoubleSide, alphaTest: L.ALPHA_CUT, alphaToCoverage: msaa, roughness: L.LEAF_ROUGHNESS, metalness: 0 });
+    m.onBeforeCompile = (sh) => { fadeShader(sh, false, '', undefined, true); leafShader(sh, 'instanceMatrix[3].xz', undefined, true); sprayShader(sh, roadside.size ? 'aLift' : '0.', { uCrown: { value: crown }, uNear: { value: near } }, LEAF.COVER);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
+    m.customProgramCacheKey = () => 'v2-spray' + msaa; return m;
   };
   // (Tried 2026-10-25 and dropped: a depth-only pre-pass of the cards, so only the front card of a pixel is lit. The pre-pass alone
   // cost about what it saved, ~50 ms at the South Mall: the cards' cost is their layers of alpha-tested coverage, not their lighting.)
@@ -429,14 +443,14 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
   const partsOf = (geo) => ({ at: Object.fromEntries(['position', 'uv', 'color'].filter((k) => geo.attributes[k]).map((k) => { const a = geo.attributes[k], il = a.isInterleavedBufferAttribute; return [k, { S: il ? a.data.array : a.array, w: il ? a.data.stride : a.itemSize, o: il ? a.offset : 0, size: a.itemSize, norm: a.normalized }]; })), ix: geo.index.array });
   const model = async (sp, si) => {
     const info = manifest.species[sp], g = files ? await files[si] : await speciesFile(info.glb), byName = {}; g.scene.traverse((o) => { if (o.isMesh) byName[o.name] = o; });
-    const crowns = B && shaped && !testing && L.TRIM_CARDS ? await B.away('crowns', { three: import.meta.resolve('three').replace('three.module', 'three.core'), list: info.variants.map((v, vi) => ({ near: partsOf(byName[`v${vi}_leaves_near`].geometry), mid: partsOf(byName[`v${vi}_leaves_mid`].geometry), trims: [leafTexes, leafTexesMid].map((t) => t[info.leafCard].userData.trim), c: v.centre, r: v.crownR })) }) : null;
+    const crowns = B && shaped && !testing && L.TRIM_CARDS ? await B.away('crowns', { three: import.meta.resolve('three').replace('three.module', 'three.core'), list: info.variants.map((v, vi) => ({ near: partsOf(byName[`v${vi}_leaves_near`].geometry), ...(SPRAYS ? { wood: partsOf(byName[`v${vi}_trunk`].geometry), shape: spraysOf(sp, info.leafCard)[1], seed: si * 97 + vi } : { mid: partsOf(byName[`v${vi}_leaves_mid`].geometry) }), trims: [leafTexes, SPRAYS ? {} : leafTexesMid].map((t) => t[info.leafCard]?.userData.trim), c: v.centre, r: v.crownR })) }) : null;
     return { byName, crowns };
   };
   const models = files ? speciesNames.map(model) : null; models?.forEach((p) => p.catch(() => {}));
   for (let si = 0; si < speciesNames.length; si++) {
     const sp = speciesNames[si], info = manifest.species[sp];
     const { byName, crowns } = await (models ? models[si] : model(sp, si));
-    const leafM = leafMaterial(sp, info.leafCard), leafMMid = leafMaterial(sp, info.leafCard, true), trunkM = trunkMaterial(sp);
+    const leafM = SPRAYS ? null : leafMaterial(sp, info.leafCard), leafMMid = SPRAYS ? null : leafMaterial(sp, info.leafCard, true), trunkM = trunkMaterial(sp);
     const made = []; for (const [vi, vinfo] of info.variants.entries()) { const w = rest(); if (w) await w; made.push(((vinfo, vi) => {
       const c = vinfo.centre, cap = capVar[si][vi];
       const own = crowns?.[vi]?.every(Boolean) ? crowns[vi] : null, bake = !own && shaped && crownField(byName[`v${vi}_leaves_near`].geometry.attributes.position,vinfo.crownR);
@@ -463,6 +477,12 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
         const leaf = mkInst(own ? crownGeo(own[mid ? 1 : 0]) : prep(byName[`v${vi}_${leafName}`], true, (mid ? leafTexesMid : leafTexes)[info.leafCard].userData.trim), lm, cap, 'aFade');
         return { leaf, trunk: mkInst(prep(byName[`v${vi}_${trunkName}`], false), trunkM, cap, 'aFade') };
       };
+      if (SPRAYS) {   // near and middle share one set of lists; the middle copy draws the first `keep` of them
+        const leaf = byName[`v${vi}_leaves_near`].geometry, s = own ? own[1] : sprays(THREE, { leaf, wood: byName[`v${vi}_trunk`].geometry, c, r: vinfo.crownR, shape: spraysOf(sp, info.leafCard)[1], seed: si * 97 + vi, field: crownField(leaf.attributes.position, vinfo.crownR) });
+        const A = Object.entries(s).filter(([, a]) => a.norm).map(([k, a]) => [k, new THREE.BufferAttribute(a.array, a.size, true)]), I = new THREE.BufferAttribute(s.index, 1), crown = new THREE.Vector2(s.grain, vinfo.crownR);
+        const band = (near, trunkName, cap) => { const g = new THREE.BufferGeometry(); for (const [k, a] of A) g.setAttribute(k, a); g.setIndex(I); if (!near) g.setDrawRange(0, s.keep); return { leaf: mkInst(g, sprayMaterial(sp, near, crown), cap, 'aFade'), trunk: mkInst(prep(byName[`v${vi}_${trunkName}`], false), trunkM, cap, 'aFade') }; };
+        return { near: band(1, 'trunk', 1000), mid: band(0, 'trunk_mid', 3600), info: vinfo, cards: own ? crownGeo(own[0]) : prep({ geometry: leaf }, true, leafTexes[info.leafCard].userData.trim) };
+      }
       return { near: mk('leaves_near', 'trunk', leafM, false), mid: mk('leaves_mid', 'trunk_mid', leafMMid, true), info: vinfo };
     })(vinfo, vi)); }
     buckets[si] = made;
