@@ -551,7 +551,7 @@ function deck(top_, edge, path, h, top, side, under, thick) {
 // the painted streets it meets, lane lines, walks one kerb up, parapets. Only corner colours, the same material: no new program.
 // The foot bridges over the lake, its boardwalks and the railroad bridge: roads.geojson gives no foot way the bridge mark, so planBridges never sees them and they lay flat on the
 // water. Baked by lanes/walls/tools/foot_bridges.py; they go the same way as the road decks (same material, no new program). ?footbridges=0 leaves them out
-const FOOT_BRIDGES = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('footbridges') !== '0'; })();
+const FOOT_BRIDGES = (() => { const q = new URLSearchParams(self.location.search); return (q.get('opus') === '1' || q.get('lite') === '1') && q.get('footbridges') !== '0'; })();
 const BODIES = (() => { const q = new URLSearchParams(self.location.search); return FOOT_BRIDGES ? ['freeway', 'lake'].filter((k) => q.get(k + 'body') !== '0') : []; })();      // ?freewaybody=0, ?lakebody=0: as before
 async function footBridges(file = 'foot-bridges') {
   const r = await fetch(new URL(`./opus/${file}.bin.gz`, import.meta.url)); if (!r.ok) throw Error(r.status);
@@ -567,7 +567,7 @@ async function footBridges(file = 'foot-bridges') {
   list.runs = J.runs || [];
   return list;
 }
-const DECK_ROAD = (() => { const q = new URLSearchParams(self.location.search); return q.get('opus') === '1' && q.get('deckroad') !== '0'; })();
+const DECK_ROAD = (() => { const q = new URLSearchParams(self.location.search); return (q.get('opus') === '1' || q.get('lite') === '1') && q.get('deckroad') !== '0'; })();
 const DR = { ASPHALT: [8, 8, 8], CONCRETE: [10, 10, 9], WHITE: [60, 60, 57], YELLOW: [60, 38, 6], WALK: [27, 25, 22], RAIL: [30, 28, 25], SIDE: [26, 25, 22], UNDER: [13, 12, 11],   // linear x 255
   RAIL_W: .3, RAIL_H: .9, KERB_M: .06, DASH_M: 3.05, PERIOD_M: 12.2 };
 // measured in the City's 2025 aerial, metres from the yellow line: kerb, outer edge, dashed lines, solid lines (Lady Bird Lake's three street bridges)

@@ -1,6 +1,32 @@
 {
  "about": "Torn down, still in the survey. Read by opus/shapes-gone.js, made by lanes/shapes/tools/gone.mjs.",
  "buildings": {
+  "plain-86eafbb4-19ff-467f-a42d-e3815a1545ca": {
+   "map_ids": [
+    "86eafbb4-19ff-467f-a42d-e3815a1545ca"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "Frank Erwin Center, closed 2022 and torn down",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): an empty field from Red River to the freeway",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot"
+   ],
+   "lot": "an open field"
+  },
+  "plain-c549486": {
+   "map_ids": [
+    "c549486"
+   ],
+   "plain": true,
+   "foot": [],
+   "why": "Denton A. Cooley Pavilion, the practice hall beside the Erwin Center, torn down with it",
+   "proof": [
+    "City of Austin aerial, March 2025 (data-new/aerial/coa2025): an empty field",
+    "City of Austin structure outlines, newest edition (imagery 2025): no building on the lot"
+   ],
+   "lot": "an open field"
+  },
   "new-w516276237": {
    "map_ids": [
     "w516276237"

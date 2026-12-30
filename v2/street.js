@@ -149,7 +149,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     if (marks) city.bars = marks.bars;
 
     // ── paint: crosswalk bars, stop lines, yield teeth (one draw) ──
-    const own = STREET ? await streetMarksNear() : null;   // ?opus=1: the street's own list, the same one the ground paints far away
+    const own = STREET ? await streetMarksNear() : params.get('lite') === '1' && params.get('ownground') !== '0' ? { white: [], yellow: [] } : null;   // ?opus=1: the street's own list, the same one the ground paints far away
     if (own && phone) { own.white = own.white.filter((r) => r[4] > .3); own.yellow = []; }   // a phone draws only the bars and stop lines near, at its own distance; the ground has the rest
     const bars = (own ? own.white : unflat(city.bars, 5)).map(([x, z, a, L, w]) => [x, z, a, L, 1, w, S.PAINT_LIFT_M - ROAD_DROP]);   // on the street, one curb below the walk (SIDEWALK_LOOK)
     const paint = instanced('paint', flatQuad(), flatMaterial(S.PAINT, !!own && !phone), bars);
@@ -160,7 +160,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     //  curbs in city.json are kept for the record and its counts.)
 
     // ── curb ramps with a warning pad ──
-    const pads = STREET ? [] : marks ? unflat(marks.pads, 3).map(([x,z,a]) => [x,z,a,S.PAD_M[0],1,S.PAD_M[1],S.CURB_HEIGHT_M - ROAD_DROP + S.PAINT_LIFT_M])
+    const pads = STREET || own ? [] : marks ? unflat(marks.pads, 3).map(([x,z,a]) => [x,z,a,S.PAD_M[0],1,S.PAD_M[1],S.CURB_HEIGHT_M - ROAD_DROP + S.PAINT_LIFT_M])
       : [];  // raw curb-ramp points aren't validated slab positions
     const padMesh = instanced('ramp pads', flatQuad(), flatMaterial(S.PAD), pads);
     if (padMesh) padMesh.renderOrder = 0.99;

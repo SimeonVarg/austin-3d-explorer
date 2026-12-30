@@ -13,8 +13,10 @@ import { makePacker } from './pack7.js';   // (28 Dec) the painted tiles lie pac
 const DIR = new URL('./', import.meta.url).href, Q = new URLSearchParams(location.search);
 import { streetMarks, giveTone } from './street-base.js';
 import { ON as POOLWATER, cityPools } from './pool-water.js';
-export const OPUS = Q.get('opus') === '1';
-const S = 512, N = 1024, MIPS = 11, LAYERS = 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
+import { floorPaint } from './plazas.js';
+export const LITE = Q.get('lite') === '1' && Q.get('ownground') !== '0';      // (the phone's city, 30 Dec: the same ground, half the memory, every mark painted into it: no street layer lies on top)
+export const OPUS = Q.get('opus') === '1' || LITE;
+const S = 512, N = 1024, MIPS = 11, LAYERS = LITE ? 22 : 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
 const far0 = [-12, -26, 24, 39];                                            // the box of ground/index.json, in tiles of 512 m
 const GX = 128, GZ = 192, OI = 64, OJ = 112;                               // the page table: one entry per 128 m, from -OI*128, -OJ*128
 
@@ -69,17 +71,18 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     pack.take(t, w, h, n, true, (l, w, h, k, at) => { S.bindTexture(D, p); gl.compressedTexSubImage2D(D, l, 0, 0, w, h, pack.format(true), k, at); }, () => { U.opFar.value = new THREE.ExternalTexture(p); t.dispose(); redraw(); }, { once: true }); kick(); });
   const unzip = async (r) => { let b = new Uint8Array(await r.arrayBuffer());
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); return b; };
-  const picture = async (u) => { const r = await fetch(DIR + 'ground/' + u); if (!r.ok) throw new Error(u + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); };
+  const picture = async (u) => { const r = await fetch(DIR + 'ground/' + u); if (!r.ok) throw new Error(u + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(LITE && u === 'far.webp' ? { resizeWidth: 1536, resizeHeight: 2496, resizeQuality: 'high' } : {}) }); };
   const img = (b, o) => { const t = new THREE.Texture(b); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; Object.assign(t, o); t.needsUpdate = true; return sentOnce(t); };   // (56 of these pictures and two large ones stayed unpacked in the page: 315 MB; letgo.js)
 
   let given = 0, movedAt = 0, have = null, marks = null, busy = 0, last = '', tick = 0, wait = 0, raf = 0, dirty = true, failed = 0;
   const cells = new Map(), tiles = new Map(), free = Array.from({ length: LAYERS }, (_, i) => i);
   (async () => {
     const d = await (await fetch(DIR + 'ground/index.json')).json(); const [i, j, w, h] = d.box; if (d.box.join() !== far0.join()) given = 2;
-    const [tone, m, far] = await Promise.all([picture('tone.webp'), fetch(DIR + 'ground/marks.bin.gz').then(unzip), Q.get('opfar') === '0' ? null : picture('far.webp').catch(() => null)]);
-    P.U.tTone.value = img(tone); P.U.toneBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); marks = { dv: new DataView(m.buffer, m.byteOffset, m.byteLength), at: d.marks };
+    const [tone, m, far] = await Promise.all([picture('tone.webp'), fetch(DIR + (LITE ? 'lite/marks.bin.gz' : 'ground/marks.bin.gz')).then(unzip), Q.get('opfar') === '0' ? null : picture('far.webp').catch(() => null)]);
+    P.U.tTone.value = img(tone); P.U.toneBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); marks = LITE ? (() => { const v = new DataView(m.buffer, m.byteOffset, m.byteLength), n = v.getUint32(0, true); return { dv: new DataView(m.buffer, m.byteOffset + 4 + n), at: JSON.parse(new TextDecoder().decode(new Uint8Array(m.buffer, m.byteOffset + 4, n))) }; })() : { dv: new DataView(m.buffer, m.byteOffset, m.byteLength), at: d.marks };
     if (far) { U.opFar.value = img(far, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }); U.opFarBox.value.set(i * S, j * S, 1 / (w * S), 1 / (h * S)); farPacked(U.opFar.value, far.width, far.height); }
     giveTone(P.U.tTone.value, P.U.toneBox.value);
+    if (LITE) P.add(await floorPaint({ THREE, rect: P.U.rect }));
     have = new Set(d.tiles); have.old = new Set(Q.get('islands') === '0' ? d.old : []);      // ?islands=0: the tiles in which small paved islands were still lawn (Dec 23)
     U.opOn.value = 1; given = far && !given ? 1 : 2; kick(); redraw();
     streetMarks(marks).then((m) => { if (m === marks) return; marks = m; for (const c of cells.values()) { c.tex?.dispose(); c.geo?.dispose(); } cells.clear(); for (const t of tiles.values()) t.stale = true; dirty = true; kick(); });
@@ -94,7 +97,7 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     const visit = (l, i, j) => {
       const s = sizeOf(l), x = i * s, z = j * s; box.min.set(x, -4, z); box.max.set(x + s, 4, z + s); if (!fr.intersectsBox(box)) return;
       const d = Math.hypot(Math.max(x - c.x, 0, c.x - x - s), c.y, Math.max(z - c.z, 0, c.z - z - s)), mpp = d * px;
-      if (l > 0 && s / N > mpp * 1.05) { for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) visit(l - 1, i * 2 + a, j * 2 + b); return; }
+      if (l > 0 && s / N > mpp * (LITE ? 1.5 : 1.05)) { for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) visit(l - 1, i * 2 + a, j * 2 + b); return; }
       if (l === LV - 1 && mpp > 3.2) return;                                                                          // the far map is finer than the picture there
       if (cellsOf(l, i, j).some((k) => k)) out.push([d, l, i, j]);
     };
@@ -122,7 +125,7 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     raf = 0; if (!have && !(pack && pack.waiting())) return; const g = between(); if (g) { raf = 1; g.then(work); return; }   // (opus/pace.js: never inside a picture that is drawn in parts)
     if (pack && pack.waiting()) { if (pack.step()) redraw(); if (pack.waiting()) kick(); } if (!have) return;   // (packed pictures the card is done with)
     const e = camera.matrixWorld.elements, k = [e[12], e[13], e[14], e[8], e[9], renderer.getDrawingBufferSize(v2).y].map((v) => v.toFixed(2)).join();
-    if (k !== last || dirty) { if (k !== last) movedAt = performance.now(); last = k; dirty = false; tick++; list = plan(); for (const [d, l, i, j] of list) { const t = tiles.get(key(l, i, j)); if (t) { t.used = tick; if (t.near ? d > NEAR[1] : d < NEAR[0]) t.stale = true; } } }
+    if (k !== last || dirty) { if (k !== last) movedAt = performance.now(); last = k; dirty = false; tick++; list = plan(); for (const [d, l, i, j] of list) { const t = tiles.get(key(l, i, j)); if (t) { t.used = tick; if (!LITE && (t.near ? d > NEAR[1] : d < NEAR[0])) t.stale = true; } } }
     if (!sure || !P.ready()) { kick(); return; }
     if (warmBusy()) { setTimeout(kick, 150); return; }   // (behind the loading screen, while the card builds the list of programs: the first use of these two stood in line behind all of them, 1.3 s)
     let made = 0; wait = 0; const t0 = performance.now();
@@ -131,10 +134,10 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
       if (made > 1 || (pack && pack.uses(P.rt.texture)) || performance.now() - t0 > 7 || cs.some((c, n) => ks[n] && !(c && c.tex) && have.has(ks[n].join('_')))) continue;
       if (!was && !free.length) { const old = [...tiles.values()].filter((q) => q.used < tick && !q.coming).sort((a, b) => a.used - b.used || a.l - b.l)[0]; if (!old) continue; tiles.delete(old.id); enter(old, false); free.push(old.layer); }
       const s = sizeOf(l), t = was || { id, l, i, j, layer: free.pop(), coming: true }, x = i * s, z = j * s;
-      P.paint(l === 3 ? cs.map((c, n) => ({ x0: x + (n % 2) * S, z0: z + (n >> 1) * S, size: S, px: (n % 2) / 2, pz: (n >> 1) / 2, pw: .5, cell: c && c.tex ? c : null })) : [{ x0: x, z0: z, size: s, px: 0, pz: 0, pw: 1, cell: cs[0] && cs[0].tex ? cs[0] : null }], t.layer, t.near = d < 230, was ? null : () => { t.coming = false; enter(t, true); }, performance.now() - movedAt > 250);
+      P.paint(l === 3 ? cs.map((c, n) => ({ x0: x + (n % 2) * S, z0: z + (n >> 1) * S, size: S, px: (n % 2) / 2, pz: (n >> 1) / 2, pw: .5, cell: c && c.tex ? c : null })) : [{ x0: x, z0: z, size: s, px: 0, pz: 0, pw: 1, cell: cs[0] && cs[0].tex ? cs[0] : null }], t.layer, t.near = !LITE && d < 230, was ? null : () => { t.coming = false; enter(t, true); }, performance.now() - movedAt > 250);
       t.used = tick; t.stale = false; if (!was) tiles.set(id, t); made++; wait--;
     }
-    if (cells.size > 56) for (const c of [...cells.values()].filter((c) => c.tex && c.used < tick).sort((a, b) => a.used - b.used).slice(0, cells.size - 56)) { c.tex.image.close?.(); c.tex.dispose(); c.geo?.dispose(); cells.delete(c.id); }
+    if (cells.size > (LITE ? 24 : 56)) for (const c of [...cells.values()].filter((c) => c.tex && c.used < tick).sort((a, b) => a.used - b.used).slice(0, cells.size - (LITE ? 24 : 56))) { c.tex.image.close?.(); c.tex.dispose(); c.geo?.dispose(); cells.delete(c.id); }
     if (made) redraw(); if ((wait && (made || !busy)) || (pack && pack.waiting())) kick();
   }
   const kick = () => { raf ||= requestAnimationFrame(work); };

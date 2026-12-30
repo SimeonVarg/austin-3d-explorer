@@ -13,9 +13,11 @@ import { numbers } from './letgo.js';
 // SHADE: a tree's shadow is its own picture seen from the sun: leafy, with light coming through.
 const { OPUS, LEAF, leafColor, leafShader, crownLift } = await bring(() => import('./leaf.js'), './opus/leaf.js');
 
+import { TREES as LT, CITY_TREES, SKY } from './lite-trees.js';
+const LIGHT = CITY_TREES ? +(LT.get('treelight') ?? 5) : 0;
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d), pair = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
 const X0 = -12000, Z0 = -14000, STEP = .25, SQ = 1024, GRID = 64;
-const D1 = pair('cnear', [52, 8]), D2 = pair('cfar', [150, 20]), PX = pair('cpix', [.42, .95]);
+const D1 = pair('cnear', [52, 8]), D2 = pair('cfar', [150, 20]), PX = pair('cpix', LIGHT ? [1.7, 3] : [.42, .95]), WIDEMAX = num('cwide', 4);   // (the phone: a crown under 1.7 dots of its fine screen is left to the ground's picture)
 // how far a tree of crown radius r keeps its near / mid copy, as a share of D1 / D2 (a shrub changes early, a grove late)
 // a flat picture was 20 to 30 % brighter than the model that takes its place, so a tree got dark when one came near: FG = its share of light where they change, the distance up to which that holds, where its own light is back, and that light
 const FG = q.has('cfargain') ? q.get('cfargain').split(',').map(Number) : [.68, 170, 1100, .96];
@@ -264,36 +266,79 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   const tb = performance.now(); if (renderer.waitless) await bakeLater(); else bake(); const bakeMs = performance.now() - tb;
   renderer.domElement.addEventListener('webglcontextrestored', () => setTimeout(() => { try { bake(); redraw(); } catch (e) { console.warn('[trees-city]', e.message); } }, 0));
 
+  const SHARE = num('cshare', 1), WIDE = [], wideAt = (x) => { const f = Math.min(15, x / 2), i = Math.min(14, Math.floor(f)); return WIDE[i].y + (WIDE[i + 1].y - WIDE[i].y) * (f - i); };
+  if (LIGHT) { const n = new Float64Array(128); for (let c = 0; c < nS; c++) for (let j = 0; j < 128; j++) n[j] += start[c * 128 + 128 - j] - start[c * 128 + 127 - j]; let all = 0; for (let j = 0; j < 128; j++) all += n[j] * j;
+    const k = (r) => { let s = 0; for (let j = 0; j < 128; j++) { const t = Math.min(1, Math.max(0, (j * .2 - r) / (.35 * r + .01))); s += n[j] * j * t * t * (3 - 2 * t); } return r <= 0 ? 1 : Math.min(9, all * SHARE / Math.max(1, s)); };
+    for (let i = 0; i < 16; i++) { let r = 0; while (r < 25 && 1.2 * r * k(r) < i * 2 && k(r) < WIDEMAX) r += .05; WIDE.push(new THREE.Vector2(Math.max(1, k(r)), r)); } }
+
   // ── the far material ──
   const U = { uTrees: { value: trees }, uAtlas: { value: atlas.texture }, uForm: { value: forms.map((f) => new THREE.Vector4(f.rs, f.cy, f.R, f.R / f.rs)) },
-    uFormTint: { value: forms.map((f) => new THREE.Vector3(...f.tint)) }, uBand: { value: new THREE.Vector4(D2[0], D2[1], PX[0], PX[1]) }, uTall: { value: 812 } };
+    uFormTint: { value: forms.map((f) => new THREE.Vector3(...f.tint)) }, uBand: { value: new THREE.Vector4(D2[0], D2[1], PX[0], PX[1]) }, uTall: { value: 812 }, uWide: { value: WIDE } };
+  // the sky's light on a leaf that looks up and on one that looks down, read from the sky picture once for each sky
+  U.uSkyTop = SKY.uSkyTop; U.uSkyLow = SKY.uSkyLow; SKY.uSkyTop.value = new THREE.Vector3(); SKY.uSkyLow.value = new THREE.Vector3(); let skyOf = null;
+  const skyPair = () => { const e = scene.environment, h = e?.image?.height; if (!LIGHT || !h || e === skyOf) return; skyOf = e; const m = Math.log2(h) - 2, rt = new THREE.WebGLRenderTarget(2, 1, { depthBuffer: false }), px = new Uint8Array(8);
+    const mat = new THREE.ShaderMaterial({ uniforms: { envMap: { value: e } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: '#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ' + 1 / (3 * Math.max(2 ** m, 112)) + '\n#define CUBEUV_TEXEL_HEIGHT ' + 1 / h + '\n#define CUBEUV_MAX_MIP ' + m + '.0\nuniform sampler2D envMap;\n#include <common>\n#include <cube_uv_reflection_fragment>\nvoid main() { gl_FragColor = vec4(textureCubeUV(envMap, vec3(.001, gl_FragCoord.x > 1. ? 1. : -1., .001), 1.).rgb * .25, 1.); }' });
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), one = new THREE.Mesh(g, mat), now = renderer.getRenderTarget(); one.frustumCulled = false;
+    renderer.setRenderTarget(rt); renderer.render(one, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.readRenderTargetPixels(rt, 0, 0, 2, 1, px); renderer.setRenderTarget(now); rt.dispose(); mat.dispose(); g.dispose();
+    U.uSkyLow.value.set(px[0], px[1], px[2]).multiplyScalar(4 / 255); U.uSkyTop.value.set(px[4], px[5], px[6]).multiplyScalar(4 / 255); };
   const PICT = `
     vec4 pictAt(float az, float el, int form, vec2 q, vec2 dx, vec2 dy) {
       vec2 c = vec2(mod(az, AZN), el), b = vec2(float(form % ${COLS}), float(form / ${COLS})); vec2 k = vec2(${(1 / AZN / COLS).toFixed(9)}, ${(1 / ELS.length / ROWS).toFixed(9)});
       return textureGrad(uAtlas, ((b * vec2(AZN, ${ELS.length}.0) + c) + q) * k, dx * k, dy * k);
     }`;
+  const SHORT_MAP = `{
+        vec2 qp = vQ / vCs.z; float r2 = dot(qp, qp); vec2 qs = r2 > 1. ? qp * inversesqrt(r2) : qp; vec3 b = vec3(qs, sqrt(max(0., 1. - r2)));
+        vec3 p = (vec3(vCb4.y, 0., -vCb4.x) * qp.x + vec3(-vCb4.x * vCb4.z, vCb4.w, -vCb4.y * vCb4.z) * qp.y + vec3(vCb4.x * vCb4.w, vCb4.z, vCb4.y * vCb4.w) * b.z * .92) * vCs.z; vec4 s = vec4(0.);
+        #define PART(w, bx, by, A, E) if (w > 0.) s += w * texture(uAtlas, vec2(bx, by) + clamp(seen(p, A, E), .004, .996) * CELLK, SHARPB);
+        PART(vCw.x, vCp.x, vCp.z, vCa4.xy, vCe4.xy) PART(vCw.y, vCp.y, vCp.z, vCa4.zw, vCe4.xy) PART(vCw.z, vCp.x, vCp.w, vCa4.xy, vCe4.zw) PART(vCw.w, vCp.y, vCp.w, vCa4.zw, vCe4.zw)
+        if (s.a < .02) discard;
+        float ia = 1. / max(s.a, 1e-3), lum = s.b * ia; vec2 n2 = s.rg * ia * 2. - 1.; n2 *= ${num('cln', 1.15).toFixed(3)}; lum = max(.03, lum + (lum - ${num('clm', .60).toFixed(3)}) * ${num('clb', .8).toFixed(3)}); cityN = normalize(vCr * n2.x + vCu * n2.y + vCd * sqrt(max(.02, 1. - dot(n2, n2))));
+        v2ImpN = vCr * b.x + vCu * b.y + vCd * b.z; v2ImpP = vCc + (vCr * b.x * vCs.x + vCu * b.y * vCs.y + vCd * b.z * min(vCs.x, vCs.y)) * vCs.z;
+        diffuseColor.rgb = vCt * (lum / 1.5) * mix(.60, 1.08, smoothstep(.12, .95, (v2ImpP.y - vCc.y) / vCs.w + .5));
+        diffuseColor.a = smoothstep(${LEAF.COVER[0].toFixed(3)}, ${LEAF.COVER[1].toFixed(3)}, s.a - .9 * (1. - vCa)); }`;
+  const LIGHT_MAP = `{
+        #define PART(w, da, de, A, E) { float k = w; if (k > 0.) s += k * pictAt(a0 + da, e0 + de, vCf, clamp(seen(p, A, E), .004, .996), dx, dy); }
+        vec2 q01 = vQ * .5 + .5, dx = dFdx(q01) * SHARP, dy = dFdy(q01) * SHARP; float a0 = floor(vCv.x), ta = smoothstep(.36, .64, vCv.x - a0), e0 = min(floor(vCv.y), 2.), te = smoothstep(.36, .64, vCv.y - e0);
+        vec2 qs = vQ / vCs.z; float r2 = dot(qs, qs); if (r2 > 1.) { qs *= inversesqrt(r2); r2 = 1.; } vec3 b = vec3(qs, sqrt(1. - r2));
+        vec2 av = vec2(sin(vCb.x), cos(vCb.x)), ev = vec2(sin(vCb.y), cos(vCb.y)), qp = vQ / vCs.z;
+        vec3 p = (vec3(av.y, 0., -av.x) * qp.x + vec3(-av.x * ev.x, ev.y, -av.y * ev.x) * qp.y + vec3(av.x * ev.y, ev.x, av.y * ev.y) * b.z * .92) * vCs.z; vec4 s = vec4(0.);
+        PART((1. - ta) * (1. - te), 0., 0., vCa4.xy, vCe4.xy) PART(ta * (1. - te), 1., 0., vCa4.zw, vCe4.xy) PART((1. - ta) * te, 0., 1., vCa4.xy, vCe4.zw) PART(ta * te, 1., 1., vCa4.zw, vCe4.zw)
+        if (s.a < .02) discard;
+        float ia = 1. / max(s.a, 1e-3), lum = s.b * ia; vec2 n2 = s.rg * ia * 2. - 1.; n2 *= ${num('cln', 1.15).toFixed(3)}; lum = max(.03, lum + (lum - ${num('clm', .60).toFixed(3)}) * ${num('clb', .8).toFixed(3)}); cityN = normalize(vCr * n2.x + vCu * n2.y + vCd * sqrt(max(.02, 1. - dot(n2, n2))));
+        v2ImpN = vCr * b.x + vCu * b.y + vCd * b.z; v2ImpP = vCc + (vCr * b.x * vCs.x + vCu * b.y * vCs.y + vCd * b.z * min(vCs.x, vCs.y)) * vCs.z;
+        diffuseColor.rgb = vCt * (lum / 1.5) * mix(.60, 1.08, smoothstep(.12, .95, (v2ImpP.y - vCc.y) / vCs.w + .5));
+        diffuseColor.a = smoothstep(${LEAF.COVER[0].toFixed(3)}, ${LEAF.COVER[1].toFixed(3)}, s.a - .9 * (1. - vCa)); }`;
+  // (the phone: the haze of a far tree once for the whole crown, opus/lite-haze.js)
+  const HAZE = LIGHT > 4 && THREE.ShaderChunk.lite_haze || '';
   const far = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: look.LEAF_ROUGHNESS, metalness: 0, alphaToCoverage: msaa, side: THREE.DoubleSide }); far.shadowSide = THREE.DoubleSide;
   far.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = DEF + sh.vertexShader.replace('#include <common>', `#include <common>
-        ${GLSL_TREE(nF)} uniform vec4 uBand; uniform float uTall;
-        flat varying vec3 vCr, vCu, vCd, vCc, vCt; flat varying vec4 vCs; flat varying vec2 vCv; flat varying int vCf; varying vec2 vQ; flat varying float vCa; flat varying vec4 vCa4, vCe4; flat varying vec2 vCb;`)
+        ${GLSL_TREE(nF)} uniform vec4 uBand; uniform float uTall;${LIGHT ? ' uniform vec2 uWide[16];' : ''}
+        flat varying vec3 vCr, vCu, vCd, vCc, vCt; flat varying vec4 vCs; flat varying vec2 vCv; flat varying int vCf; varying vec2 vQ; flat varying float vCa; flat varying vec4 vCa4, vCe4; flat varying vec2 vCb;${LIGHT > 4 ? ' flat varying vec4 vCb4, vCw, vCp;' : ''}${HAZE ? ' flat varying vec3 vHzC, vHzK;' : ''}`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
       .replace('#include <begin_vertex>', `
         int id = gl_VertexID / 6; Tree t = treeOf(id); vec2 c = cornerOf(gl_VertexID - id * 6); vec4 fo = uForm[t.form];
         vec3 cc = t.at + vec3(0., fo.y * t.h, 0.), d = cameraPosition - cc; float dl = length(d); d /= max(dl, 1e-3);
         float kf = clamp(.30 + .14 * t.r, .34, 1.4) * uBand.x, dm = distance(cameraPosition, t.at + vec3(0., .5 * t.h, 0.));
         vCa = min(1., 2. * smoothstep(kf - uBand.y, kf + uBand.y, dm)) * smoothstep(uBand.z, uBand.w, t.r * projectionMatrix[1][1] * uTall * .5 / max(dl, 1.));
-        vec2 s; cardOf(d, t, vCr, vCu, s); vCd = d; vCc = cc; vCv = viewOf(d, t); vCf = t.form; vQ = c; vCs = vec4(s, fo.w, t.h);
+        ${LIGHT ? 'vec2 wide; { float f = min(uBand.z * max(dl, 1.) / (projectionMatrix[1][1] * uTall), 15.); int i = min(int(f), 14); wide = mix(uWide[i], uWide[i + 1], f - float(i)); vCa = min(1., 2. * smoothstep(kf - uBand.y, kf + uBand.y, dm)) * smoothstep(wide.y, wide.y * 1.35 + .01, t.r + .001); }' : ''}
+        vec2 s; cardOf(d, t, vCr, vCu, s);${LIGHT ? ' s.x *= wide.x;' : ''} vCd = d; vCc = cc; vCv = viewOf(d, t); vCf = t.form; vQ = c; vCs = vec4(s, fo.w, t.h);
         { float a0 = floor(vCv.x) / AZN * 6.28318531, a1 = a0 + 6.28318531 / AZN, av = vCv.x / AZN * 6.28318531, e0 = min(floor(vCv.y), 2.), ev; vec3 f = normalize(vec3(d.x / t.kx, d.y, d.z / t.kx)); ev = asin(clamp(f.y, -1., 1.));
-          float r0 = radians(EL0 + ELD * e0), r1 = r0 + radians(ELD); vCa4 = vec4(sin(a0), cos(a0), sin(a1), cos(a1)); vCe4 = vec4(sin(r0), cos(r0), sin(r1), cos(r1)); vCb = vec2(av, ev); }
+          float r0 = radians(EL0 + ELD * e0), r1 = r0 + radians(ELD); vCa4 = vec4(sin(a0), cos(a0), sin(a1), cos(a1)); vCe4 = vec4(sin(r0), cos(r0), sin(r1), cos(r1)); vCb = vec2(av, ev);
+          ${LIGHT > 4 ? `float dots = max(s.x, s.y) * projectionMatrix[1][1] * uTall / max(dl, 1.), half_ = mix(.001, .14, smoothstep(14., 40., dots)), ta = smoothstep(.5 - half_, .5 + half_, vCv.x - floor(vCv.x)), te = smoothstep(.5 - half_, .5 + half_, vCv.y - e0);
+          vCb4 = vec4(sin(av), cos(av), sin(ev), cos(ev)); vCw = vec4((1. - ta) * (1. - te), ta * (1. - te), (1. - ta) * te, ta * te); vec2 bk = vec2(float(t.form % ${COLS}), float(t.form / ${COLS})) * vec2(AZN, ${ELS.length}.0); float c0 = floor(vCv.x);
+          vCp = vec4(bk.x + mod(c0, AZN), bk.x + mod(c0 + 1., AZN), bk.y + e0, bk.y + e0 + 1.) * vec4(${(1 / AZN / COLS).toFixed(9)}, ${(1 / AZN / COLS).toFixed(9)}, ${(1 / ELS.length / ROWS).toFixed(9)}, ${(1 / ELS.length / ROWS).toFixed(9)});` : ''} }
         vCt = uFormTint[t.form] * (1. + (t.shade - .5) * ${(2 * look.SHADE_JITTER).toFixed(3)}) * mix(${FG[0].toFixed(3)}, ${FG[3].toFixed(3)}, smoothstep(${FG[1].toFixed(1)}, ${FG[2].toFixed(1)}, dl)); vec2 treeRoot = t.at.xz;
         vec3 transformed = cc + vCr * (c.x * s.x) + vCu * (c.y * s.y);
         /*leaf*/`)
-      .replace('#include <project_vertex>', '#include <project_vertex>\n if (vCa <= .004) gl_Position = vec4(2., 2., 2., 1.);');
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + (HAZE ? `{ vec3 hazeW = cc - cameraPosition; ${HAZE} vHzC = hazeC; vHzK = hazeKeep; }` : '') + ' if (vCa <= .004) gl_Position = vec4(2., 2., 2., 1.);');
     sh.fragmentShader = DEF + sh.fragmentShader.replace('#include <common>', `#include <common>
         flat varying vec3 vCr, vCu, vCd, vCc, vCt; flat varying vec4 vCs; flat varying vec2 vCv; flat varying int vCf; varying vec2 vQ; flat varying float vCa;
-        flat varying vec4 vCa4, vCe4; flat varying vec2 vCb;
+        flat varying vec4 vCa4, vCe4; ${LIGHT > 4 ? 'flat varying vec4 vCb4, vCw, vCp;' : 'flat varying vec2 vCb;'}${HAZE ? ' flat varying vec3 vHzC, vHzK;' : ''}
+        #define CELLK vec2(${(1 / AZN / COLS).toFixed(9)}, ${(1 / ELS.length / ROWS).toFixed(9)})
+        #define SHARPB (log2(SHARP))
         uniform sampler2D uAtlas; vec3 v2ImpP, v2ImpN, cityN; ${PICT}
         // the four pictures round the eye's direction, each looked up where the crown's round front would show this very bough: they agree, so nothing doubles
         // clumps of leaves: smooth random values from -1 to 1 in the tree's own space (they stay on the tree when the eye moves)
@@ -301,7 +346,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
         float leafy(vec3 x) { vec3 i = floor(x), f = x - i; f = f * f * (3. - 2. * f); ivec3 q = ivec3(i); const ivec2 e = ivec2(0, 1);
           return mix(mix(mix(hash3(q), hash3(q + e.yxx), f.x), mix(hash3(q + e.xyx), hash3(q + e.yyx), f.x), f.y), mix(mix(hash3(q + e.xxy), hash3(q + e.yxy), f.x), mix(hash3(q + e.xyy), hash3(q + e.yyy), f.x), f.y), f.z); }
         vec2 seen(vec3 p, vec2 a, vec2 e) { return vec2(p.x * a.y - p.z * a.x, p.y * e.y - (p.x * a.x + p.z * a.y) * e.x) * .5 + .5; }`)
-      .replace('#include <map_fragment>', `{
+      .replace('#include <map_fragment>', LIGHT > 4 ? SHORT_MAP : LIGHT ? LIGHT_MAP : `{
         vec2 q01 = vQ * .5 + .5, dx = dFdx(q01) * SHARP, dy = dFdy(q01) * SHARP; float a0 = floor(vCv.x), ta = smoothstep(.12, .88, vCv.x - a0), e0 = min(floor(vCv.y), 2.), te = smoothstep(.12, .88, vCv.y - e0);
         vec2 qs = vQ / vCs.z; float r2 = dot(qs, qs); if (r2 > 1.) { qs *= inversesqrt(r2); r2 = 1.; } vec3 b = vec3(qs, sqrt(1. - r2));
         vec2 av = vec2(sin(vCb.x), cos(vCb.x)), ev = vec2(sin(vCb.y), cos(vCb.y)), qp = vQ / vCs.z;   // the crown's front as a ball, in the tree's own frame
@@ -332,8 +377,25 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('vDirectionalShadowCoord[ i ] ) : 1.0;',
         'directionalShadowMatrix[ i ] * vec4( v2ImpP + v2ImpN * directionalLightShadow.shadowNormalBias, 1.0 ) ) : 1.0;'));
     leafShader(sh, 'treeRoot', '/*leaf*/');
+    // the light of the leaves in short: the sun with one look into its shadow picture, the light through the leaves (leaf.js), the sky from two numbers (up, down). Then the same last steps as every other surface
+    if (LIGHT > 3) { const at = sh.fragmentShader.indexOf('#include <alphahash_fragment>'); sh.fragmentShader = 'uniform vec3 uSkyTop, uSkyLow;\n' + sh.fragmentShader.slice(0, at) + `   // (everything behind this place is cut away: it would never run)
+      { vec3 sunW = inverseTransformDirection(directionalLights[0].direction, viewMatrix); float nl = dot(cityN, sunW), lit = 1.;
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+          vec4 sc = directionalShadowMatrix[0] * vec4(v2ImpP + v2ImpN * directionalLightShadows[0].shadowNormalBias, 1.);
+          if (sc.x > 0. && sc.x < 1. && sc.y > 0. && sc.y < 1. && sc.z < 1.) lit = texture(directionalShadowMap[0], vec3(sc.xy, sc.z + directionalLightShadows[0].shadowBias));
+        #endif
+        vec3 light = directionalLights[0].color * (max(nl, 0.) * lit + vec3(1.12, 1.06, .62) * opLeafWrap * (.35 + .65 * smoothstep(-1., .6, nl))) + ambientLightColor + PI * mix(uSkyLow, uSkyTop, .5 + .5 * cityN.y);
+        #if defined( USE_LIGHT_PROBES )
+          light += getLightProbeIrradiance(lightProbe, normalize((viewMatrix * vec4(cityN, 0.)).xyz));
+        #endif
+        gl_FragColor = vec4(diffuseColor.rgb * light * RECIPROCAL_PI, diffuseColor.a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        ${HAZE ? '{ vec3 hazeC = vHzC, hazeKeep = vHzK; ' + THREE.ShaderChunk.lite_haze_mix + ' }' : '#include <fog_fragment>'}
+      }
+}`; }
   };
-  far.customProgramCacheKey = () => 'city-far-4' + msaa;
+  far.customProgramCacheKey = () => 'city-far-8' + msaa + LIGHT;
 
   // ── the shadow: the tree's picture from the sun, on a card through the middle of the crown ──
   const dark = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTrees: U.uTrees, uAtlas: U.uAtlas, uForm: U.uForm, uFormTint: U.uFormTint },
@@ -358,7 +420,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     const m = new THREE.Mesh(g, far); m.castShadow = casts; m.receiveShadow = look.RECEIVE_SHADOW && look.IMPOSTOR_SHADOW; m.customDepthMaterial = dark; m.raycast = () => {}; m.name = 'trees ' + c;
     // the trees with a crown of radius >= r come first
     const upTo = (r) => { const rq = Math.max(0, Math.ceil(r / .2)); return rq > 127 ? 0 : (start[c * 128 + 128 - rq] - s) * 6; };
-    m.onBeforeRender = (rn, sc, cam) => { const d = Math.max(1, g.boundingBox.distanceToPoint(v3.setFromMatrixPosition(cam.matrixWorld))); dr.count = upTo(PX[0] * d / (cam.projectionMatrix.elements[5] * U.uTall.value * .5)); };
+    m.onBeforeRender = (rn, sc, cam) => { const d = Math.max(1, g.boundingBox.distanceToPoint(v3.setFromMatrixPosition(cam.matrixWorld))); { const need = PX[0] * d / (cam.projectionMatrix.elements[5] * U.uTall.value * .5); dr.count = upTo(LIGHT ? wideAt(need) : need); } };
     m.onBeforeShadow = (rn, o, cam, scam) => { const t = (scam.right - scam.left) / 4096; dr.count = upTo(t * 1.6); };
     m.onAfterRender = m.onAfterShadow = () => { dr.count = full; };
     farG.add(m); squares.push(m);
@@ -378,7 +440,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     m.fadeAttr.array[j] = fade; const co = m.instanceColor.array; co[j * 3] = co[j * 3 + 1] = co[j * 3 + 2] = shade; if (m.liftAttr) m.liftAttr.array[j] = lf;
   };
   function update(camera) {
-    const t0 = performance.now(); renderer.getDrawingBufferSize(size); U.uTall.value = size.y || 812;
+    const t0 = performance.now(); skyPair(); renderer.getDrawingBufferSize(size); U.uTall.value = size.y || 812;
     camera.updateMatrixWorld(); pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm, camera.coordinateSystem, camera.reversedDepth);
     for (const m of all) m.userData.n = 0;
     const { x: cx, y: cy, z: cz } = camera.position, reach = D2[0] * 1.4 + D2[1], P = frustum.planes; let nN = 0, nM = 0; stats.full = 0;

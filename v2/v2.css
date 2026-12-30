@@ -19,6 +19,10 @@
   --label-ink: #1c1712; --label-halo: rgba(255, 252, 244, .92); --label-home: #7a3a00; --label-size: 12.5px; --label-sub: 10.5px;
 }
 * { box-sizing: border-box; }
+/* a double tap or double click on a name never marks the page's text blue (Simeon, Dec 30); typing fields keep their marks */
+html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input, textarea, select, [contenteditable] { -webkit-user-select: text; user-select: text; }
+button, a, #markers { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #101b23; font-family: var(--font); color: var(--ink); }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 

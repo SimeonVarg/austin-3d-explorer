@@ -197,7 +197,7 @@ export function makePainter({ THREE, renderer, N, LEVELS, arrayTex, packer = () 
     if (!mats) { const old = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), lvl = renderer.getActiveMipmapLevel(); marks.visible = true; renderer.setRenderTarget(rt); mats = [...renderer.compile(scene, cam)]; renderer.setRenderTarget(old, face, lvl); }
     return built = mats.every((m) => { const p = P.get(m).currentProgram; return !p || p.isReady(); });
   }
-  return { U, rt, quad, ready,
+  return { U, rt, quad, ready, add: (o) => { if (o) { scene.add(o); mats = null; built = false; } },
     // done: called when the tile lies in its layer (packed: some pictures later). whole: packed in one go (the camera stands)
     paint(parts, layer, near, done, whole) {
       render(parts, near); const pack = packer(); if (pack) return pack.take(rt.texture, N, N, LEVELS, true, lay(layer), done, { whole }); const src = P.get(rt.texture).__webglTexture, S = renderer.state;

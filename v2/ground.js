@@ -26,7 +26,7 @@ import { installSurface, OP_DECL, OP_MIX } from './opus/surface.js';   // ?opus=
 import { surveyNear, surveyDecl } from './opus/street-base.js';   // ?opus=1 only
 import { hzGround, installHorizon } from './opus/horizon.js';   // ?opus=1 only: the land past the last trees
 
-const params = new URLSearchParams(location.search);
+const params = new URLSearchParams(location.search), LITE = params.get('lite') === '1' && params.get('ownground') !== '0';   // (LITE: the phone's city, on the painted ground)
 const DATA = new URL('./data/aerial/', import.meta.url).href;
 
 // lodHeight: the canvas height in pixels the aerial's detail is chosen for (main.js passes the FULL-resolution height, so the
@@ -246,7 +246,7 @@ vec2 dfgAt1(float v) { float y = clamp(v * 16. - .5, 0., 15.); int i = int(min(y
   // tiles on screen are the instances of one quad: one draw. The layers' mip maps are made here (2 x 2 means of the light, as the
   // GPU made them). A phone keeps the old path until its memory is measured (the array is allocated whole, at the start).
   const gl = renderer.getContext();
-  const ARRAY = !phone && params.get('aerialarray') !== '0' && !!THREE.ExternalTexture && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= CACHE + 16;
+  const ARRAY = (!phone || LITE) && params.get('aerialarray') !== '0' && !!THREE.ExternalTexture && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= CACHE + 16;
   let arr = null;
   // (28 Dec) The survey (opus/surface.js) covers this photograph in the whole mapped city, and past it, from 3.8 km on, the land of opus/horizon.js does (both with a share of exactly 1 in the
   // shader). So in most views nothing of the photograph is seen, and still up to 436 of its pictures were fetched and lay on the card (152 MB). A piece that is covered is drawn as before (its
