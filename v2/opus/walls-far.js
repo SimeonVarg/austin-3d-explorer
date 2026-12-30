@@ -8,7 +8,7 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), lum = (c) => .2126
 // Made once by opus-proof/faults1/boxes (measure.mjs, pack.mjs). ?boxpaint=0: the colours of before. id -> { wall, roof } linear
 const MID = { wall: [.1, .092, .082], roof: [.043, .041, .038] };
 export async function boxPaint(search) {
-  const q = new URLSearchParams(search); if (q.get('opus') !== '1' || q.get('boxpaint') === '0') return null;
+  const q = new URLSearchParams(search); if ((q.get('opus') !== '1' && q.get('lite') !== '1') || q.get('boxpaint') === '0') return null;
   try { const r = await fetch(new URL('./box-paint.bin', import.meta.url)); if (!r.ok) return null; const b = await r.arrayBuffer(), head = new DataView(b).getUint32(0, true), n = head & 0x7fffffff, K = new Uint32Array(b, 4, n), C = new Uint8Array(b, 4 + n * 4, n * 6), at = new Map(); for (let i = 0; i < n; i++) at.set(K[i], i * 6);
     const lin = (i) => [(C[i] / 255) ** 2, (C[i + 1] / 255) ** 2, (C[i + 2] / 255) ** 2];
     const f = (id) => { const s = String(id); let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); const k = at.get(h >>> 0); return k === undefined ? (f.all ? MID : null) : { wall: lin(k), roof: lin(k + 3) }; };
@@ -17,7 +17,7 @@ export async function boxPaint(search) {
 }
 // leave: the caller accepts null for "keep your own colour" (an older city-worker.js does not: it gets a colour for every block)
 export async function farWalls(search, leave = false) {
-  const q = new URLSearchParams(search); if (q.get('opus') !== '1' || q.get('wl') === '0') return null;
+  const q = new URLSearchParams(search); if ((q.get('opus') !== '1' && q.get('lite') !== '1') || q.get('wl') === '0') return null;
   let T; try { T = await (await fetch(new URL('./walls-far.json', import.meta.url))).json(); } catch (e) { T = { by: {}, paint: {} }; }
   const code = new Map(); for (const [k, v] of Object.entries(T.by)) for (const id of v.split(' ')) code.set(id, +k);
   // id, outline, levels, wd (the campus file's surveyed wall colour, or null) -> linear wall colour

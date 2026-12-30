@@ -51,7 +51,7 @@ const { OPUS, LEAF, leafColor, leafShader, crownLift, trunkShader } = await brin
 
 const { sprays, sprayShader, spraysOf, U: SPRAY_LIGHT } = await bring(() => import('./opus/sprays.js'), './opus/sprays.js');
 
-const params = new URLSearchParams(location.search);
+import { TREES as params, SKY, NEAR_LIGHT } from './opus/lite-trees.js'; import { hour as HOUR_NOW } from './opus/hours.js';
 const DATA = new URL('./data/trees-real/', import.meta.url).href;
 
 const { cityTrees } = await bring(() => import('./opus/trees-city.js'), './opus/trees-city.js');   // opus: every tree of the city, its far picture, its shadow
@@ -320,6 +320,33 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
     material.specularColor *= ${L.SPECULAR.toFixed(4)}; material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor); material.specularF90 = ${L.SPECULAR.toFixed(4)};`);
   };
+  // a phone (opus/lite-trees.js): the light of the leaves in short, worked out at the corners of a card: sun, light through the leaves (opus/leaf.js), sky (two colours in place of the
+  // full look into the mirror) and haze. A pixel keeps its leaf picture, one look into the shadow picture and the final colours. All that would come after is cut away.
+  const nearDay = () => NEAR_LIGHT && !(HOUR_NOW.night > .01);   // (after sunset the lamps light the leaves too: there the full light stays)
+  const nearLight = (sh) => {
+    Object.assign(sh.uniforms, SKY); const at = sh.fragmentShader.indexOf('#include <alphahash_fragment>'), haze = THREE.ShaderChunk.lite_haze || '', LP = THREE.ShaderChunk.lights_pars_begin, l0 = LP.indexOf('uniform bool receiveShadow'), l1 = LP.indexOf('vec3 getAmbientLightIrradiance'); if (at < 0 || l0 < 0 || l1 < l0) return;
+    // (only the first lines of three.js's own light text: at night hours.js writes the rooms behind the windows into it, and those need a pixel)
+    const LIGHTS = '\n' + LP.slice(l0, l1) + '\n#if NUM_DIR_LIGHTS > 0\nstruct DirectionalLight { vec3 direction; vec3 color; }; uniform DirectionalLight directionalLights[NUM_DIR_LIGHTS];\n#endif\n';
+    const V = 'varying vec3 vSunL, vSkyL' + (haze ? ', vHzC, vHzK' : '') + ';\n';
+    sh.vertexShader = V + 'uniform vec3 uSkyTop, uSkyLow; uniform float opLeafWrap;\n' + sh.vertexShader.replace('#include <common>', '#include <common>' + LIGHTS).replace('#include <fog_vertex>', `#include <fog_vertex>
+      { vec3 n = normalize(transformedNormal), sunC = directionalLights[0].color, sunD = directionalLights[0].direction; float nl = dot(n, sunD), far = length(mvPosition.xyz), w = opLeafWrap * (.35 + .65 * smoothstep(-1., .6, nl)), glow = max(0., dot(mvPosition.xyz, sunD) / max(far, .01));
+        w *= 1. + (1. - smoothstep(18., 85., far)) * (.8 + 1.7 * glow * glow * glow);
+        vSunL = sunC * max(nl, 0.) * RECIPROCAL_PI; vSkyL = sunC * vec3(1.12, 1.06, .62) * w + ambientLightColor + PI * mix(uSkyLow, uSkyTop, .5 + .5 * inverseTransformDirection(n, viewMatrix).y);
+        #if defined( USE_LIGHT_PROBES )
+          vSkyL += getLightProbeIrradiance(lightProbe, n);
+        #endif
+        vSkyL *= RECIPROCAL_PI;
+        ${haze ? `vec3 hazeW = (vec4(mvPosition.xyz, 0.) * viewMatrix).xyz; ${haze} vHzC = hazeC; vHzK = hazeKeep;` : ''} }`);
+    sh.fragmentShader = V + sh.fragmentShader.slice(0, at) + `
+      { float shade = 1.;
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+          { vec3 q = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w; if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1. && q.z < 1.) shade = texture(directionalShadowMap[0], vec3(q.xy, q.z + directionalLightShadows[0].shadowBias)); }
+        #endif
+        gl_FragColor = vec4(diffuseColor.rgb * (vSunL * shade + vSkyL), diffuseColor.a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        ${haze ? '{ vec3 hazeC = vHzC, hazeKeep = vHzK; ' + THREE.ShaderChunk.lite_haze_mix + ' }' : '#include <fog_fragment>'}
+      } }`; };
   const leafMaterial = (sp, kind, mid = false) => {
     const col = leafTint(sp);
     const m = new THREE.MeshStandardMaterial({ map: (mid ? leafTexesMid : leafTexes)[kind], color: col, vertexColors: true, side: THREE.DoubleSide, alphaTest: L.ALPHA_CUT, alphaToCoverage: msaa, roughness: L.LEAF_ROUGHNESS, metalness: 0 });
@@ -330,9 +357,9 @@ export async function installRealTrees({ THREE, scene, group, redraw, rows, grou
       }
       fadeShader(sh, false, mid ? 'vMapUv * 512.0' : 'vMapUv * 512.0', mid ? [-99, -98] : undefined); specShader(sh); if (OPUS) leafShader(sh, 'instanceMatrix[3].xz'); else leaves(sh);
       // the cards' normals are the crown's own (outward + up): do not flip them on the back face
-      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); if (nearDay()) nearLight(sh);
     };
-    m.customProgramCacheKey = () => 'v2-treecard' + msaa + mid; return m;
+    m.customProgramCacheKey = () => 'v2-treecard' + msaa + mid + nearDay(); return m;
   };
   // one material for near and middle: only uNear differs, so both copies of a tree are lit and drawn by the same words
   const sprayMaterial = (sp, near, crown) => {

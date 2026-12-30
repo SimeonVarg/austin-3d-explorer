@@ -158,14 +158,15 @@ function normalTexture(THREE, size, waves, spreadDeg) {
 export async function installWater({ THREE, scene, camera, renderer, sun, dome, light = () => [1, 1, 1], holdShadows = () => {}, redraw = () => {}, phone = false }) {
   const url = new URL('./data/water/osm_water.json', import.meta.url).href;
   const data = await fetch(url).then((r) => r.json());
-  if (Q.get('north')==='1') {
+  const LITE = Q.get('lite') === '1' && Q.get('ownground') !== '0';      // (the phone's city: Barton Springs had no water)
+  if (Q.get('north')==='1' || LITE) {
     data.features.push({ properties:{ spring:true, area_m2:8804 }, geometry:{
       type:'Polygon', coordinates:[shoreline.map(([x,z])=>toLonLat(x,z))]
     } });
   }
 
   // the lake's outline is cut open below every bridge and boardwalk (OpenStreetMap): there the ground showed as a flat teal strip. The missing water, made by lanes/hours/tools/water_fill.py
-  if (Q.get('opus') === '1' && Q.get('waterfill') !== '0') try { const r = await fetch(new URL('./opus/water-fill.json', import.meta.url)); if (!r.ok) throw Error(r.status);
+  if ((Q.get('opus') === '1' || LITE) && Q.get('waterfill') !== '0') try { const r = await fetch(new URL('./opus/water-fill.json', import.meta.url)); if (!r.ok) throw Error(r.status);
     for (const p of (await r.json()).pieces) { const rings = p.map((a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(toLonLat(a[i], a[i + 1])); o.push(o[0]); return o; }); data.features.push({ properties: { kind: 'water', level: 0, area_m2: 1 }, geometry: { type: 'Polygon', coordinates: rings } }); }
   } catch (e) { console.warn('water below the bridges', e.message); }
 
