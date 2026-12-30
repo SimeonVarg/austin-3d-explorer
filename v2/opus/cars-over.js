@@ -12,7 +12,8 @@ export function installOver({ renderer, scene, camera, flow, cars, lens = null, 
   const state = { on: false, draws: 0, ms: 0, list: '' }, over = new THREE.Scene(), all = [      // each kind joins when its programs are there; until then it stays in the city's picture
     { name: 'cars', root: () => cars.over.group, up: () => cars.state.ready && cars.over.group.children.length > 0, tick: (now) => cars.over.tick(now) },
     { name: 'street', root: () => street.root, up: () => !!street?.root && street.state().ready, tick: (now) => street.update(now) },
-    { name: 'people', root: () => people().root, up: () => !!people?.(), tick: (now) => people().update(now, true) }]; over.matrixWorldAutoUpdate = false;
+    { name: 'people', root: () => people().root, up: () => !!people?.(), tick: (now) => people().update(now, true) },
+    { name: 'mine', root: () => globalThis.__drive.root, up: () => !!globalThis.__drive?.up(), tick: (now) => globalThis.__drive.place(now) }]; over.matrixWorldAutoUpdate = false;
   const U = { tKeyDepth: { value: null }, uRow: { value: new THREE.Vector4() }, uGround: { value: new THREE.Vector3() }, uFull: { value: new THREE.Vector2() }, uFar: { value: 1 }, ovA: { value: new THREE.Matrix4() }, ovB: { value: new THREE.Vector4() } };
   const VS = 'uniform mat4 ovA; uniform vec4 ovB; varying vec3 vOver;\n', FS = `varying vec3 vOver; ${flow.farText}
     void overHide() { if (vOver.z <= 0.) discard; vec2 k = vOver.xy / vOver.z; if (abs(k.x) > 1. || abs(k.y) > 1.) discard; if (vOver.z > far1(k) * 1.015 + .3) discard; }\n`;

@@ -2,16 +2,17 @@
 // Where they stand: opus/cars.bin.gz, made by lanes/cars/build/place.py from the City's 2025 photograph, the paving survey and the
 // road lines (see the notes there). About 6 bytes a car. Nothing here is random at run time: the same car stands in the same stall.
 //
-// Four copies of every car, so a full lot costs little:
+// Five copies of every car, so a full lot costs little:
 //   near   (to ~62 m, at most 26)  the library's street model (10,400 triangles), the same one the old kerb cars use
-//   mid    (to ~150 m)             the library's distant model (310)
+//   good   (to ~130 m, at most 90) the same car with 1,600 triangles, only in view (cars-mid.js; ?carmidgood=0: without it, as before 29 Dec)
+//   mid    (to ~210 m in view, to 150 m all round)  480 triangles (cars-mid.js); without that file the library's distant model (310), to 150 m all round
 //   far    (to ~700 m)             a 34-triangle car made here from the same outline: glass band, sills, bed of a pickup
 //   tiny   (to ~2.6 km)            10 triangles, sinks to nothing over the last fifth
 // They share one paint material and one colour per car, so a change of copy keeps the shape and the colour.
 import * as THREE from 'three';
 import { OPUS } from './grade.js';
-import { readFleet, bodyMaterial, packed } from '../vehicles.js';
-import { readLanes, makeTraffic } from './cars-traffic.js';
+import { readFleet, bodyMaterial, packed, middleCars } from '../vehicles.js';
+import { readLanes, makeTraffic, mine } from './cars-traffic.js';
 import { boatMesh } from './cars-boats.js';
 import { cartShape, cartCell } from './cars-carts.js';
 import { dropBoxes } from './cars-old.js';
@@ -21,7 +22,8 @@ const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.g
 export const CARS = {
   ON: OPUS && q.get('opuscars') !== '0',
   NEAR_M: num('carnear', 62), NEAR_MAX: 26, VIEW: q.get('carview') !== '0',      // the good model only for cars in view (the others: mid). ?carview=0&carnear=42: as before Dec 28
-  MID_M: num('carmid', 150), FAR_M: num('carfar', 700), TINY_M: num('cartiny', 2600),
+  GOOD: q.get('carmidgood') !== '0', GOOD_M: num('cargood', 130), GOOD_MAX: num('cargoodmax', 90), GOOD_LIVE: 60,      // LIVE: the most of the driving ones. With the good copies the mid ones reach to LOW_M in view, and as before to MID_M all round: a quick turn shows the pictures of the sides
+  MID_M: num('carmid', 150), LOW_M: num('carlow', 210), FAR_M: num('carfar', 700), TINY_M: num('cartiny', 2600),
   CELL: 128, TURN: 5, STEP_M: 2.5,           // a new list when the view moved 2.5 m (more when high up) or turned 5 degrees
   SHADOW_M: 420, SHADOW_STEP: 24,
   MOVE: q.get('opustraffic') !== '0', LIVE_M: 190, LIVE_Y: 130,        // with the lens at rest the cars go on driving only this near; further off the clean still wins
@@ -47,13 +49,14 @@ const SHAPE = [
 ];
 const DARK = [.013, .017, .022], TYRE = [.012, .012, .013], SILL = [.030, .031, .033], WORK = [.035, .037, .042];
 
-function farShape(m, tiny) {
+const PANE = [.016, .037, .057];      // the glass of the middle copies, with their mark of .75 (191 of 255): as glossy as theirs, so it does not turn pale grey in the sun where they end
+function farShape(m, tiny, glossy) {
   const s = SHAPE[m], w = HALF[m][1] / 2, P = [], C = [], B = [], N = [];
   // a flat face, corners counter-clockwise from outside; ink null = the car's paint
   const face = (pts, ink, k = 1) => {
     const [a, b, c] = pts, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
-    const put = (p) => { P.push(...p); N.push(n[0] / l, n[1] / l, n[2] / l); C.push(...(ink || [k, k, k])); B.push(ink ? 0 : 1); };
+    const put = (p) => { P.push(...p); N.push(n[0] / l, n[1] / l, n[2] / l); const pane = glossy && ink === DARK; C.push(...(pane ? PANE : ink || [k, k, k])); B.push(pane ? 191 : ink ? 0 : glossy ? 255 : 1); };
     for (let i = 1; i + 1 < pts.length; i++) { put(pts[0]); put(pts[i]); put(pts[i + 1]); }
   };
   const [x0, x1, x2, x3, x4, x5] = s.x, r = w * .84, belt = s.belt, bottom = .20;
@@ -90,7 +93,7 @@ function farShape(m, tiny) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('bodyPanel', new THREE.Uint8BufferAttribute(B, 1));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('bodyPanel', new THREE.Uint8BufferAttribute(B, 1, !!glossy));
   return g;
 }
 
@@ -231,7 +234,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
   const NIGHT = (globalThis.__hours?.hour.night ?? 0) > .01;      // after sunset the sky is the only light: a car gets as much of it as the road below it (open-sky.js), or white cars shine
   const state = { ready: false, cars: 0, near: 0, mid: 0, far: 0, tiny: 0, lists: 0, ms: 0, on: true };
   const last = { p: new THREE.Vector3(1e9, 0, 0), d: new THREE.Vector3(), pr: 0 }, dir = new THREE.Vector3(), cone = new THREE.Vector3();
-  let cells = [], near, mid, far, tiny, contact, caster, carts = null, cartsAt = null, shadowAt = null, moving = null, drive = null, then = 0, lit = 0; const seen = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+  let cells = [], near, good = null, mid, far, tiny, parked = [], queue = null, quota = null, contact, caster, carts = null, cartsAt = null, shadowAt = null, moving = null, drive = null, then = 0, lit = 0; const seen = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   const fetchPacked = async (name) => {
     const r = await fetch(new URL('./' + name, import.meta.url)); if (!r.ok) throw Error(name + ' ' + r.status);
     let b = new Uint8Array(await r.arrayBuffer());
@@ -240,7 +243,8 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
   };
   Promise.all([packed('vehicles.bin.gz'), packed('vehicles.json'), fetchPacked('cars.bin.gz'), CARS.MOVE ? fetchPacked('cars-lanes.bin.gz').catch((e) => { console.warn('Opus traffic', e.message); return null; }) : null]).then(async ([raw, meta, places, roads]) => {
     const geo = readFleet(THREE, raw, meta), paint = carry(bodyMaterial(THREE), 'paint');
-    if (KINDS) for (const m of [1, 4]) { const p = geo[2 * m + 1].attributes.position; const x = geo[2 * m + 1].index.array; for (let i = 0; i < p.count; i++) if (p.getY(i) > SHAPE[m].roof + .02) p.setY(i, p.getY(i) + 8);
+    const more = CARS.GOOD ? await middleCars() : null;      // (asked for together with the 3.4 MB of places; if it is not here soon after them, this visit goes without)
+    if (KINDS) for (const m of [1, 4]) for (const g of more ? [geo[2 * m + 1], more.good[m]] : [geo[2 * m + 1]]) { const p = g.attributes.position; const x = g.index.array; for (let i = 0; i < p.count; i++) if (p.getY(i) > SHAPE[m].roof + .02) p.setY(i, p.getY(i) + 8);
       for (let i = 0; i < x.length; i += 3) for (let k = 0; k < 3; k++) if (p.getY(x[i + k]) > 4 && p.getY(x[i + k]) < 12) for (let j = 0; j < 3; j++) if (p.getY(x[i + j]) < 4) p.setY(x[i + j], p.getY(x[i + j]) + 16); }
     const farPaint = carry(bodyMaterial(THREE), 'paint'); farPaint.side = THREE.FrontSide; farPaint.userData.carFade.value.set(CARS.TINY_M * .8, CARS.TINY_M, 0, 0);
     const glass = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: .198, roughness: .09, transparent: true, depthWrite: false, opacity: .688, forceSinglePass: true });
@@ -248,9 +252,11 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     const shade = carry(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), 'depth');
     const each = (f) => Array.from({ length: 5 }, (_, m) => f(m)), names = meta.models.filter((x) => !x.detail).map((x) => x.name);
     near = each((m) => new Batch(root, geo[2 * m + 1], [paint, glass], names[m] + ' near', CARS.NEAR_MAX));
-    mid = each((m) => new Batch(root, geo[2 * m], paint, names[m] + ' mid', 200));
-    far = each((m) => new Batch(root, farShape(m), farPaint, names[m] + ' far', 1500));
-    tiny = each((m) => new Batch(root, farShape(m, true), farPaint, names[m] + ' tiny', 4000));
+    if (more) { good = each((m) => new Batch(root, more.good[m], paint, names[m] + ' good', CARS.GOOD_MAX)); queue = new more.Queue(); quota = { n: 0, reach: CARS.GOOD_M, count: new Uint16Array(32) }; }
+    const box = (m) => (more ? more.mid[m] : geo[2 * m]); mid = each((m) => new Batch(root, box(m), paint, names[m] + ' mid', 200));
+    far = each((m) => new Batch(root, farShape(m, false, !!more), farPaint, names[m] + ' far', 1500));
+    tiny = each((m) => new Batch(root, farShape(m, true, !!more), farPaint, names[m] + ' tiny', 4000));
+    parked = good ? [near, good, mid, far, tiny] : [near, mid, far, tiny];
     const plane = new THREE.PlaneGeometry(1, 1); plane.rotateX(-Math.PI / 2); plane.deleteAttribute('normal');
     contact = new Batch(root, plane, contactMaterial(), 'Car contact', 4000); contact.mesh.renderOrder = 1.05; contact.mesh.receiveShadow = false;
     // the sun's shadow comes from the closed tiny copies, one list round the camera that changes only every SHADOW_STEP metres (the shadow map
@@ -261,8 +267,9 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     try { roads &&= readLanes(roads); } catch (e) { console.warn('Opus traffic', e.message); roads = null; }
     if (roads) {   // cars that drive: the same shapes and paint in lists of their own, filled anew whenever they move
       drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M), paints: MIX ? looksOf : null }); state.traffic = drive.state;
-      const set = (name, f, room) => each((m) => new Batch(drv, f(m), name === 'near' ? [paint, glass] : name === 'mid' ? paint : farPaint, names[m] + ' driving ' + name, room));
-      moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', (m) => geo[2 * m], 60), far: set('far', (m) => farShape(m), 200), tiny: set('tiny', (m) => farShape(m, true), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
+      const set = (name, f, room) => each((m) => new Batch(drv, f(m), name === 'near' ? [paint, glass] : name === 'mid' || name === 'good' ? paint : farPaint, names[m] + ' driving ' + name, room));
+      moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', box, 60), far: set('far', (m) => farShape(m, false, !!more), 200), tiny: set('tiny', (m) => farShape(m, true, !!more), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
+      if (good) moving.good = set('good', (m) => more.good[m], CARS.GOOD_LIVE); moving.all = good ? [moving.near, moving.good, moving.mid, moving.far, moving.tiny] : [moving.near, moving.mid, moving.far, moving.tiny];
       moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
     }
     ({ cells, cars: state.cars } = await readPlaces(places)); state.ready = true; redraw();
@@ -279,23 +286,25 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     last.p.copy(p); last.d.copy(dir); last.pr = wide;
     const ox = Math.round(p.x / 64) * 64, oz = Math.round(p.z / 64) * 64, half = CARS.CELL * .7072, cs = Math.cos(Math.min(1.55, wide)), sn = Math.sin(Math.min(1.55, wide)), close = [], reach = (CARS.TINY_M + half) ** 2;
     root.position.set(ox, 0, oz); root.updateMatrixWorld(true);
-    for (const list of [near, mid, far, tiny]) for (const b of list) b.n = 0; contact.n = 0; state.near = state.mid = state.far = state.tiny = 0;
+    for (const list of parked) for (const b of list) b.n = 0; contact.n = 0; state.near = state.mid = state.far = state.tiny = 0; const G2 = good ? CARS.GOOD_M ** 2 : 0, ends = good ? CARS.LOW_M : CARS.MID_M; if (good) queue.n = 0;
     for (const c of cells) {
       const dx = c.cx - p.x, dz = c.cz - p.z, dy = c.y - p.y, dd = dx * dx + dy * dy + dz * dz; if (dd > reach || c.n === 0) continue; const d = Math.sqrt(dd);
       if (d > half * 1.3) { const along = dx * dir.x + dy * dir.y + dz * dir.z, off = Math.sqrt(Math.max(0, d * d - along * along)); if (off * cs - along * sn > half + 14 + step) continue; }   // outside the view's cone, also when the lens has gone one step on
       const low = d - half, high = d + half; inFrame(c, ox, oz);
       if (low > CARS.FAR_M) { for (let m = 0; m < 5; m++) tiny[m].add(c, c.from[m], c.from[m + 1]); state.tiny += c.n; continue; }
       contact.add(c, 0, c.n, c.size32);
-      if (low > CARS.MID_M && high < CARS.FAR_M) { for (let m = 0; m < 5; m++) far[m].add(c, c.from[m], c.from[m + 1]); state.far += c.n; continue; }
-      const A = c.at, vx = c.x - p.x, vz = c.z - p.z, N2 = CARS.NEAR_M ** 2, M2 = CARS.MID_M ** 2, F2 = CARS.FAR_M ** 2;
+      if (low > ends && high < CARS.FAR_M) { for (let m = 0; m < 5; m++) far[m].add(c, c.from[m], c.from[m + 1]); state.far += c.n; continue; }
+      const A = c.at, vx = c.x - p.x, vz = c.z - p.z, N2 = CARS.NEAR_M ** 2, M2 = ends ** 2, B2 = CARS.MID_M ** 2, F2 = CARS.FAR_M ** 2;
       for (let m = 0; m < 5; m++) for (let i = c.from[m]; i < c.from[m + 1]; i++) {
         const ex = vx + A[i * 4], ez = vz + A[i * 4 + 1], e = ex * ex + ez * ez + dy * dy;
         if (e < N2 && inView(ex, dy, ez, e, cs, sn, 4 + step)) close.push([e, c, m, i]);
-        else if (e < M2) { mid[m].car(c, i); state.mid++; } else if (e < F2) { far[m].car(c, i); state.far++; } else { tiny[m].car(c, i); state.tiny++; }
+        else if (e < G2 && inView(ex, dy, ez, e, cs, sn, 4 + step) && queue.put(e, c, m, i));
+        else if (e < M2 && (e < B2 || inView(ex, dy, ez, e, cs, sn, 4 + step))) { mid[m].car(c, i); state.mid++; } else if (e < F2) { far[m].car(c, i); state.far++; } else { tiny[m].car(c, i); state.tiny++; }
       }
     }
-    close.sort((a, b) => a[0] - b[0]).forEach(([, c, m, i], k) => { if (k < CARS.NEAR_MAX) { near[m].car(c, i); state.near++; } else { mid[m].car(c, i); state.mid++; } });
-    for (const list of [near, mid, far, tiny]) for (const b of list) b.put();
+    close.sort((a, b) => a[0] - b[0]).forEach(([e, c, m, i], k) => { if (k < CARS.NEAR_MAX) { near[m].car(c, i); state.near++; } else if (!good || !queue.put(e, c, m, i)) { mid[m].car(c, i); state.mid++; } });
+    if (good) { state.good = queue.share(good, mid, CARS.GOOD_MAX, G2); state.goodWant = queue.n; state.mid += queue.n - state.good; }
+    for (const list of parked) for (const b of list) b.put();
     if (carts) { carts.n = 0; if (Math.hypot(cartsAt.x - p.x, cartsAt.z - p.z, p.y) < 1400) { inFrame(cartsAt, ox, oz); carts.add(cartsAt, 0, cartsAt.n); contact.add(cartsAt, 0, cartsAt.n, cartsAt.size32); } carts.put(); }
     contact.put();
     if (!shadowAt || Math.hypot(shadowAt.x - p.x, shadowAt.z - p.z) > CARS.SHADOW_STEP || shadowAt.ox !== ox || shadowAt.oz !== oz || force) {
@@ -318,21 +327,23 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     if (!force && still && !dusk && (!live || gap < .03)) return false; if (!force && !still && !did && p.y > 110 && gap < .06) return false;      // from high up every second or third picture is enough
     lit = Math.round(night * 50);
     then = now; seen.p.copy(p); seen.q.copy(camera.quaternion); if (!slow.matches) drive.step(gap);
-    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
+    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const list of moving.all) for (const b of list) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
     camera.getWorldDirection(dir); const wide = Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + .03); cone.set(Math.cos(wide), Math.sin(wide), 0);
+    if (quota) { let sum = 0, k = 0; while (k < 32 && sum + quota.count[k] <= CARS.GOOD_LIVE) sum += quota.count[k++]; quota.reach = CARS.GOOD_M * k / 32; quota.count.fill(0); quota.n = 0; }      // how far the good copies went round in the last picture
     drive.show((x, y, z, a, h, d, v) => {
-      const m = modelOf(h), c = moving.ink[inkOf(h)];
+      const own = h < 0, m = own ? 1 : modelOf(h), c = own ? mine.ink : moving.ink[inkOf(h)];
       one.at[0] = x; one.at[1] = z; one.at[2] = y; one.at[3] = a; one.ink[0] = c[0]; one.ink[1] = c[1]; one.ink[2] = c[2]; one.ink[3] = h * 977 % 1 * 255;
-      (d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX && inView(x - camera.position.x, y - camera.position.y, z - camera.position.z, d * d, cone.x, cone.y, 4) ? moving.near : d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
+      const vis = d < (quota ? CARS.LOW_M : CARS.NEAR_M) && inView(x - camera.position.x, y - camera.position.y, z - camera.position.z, d * d, cone.x, cone.y, 4);
+      (vis && d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX ? moving.near : vis && quota && d < CARS.GOOD_M && (quota.count[d / CARS.GOOD_M * 32 | 0]++, d < quota.reach && quota.n < CARS.GOOD_LIVE && ++quota.n) ? moving.good : vis || d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }
       if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
-    for (const k of ['near', 'mid', 'far', 'tiny']) for (const b of moving[k]) b.put(); moving.contact.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
+    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
   }
   const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };
   const api = {
     over,
-    state, root,
+    state, root, get cells() { return cells; }, get traffic() { return drive; },      // (the last two: drive-world.js)
     update(now = performance.now()) { if (!state.ready || !state.on) return false; const boxes = dropBoxes(scene, now, state), did = lists(false), went = road(now, did); if (did && boats) { const b = boats.geometry.boundingSphere; boats.visible = state.on && camera.position.distanceTo(b.center) < b.radius + 1100; } return did || went || boxes; },
     set(v) { if (v != null) { state.on = !!v; root.visible = state.on; if (!over.on) drv.visible = state.on; if (boats) boats.visible = state.on; if (sun) sun.shadow.needsUpdate = true; redraw(); } return { ...state }; },
   };

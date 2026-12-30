@@ -96,6 +96,7 @@ export async function streetMarksNear() {
   const f = STREET ? await loadMarks() : null; if (!f) return null; const white = [], yellow = [];
   for (const k in f.at) { const [i, j] = k.split('_').map(Number), [from, count] = f.at[k];
     for (let a = 0; a < count; a++) { const o = (from + a) * 12, x = i * T - 256 + f.dv.getUint16(o, true) / 32, z = j * T - 256 + f.dv.getUint16(o + 2, true) / 32;
+      if (f.dv.getUint8(o + 10) === 14) continue;    // aerial stencil proxies have vector counterparts in street_near.js
       if (Math.floor(x / T) !== i || Math.floor(z / T) !== j) continue;                    // a mark on a border is in both cells
       (f.dv.getUint8(o + 11) ? yellow : white).push([x, z, f.dv.getUint16(o + 4, true) / 1e4, f.dv.getUint16(o + 6, true) / 16, f.dv.getUint16(o + 8, true) / 64]); } }
   return { white, yellow };
@@ -170,15 +171,19 @@ varying vec4 vDeck; uniform float groundDay;${NOISE}${ASPHALT_FN}`).replace('#in
   return m;
 }
 
-function material(THREE, hooks) {
+// One R8 field per resident road tile. Neutral grey away from pavement. The field
+// follows the car lanes and curb survey, independently of the street grid.
+function material(THREE, hooks, track = null) {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .93, metalness: 0, transparent: true, depthWrite: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
+    if (track) sh.uniforms.sTrack = { value: track };
     if (WEAR) { sh.uniforms.tTone = tone.map; sh.uniforms.toneBox = tone.box; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aK; attribute vec3 aD; varying vec3 vSW; varying vec3 vSD; varying float vSK;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSW = (modelMatrix * vec4(position, 1.)).xyz; vSD = aD; vSK = aK;');
     const v = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(',')})`;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vSW; varying vec3 vSD; varying float vSK; ${WEAR ? 'uniform sampler2D tTone; uniform vec4 toneBox;' : ''}${NOISE}${ASPHALT_FN}
+${track ? 'uniform sampler2D sTrack;' : ''}
 float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec2 p = vSW.xz; float mpp = max(length(dFdx(p)), length(dFdy(p))), d = distance(cameraPosition, vSW);
@@ -187,6 +192,13 @@ float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fra
   float grit = .5 + ((sN(pr * 47.) - .5) * .62 + (sN(p * 83. + 5.) - .5) * .5) * (1. - smoothstep(.008, .03, mpp)) + (sN(pr * 9.3) - .5) * .22 * (1. - smoothstep(.05, .18, mpp));
   if (vSK < .5) {                                                     // asphalt: worn wheel tracks, patches, sealed cracks, aggregate
     col = sAsphalt(p, mpp)${WEAR ? ' * mix(.90, 1.22, clamp(textureLod(tTone, (p - toneBox.xy) * toneBox.zw, 0.).r * 2.2, 0., 1.))' : ''}; sRough = .94;
+    ${track ? `
+    // The map is local to this tile. Fade the fine detail as the asphalt gives way to the ground.
+    vec2 trackUV = (p - vSD.xy) / 512.;
+    float path = texture2D(sTrack, trackUV).r - .50196;
+    float polish = (1. - smoothstep(.42, 1.7, mpp)) * (.77 + .50 * mid);
+    col *= 1. + path * polish * 1.12;
+    sRough -= max(0., path) * polish * .74;` : ''}
   } else {
     float j1 = 0., tone = 1., dirt = .86 + .14 * big + .14 * mid + .08 * fine;
     if (vSK < 1.5) {                                                  // sidewalk slabs: 1.52 m squares, their own age, tooled joints
@@ -210,7 +222,7 @@ float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fra
   diffuseColor.rgb *= col; diffuseColor.a *= 1. - smoothstep(${LOOK.FADE[0]}., ${LOOK.FADE[1]}., d); if (diffuseColor.a < .01) discard;
 }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = sRough;');
   };
-  m.customProgramCacheKey = () => 'opus-street-base-5' + WEAR;
+  m.customProgramCacheKey = () => 'opus-street-base-5' + WEAR + (track ? '-tread1' : '');
   for (const h of hooks) if (h) h(m);
   return m;
 }
@@ -236,7 +248,7 @@ async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a bloc
     let f; try { f = THREE.ShapeUtils.triangulateShape(outer, holes); } catch { return; } const all = outer.concat(...holes), v = B.p.length / 3;
     for (const a of all) { B.p.push(a.x, y, a.y); B.n.push(0, 1, 0); B.k.push(k); B.d.push(...d); }
     for (const c of f) { const [a, b, e] = [all[c[0]], all[c[1]], all[c[2]]], cw = (b.x - a.x) * (e.y - a.y) - (b.y - a.y) * (e.x - a.x) > 0; B.x.push(v + c[0], v + (cw ? c[2] : c[1]), v + (cw ? c[1] : c[2])); } };
-  for (let a = 0; a < nr; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true); o += 2; const r = []; for (let b = 0; b < n; b++) r.push(ring()); flat(road, r, -DROP, 0, [1, 0, 0]); }
+  for (let a = 0; a < nr; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true); o += 2; const r = []; for (let b = 0; b < n; b++) r.push(ring()); flat(road, r, -DROP, 0, [ox, oz, 0]); }
   for (let a = 0; a < nw; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true), t = dv.getFloat32(o + 2, true), ph = dv.getFloat32(o + 6, true); o += 10; const r = []; for (let b = 0; b < n; b++) r.push(ring());
     const c = Math.cos(t), s = Math.sin(t); flat(stone, r, 0, 1, [c, s, ph + (-s * ox + c * oz)]); }
   for (let a = 0; a < nk; a++) { { const w = globalThis.__rest?.(); if (w) await w; } 
@@ -286,6 +298,25 @@ export function installStreetBase({ THREE, scene, camera, redraw, hooks = [] }) 
   const mat = material(THREE, hooks), cells = new Map(); let index = null, blob = null, busy = 0, last = '';
   fetch(DIR + 'street-base.bin').then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); }).then((b) => { const n = new DataView(b).getUint32(0, true); index = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); blob = new Uint8Array(b, 4 + n); last = ''; redraw(); }).catch((e) => console.warn('[opus street]', e.message));
   const unzip = async (u) => new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  // Download once. Only inflate the handful of visible cells. Missing data uses the normal asphalt.
+  const tread = WEAR && q.get('tread') !== '0' ? fetch(DIR + 'street-wear.bin').then(async r => {
+    if (!r.ok) return null;
+    const b = await r.arrayBuffer(), n = new DataView(b).getUint32(0, true);
+    return { at: JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), data: new Uint8Array(b, n + 4) };
+  }).catch(() => null) : null;
+  async function roadMaterial(k) {
+    const file = await tread, row = file?.at[k];
+    if (!row) return mat;
+    const [off, len] = row;
+    const pixels = new Uint8Array(await unzip(file.data.subarray(off, off + len)));
+    if (pixels.length !== 1024 * 1024) return mat;
+    const field = new THREE.DataTexture(pixels, 1024, 1024, THREE.RedFormat);
+    field.magFilter = THREE.LinearFilter; field.minFilter = THREE.LinearMipmapLinearFilter;
+    field.generateMipmaps = true; field.needsUpdate = true;
+    const roadMat = material(THREE, hooks, field);
+    roadMat.addEventListener('dispose', () => field.dispose());
+    return roadMat;
+  }
   function update() {
     const c = camera.position, on = c.y < LOOK.TOP; group.visible = on; if (shared && index) { const r = on ? [LOOK.FADE[1], LOOK.FADE[1] + 40] : [-2, -1]; paintRange.value = r; laneRange.value = r; } if (!on || !index) return;
     const key = Math.round(c.x / 12) + ',' + Math.round(c.z / 12); if (key === last && !busy) return; last = key;
@@ -293,9 +324,11 @@ export function installStreetBase({ THREE, scene, camera, redraw, hooks = [] }) 
     for (let i = Math.floor((c.x - LOOK.REACH) / T); i <= Math.floor((c.x + LOOK.REACH) / T); i++) for (let j = Math.floor((c.z - LOOK.REACH) / T); j <= Math.floor((c.z + LOOK.REACH) / T); j++) {
       const k = i + '_' + j, at = index[k]; if (!at) continue; let s = cells.get(k); if (s) { s.seen = true; continue; }
       if (busy > 1) continue; busy++; s = { seen: true, m: [] }; cells.set(k, s);
-      unzip(blob.subarray(at[0], at[0] + at[1])).then(async (b) => { const g = await parse(THREE, b, i, j); g.forEach((q, n) => { if (!q) return; const m = new THREE.Mesh(q, mat); m.name = n ? 'opus stone' : 'opus road'; m.renderOrder = n ? .972 : .9; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); s.m.push(m); }); }).catch((e) => console.warn('[opus street]', k, e.message)).finally(() => { busy--; last = ''; redraw(); });
+      unzip(blob.subarray(at[0], at[0] + at[1])).then(async (b) => { const g = await parse(THREE, b, i, j);
+        const roadMat = g[0] && tread ? await roadMaterial(k).catch(() => mat) : mat;
+        g.forEach((q, n) => { if (!q) return; const m = new THREE.Mesh(q, n ? mat : roadMat); m.name = n ? 'opus stone' : 'opus road'; m.renderOrder = n ? .972 : .9; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); s.m.push(m); }); }).catch((e) => console.warn('[opus street]', k, e.message)).finally(() => { busy--; last = ''; redraw(); });
     }
-    for (const [k, s] of cells) { for (const m of s.m) m.visible = s.seen; if (!s.seen && cells.size > 9 && s.m.length) { for (const m of s.m) { group.remove(m); m.geometry.dispose(); } cells.delete(k); } }
+    for (const [k, s] of cells) { for (const m of s.m) m.visible = s.seen; if (!s.seen && cells.size > 9 && s.m.length) { for (const m of s.m) { group.remove(m); m.geometry.dispose(); if (m.material !== mat) m.material.dispose(); } cells.delete(k); } }
   }
   const prev = scene.onBeforeRender; scene.onBeforeRender = function (r, s, cam, target) { prev.call(this, r, s, cam, target); if (!target && cam === camera) update(); };
   return { group, stats: () => ({ tiles: cells.size, busy }) };

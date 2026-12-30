@@ -119,9 +119,13 @@ const MARK_FS = `
     T = rect.w; vec2 q = vP, h = vB.xy * .5; int ty = int(vB.z + .5), c = int(vB.w + .5);
     vec3 white = vec3(.36, .36, .34), yellow = vec3(.36, .225, .030), col = white; float a = 0.;
     float wear = .60 + .40 * smoothstep(.25, .7, opN(vW / 1.9)) ;
-    if (ty == 0 || ty == 1 || ty == 12) {
+    if (ty == 0 || ty == 1 || ty == 12 || ty == 14) {
       a = ed(h.y - abs(q.y)); if (ty == 12) a = bar(abs(q.y) - .16, .11);
-      a *= ed(h.x - abs(q.x)); if (ty == 1) a *= rep(q.x, 12.2, 3.05); col = c == 1 ? yellow : c == 2 ? vec3(.118, .112, .100) : white; a *= c == 2 ? 1. : wear * .92;
+      a *= ed(h.x - abs(q.x)); 
+      // Outside the surveyed core the source repeats the same dash at the centre
+      // of every chord. Give each stripe a stable phase from its lateral position.
+      if (ty == 1) a *= rep(q.x + (vB.w - float(c)) * 12.2, 12.2, 3.05);
+      col = c == 1 ? yellow : c == 2 ? vec3(.118, .112, .100) : c == 3 ? vec3(.021, .057, .034) : white; a *= c == 2 ? 1. : wear * .92;
     } else if (ty == 2) { a = rep(q.x + h.x, 2.65, .11) * ed(h.y - abs(q.y)) * ed(h.x + .06 - abs(q.x)); if (c == 1) a = max(a, bar(q.y - h.y, .11) * ed(h.x - abs(q.x))); a *= wear * .86;
       // oil and tyre wear in the stalls, so a lot is never one flat grey
       float k = (1. - smoothstep(.2, 1., abs(fract((q.x + h.x) / 2.65) - .5) * 2.)) * box(q, h - vec2(.1, .9)) * (.35 + .65 * opH(vec2(floor((q.x + h.x) / 2.65), floor(vW.y / 40.)))) * .20;
@@ -209,7 +213,13 @@ export function makePainter({ THREE, renderer, N, LEVELS, arrayTex, packer = () 
     geometry(dv, from, count, x0, z0) {
       if (!count) return null; const A = new Float32Array(count * 4), B = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) { const o = from + i * 12; A[i * 4] = x0 - 256 + dv.getUint16(o, true) / 32; A[i * 4 + 1] = z0 - 256 + dv.getUint16(o + 2, true) / 32; A[i * 4 + 2] = dv.getUint16(o + 4, true) / 10000;
-        B[i * 4] = dv.getUint16(o + 6, true) / 16; B[i * 4 + 1] = dv.getUint16(o + 8, true) / 64; B[i * 4 + 2] = dv.getUint8(o + 10); B[i * 4 + 3] = dv.getUint8(o + 11); }
+        B[i * 4] = dv.getUint16(o + 6, true) / 16; B[i * 4 + 1] = dv.getUint16(o + 8, true) / 64; B[i * 4 + 2] = dv.getUint8(o + 10); B[i * 4 + 3] = dv.getUint8(o + 11);
+        if (B[i * 4 + 2] === 1) {
+          const a = A[i * 4 + 2], lateral = A[i * 4 + 1] * Math.cos(a) - A[i * 4] * Math.sin(a);
+          const phase = lateral / 9.7;
+          B[i * 4 + 3] += (phase - Math.round(phase)) * .94;
+        }
+      }
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', quad.clone()); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = count;
       g.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(B, 4)); return g; } };
 }

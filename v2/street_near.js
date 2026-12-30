@@ -207,6 +207,8 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   };
   async function build() {
     const step = async () => { const w = rest(); if (w) await w; };
+    const inkReady = STREET && !phone && params.get('streetink') !== '0'
+      ? fetch(new URL('./opus/street-ink.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null) : null;
     const paintReady=streetArt ? fetch(new URL('./north/west-mall.json',import.meta.url))
       .then(res=>res.ok?res.json():null).catch(()=>null) : null;
     const useSurface = params.get('surface') !== '0';
@@ -342,6 +344,27 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       const pts = []; for (let i = 2; i + 2 < f.length; i += 3) pts.push([f[i], f[i + 1], f[i + 2]]);
       if (pts.length >= 2) stripVar(FRONT[f[0]] || 'paving', pts, f[1], f[0] === 3 ? N.ASPHALT_Y_M : H - 0.004);
     }
+    // City of Austin pavement inventory. Pre-clipped against curbs, stops and the current lane plan.
+    // Local +X is forward and +Z is the driver's right. Batch into the existing 250 m street
+    // meshes so each arrow, word or bike doesn't need a draw call or an additional shader.
+    const ink = await inkReady;
+    if (ink?.stencils) {
+      let count = 0;
+      for (const [name, x, z, theta] of ink.marks) {
+        if (!(count++ & 31)) await step();
+        const [points, faces] = ink.stencils[name], green = name === 'pad' || name === 'box';
+        const B = buf(green ? 'bikeGreen' : name.startsWith('gold') ? 'yellow' : 'white', x, z);
+        const start = B.pos.length / 3, c = Math.cos(theta), s = Math.sin(theta);
+        const y = N.PAINT_Y_M + (green ? -.002 : .002);
+        for (let i = 0; i < points.length; i += 2) {
+          const a = points[i], b = points[i + 1];
+          B.pos.push(x + a*c - b*s, y, z + a*s + b*c);
+          B.nrm.push(0, 1, 0); B.s.push(0);
+        }
+        for (const i of faces) B.idx.push(start + i);
+      }
+      stats.surveyMarks = count;
+    }
     // lane lines (dashed: only the painted pieces)
     const painted = [];   // ?opus=1: the same pieces for the ground's far picture
     let turn = 0;   // (a row is a few strokes: 32 of them in one step. Each step waits in line with all other jobs of the city)
@@ -354,15 +377,17 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       let s = s0;
       for (let i = 0; i < pts.length - 1; i++) {
         const p = pts[i], q = pts[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
-        let t = 0;
-        while (t < L) {
-          const ph = ((s + t - phase) % per + per) % per;
-          if (ph < on) {
-            const len = Math.min(on - ph, L - t), a = t / L, b = (t + len) / L;
-            strip(kind, [[p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a], [p[0] + (q[0] - p[0]) * b, p[1] + (q[1] - p[1]) * b]], -N.LANE_W_M / 2, N.LANE_W_M / 2, N.PAINT_Y_M);
-            if (STREET) painted.push([colour ? 1 : 0, p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a, p[0] + (q[0] - p[0]) * b, p[1] + (q[1] - p[1]) * b]);
-            t += len + 1e-3;
-          } else t += per - ph;
+        const first = Math.floor((s - phase) / per);
+        const last = Math.floor((s + L - phase) / per);
+        for (let dash = first; dash <= last; dash++) {
+          const start = phase + dash * per - s;
+          const lo = Math.max(0, start), hi = Math.min(L, start + on);
+          if (hi - lo < .005) continue;
+          const a = lo / L, b = hi / L;
+          const A = [p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a];
+          const B = [p[0] + (q[0] - p[0]) * b, p[1] + (q[1] - p[1]) * b];
+          strip(kind, [A, B], -N.LANE_W_M / 2, N.LANE_W_M / 2, N.PAINT_Y_M);
+          if (STREET) painted.push([colour ? 1 : 0, ...A, ...B]);
         }
         s += L;
       }
@@ -409,7 +434,8 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       mats.loam=nearMaterial('#37271e',{grain:.41,opaqueDepth:true});
       mats.basin=nearMaterial('#292826',{grain:.09,roughness:.67,opaqueDepth:true});
     }
-    const ORDER = { basin:.981, loam:.98, orange:.943, outline:.943, boards:.976, patio:.977, laneSurface:.917, drive:.918, asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
+    if (ink?.stencils) mats.bikeGreen = nearMaterial('#324038', { stripe: true, shared: true });      // worn green: the City's air photo has small pads at 1.22 / 1.58 / 1.27 (red, green, blue) times the road beside them; the far twin in opus/ground-paint.js is stronger, it is drawn half through
+    const ORDER = { bikeGreen:.948, basin:.981, loam:.98, orange:.943, outline:.943, boards:.976, patio:.977, laneSurface:.917, drive:.918, asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
     let draws = 0, tris = 0; turn = 0;
     for (const b of buckets.values()) for (const [kind, B] of Object.entries(b)) {
       if (!B.idx.length || (STREET && REPLACED.has(kind))) continue;

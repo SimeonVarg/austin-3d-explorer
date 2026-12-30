@@ -368,10 +368,10 @@ export function install(I) {
 
   function project(camera, R) { R.turn = (R.turn | 0) + 1   // (three.js fills the same list again for the next picture of this scene: flow.js looks at the number before each part of a picture that it holds)
     list(); remask(); colours(); const mirror = camera.userData.waterMirror === true; ONE.open((mirror ? 'mirror ' : 'city ') + colorSpace + tone, R, mirror)
-    const rs = I.renderState(), S = I.screen.elements, cm = camera.layers.mask, sort = renderer.sortObjects, eye = camera.matrixWorld.elements, ex = eye[12], ey = eye[13], ez = eye[14]; planes(I.frustum)
+    const rs = I.renderState(), S = I.screen.elements, cm = camera.layers.mask, sort = renderer.sortObjects, eye = camera.matrixWorld.elements, ex = eye[12], ey = eye[13], ez = eye[14]; planes(I.frustum); const veil = speed.veil && !mirror ? speed.veil(camera) : null   // (while somebody drives, drive-veil.js: what stands wholly behind the houses beside the street is left out)
     for (let i = 0; i < N;) { if (hide[i] === 1) { i = end[i]; continue }
       const k = kind[i], p = par[i]; let go = p < 0 ? 0 : order[p]; if (k !== PLAIN && (mask[i] & cm) !== 0) {
-        if (k === DRAWN) { if (cull[i] === 0 || inside(i)) { const x0 = wx[i], y0 = wy[i], z0 = wz[i], far = Math.sqrt((x0 - ex) * (x0 - ex) + (y0 - ey) * (y0 - ey) + (z0 - ez) * (z0 - ez)), z = sort ? S[2] * x0 + S[6] * y0 + S[10] * z0 + S[14] : 0
+        if (k === DRAWN) { if (cull[i] === 0 || inside(i) && (veil === null || !veil(flat[i]))) { const x0 = wx[i], y0 = wy[i], z0 = wz[i], far = Math.sqrt((x0 - ex) * (x0 - ex) + (y0 - ey) * (y0 - ey) + (z0 - ez) * (z0 - ez)), z = sort ? S[2] * x0 + S[6] * y0 + S[10] * z0 + S[14] : 0
           if (jn[i] < 0) jn[i] = ONE.enter(flat[i]); let how = jn[i] > 0 && go === 0 ? ONE.take(jn[i], far) : 0; if (how < 0) { jn[i] = ONE.enter(flat[i]); how = jn[i] > 0 ? ONE.take(jn[i], far) : 0 }
           if (how !== 1 && how !== 3) { const o = flat[i], x = xs[i], g = o.geometry, m = o.material; if (how === 0 && !same(o, g, x)) upload(o, x)
             if (Array.isArray(m)) { const G = g.groups; for (let j = 0; j < G.length; j++) { const mm = m[G[j].materialIndex]; if (mm && mm.visible) { const it = R.push(o, g, mm, go, z, G[j], camera); it.far = far; it.one = 0 } } } else if (m.visible) { const it = R.push(o, g, m, go, z, null, camera); it.far = far; it.one = how === 2 ? jn[i] : 0 } } } }

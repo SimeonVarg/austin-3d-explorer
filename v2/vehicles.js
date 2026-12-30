@@ -4,6 +4,13 @@ import {beds,planted,omit} from './tree-wells.js';
 // The original meshes remain available when the preview is off or unavailable.
 import {streetMirror} from './street-mirror.js';
 
+// The middle copies (opus/cars-mid.js) for the cars here, in flow.js and in opus/cars.js. No fixed import: if that file is missing, broken or late,
+// each of them gets null and keeps the old box, and the city opens all the same. Without ?opus=1, or with ?carmidgood=0, it is not asked for.
+const asked=new URLSearchParams(location.search),GOOD_M=+asked.get('cargood')||130;
+const middle=asked.get('opus')==='1'&&asked.get('carmidgood')!=='0'?import('./opus/cars-mid.js').then(m=>{m.askMiddle();return m;})
+  .catch(e=>{console.info('Opus cars: no middle copies',e.message);return null;}):null;
+const middleCars=async(wait=1500)=>middle&&Promise.race([middle.then(m=>m&&m.middleCars(wait)),new Promise(r=>setTimeout(r,wait,null))]);
+
 function readFleet(T,raw,meta) {
   if(raw.byteLength!==meta.size||meta.models.length!==10)throw Error('vehicle library length');
   const far=new URLSearchParams(location.search).get('carbox')==='0'?{}:{tint:.28,glass:.28,rim:.10,red:.30};     // the distant model has no glass material, no spokes and no lamp glass: these three stand for them. ?carbox=0: as before
@@ -122,7 +129,7 @@ export function installVehicles({THREE:T,scene,camera,show,redraw}){
   root.name='Curb and forecourt';root.visible=false;scene.add(root);
   const snapshot=new WeakMap(),batches=[];
   const state={ready:false,enabled:show,failed:false,live:0,near:0,vehicles:0,detailChanges:0};
-  let cells=[],contact=null,enabled=show,dirty=true,tiles;
+  let cells=[],contact=null,enabled=show,dirty=true,tiles,good=null;const seen={x:1e9,y:0,z:0};
   function hide(obj,on) {
     if(!obj)return;
     if(on) {
@@ -139,31 +146,36 @@ export function installVehicles({THREE:T,scene,camera,show,redraw}){
     if(!source||!state.ready)return;
     tiles=source;
     const {x,z,y}=camera.position;
-    let changed=dirty;
+    let changed=dirty,shades=dirty;
     dirty=false;
+    // the good copies are chosen anew after 4 m, not in every picture: each choice fills all lists again
+    const step=good!==null&&(dirty||(x-seen.x)**2+(y-seen.y)**2+(z-seen.z)**2>16);if(step){seen.x=x;seen.y=y;seen.z=z;}
     for(const cell of cells){
       const entry=source.tiles.get(cell.id);
       const next=enabled&&entry?.full?.visible&&entry.full.parent&&entry.def.tris[0]===250*cell.n?entry.full:null;
-      if(next!==cell.current){
-        hide(cell.current,false);hide(next,true);cell.current=next;changed=true;
+      const fresh=next!==cell.current;      // (its tile has just come)
+      if(fresh){
+        hide(cell.current,false);hide(next,true);cell.current=next;changed=shades=true;
       }
       if(!next)continue;
       for(const p of cell.rows){
         const d=(p.x-x)**2+(p.z-z)**2+y*y;
         const near=d<(p.near?58:50)**2;
-        if(near!==p.near){p.near=near;changed=true;state.detailChanges++;}
+        if(near!==p.near){p.near=near;changed=shades=true;state.detailChanges++;}
+        if(step||fresh&&good!==null){const fine=d<(GOOD_M+(p.good?4:-4))**2;if(fine!==p.good){p.good=fine;changed=true;}}
       }
     }
     if(!changed)return;
     root.visible=enabled&&source.group.visible;
     for(const m of batches)m.count=0;
+    if(good!==null)for(const m of good)m.count=0;
     contact.count=0;
     state.live=state.vehicles=state.near=0;
     for(const cell of cells)if(cell.current){
       state.live++;
       for(const p of cell.rows){
         if(p.omit)continue;
-        const target=batches[2*p.model+Number(p.near)];
+        const target=good!==null&&p.good&&!p.near?good[p.model]:batches[2*p.model+Number(p.near)];
         target.setMatrixAt(target.count,p.pose);
         const c=p.color;
         target.geometry.attributes.pigment.setXYZ(target.count,c.r,c.g,c.b);
@@ -179,11 +191,12 @@ export function installVehicles({THREE:T,scene,camera,show,redraw}){
         a.clearUpdateRanges();a.addUpdateRange(0,m.count*a.itemSize);a.needsUpdate=true;
       }
     }
-    redraw();
+    if(shades)redraw();      // (only good copies changed: the view moved, so a picture comes anyway, and the shadows stay)
   }
   const gone=new URLSearchParams(location.search).get('opus')==='1'?fetch(new URL('./opus/parked-off.json',import.meta.url)).then(r=>r.ok?r.json():[]).catch(()=>[]):[];
-  Promise.all([...['vehicles.bin.gz','vehicles.json','parked.bin.gz'].map(packed),gone]).then(([raw,meta,data,off])=>{
-    const geo=readFleet(T,raw,meta);
+  Promise.all([...['vehicles.bin.gz','vehicles.json','parked.bin.gz'].map(packed),gone]).then(async([raw,meta,data,off])=>{
+    const geo=readFleet(T,raw,meta),more=await middleCars();
+    if(more)for(let i=0;i<5;i++)geo[2*i]=more.mid[i];
     const loaded=parking(T,data,meta,new Set(off));
     const paint=bodyMaterial(T);
     const glass=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,metalness:.31,roughness:.167});
@@ -201,6 +214,11 @@ export function installVehicles({THREE:T,scene,camera,show,redraw}){
       m.castShadow=m.receiveShadow=true;
       batches.push(m);root.add(m);
     }
+    if(more)good=more.good.map((g,i)=>{
+      g.setAttribute('pigment',new T.InstancedBufferAttribute(new Float32Array(loaded.counts[i]*3),3));
+      const m=new T.InstancedMesh(g,paint,loaded.counts[i]);
+      m.renderOrder=1.1;m.name=meta.models[2*i].name+' good';m.castShadow=m.receiveShadow=true;root.add(m);return m;
+    });
     contact=contacts(T,loaded.counts.reduce((a,b)=>a+b,0));root.add(contact);
     for(const m of root.children){m.frustumCulled=false;m.count=0;m.raycast=()=>{};}
     cells=loaded.cells;
@@ -210,7 +228,7 @@ export function installVehicles({THREE:T,scene,camera,show,redraw}){
     if(v!=null&&Boolean(v)!==enabled){enabled=state.enabled=Boolean(v);dirty=true;update();redraw();}
     return {...state};
   }
-  return {update,set};
+  return {update,set,get cells(){return cells;}};
 }
 
-export {readFleet,bodyMaterial,contacts,packed};
+export {readFleet,bodyMaterial,contacts,packed,middleCars,GOOD_M};
