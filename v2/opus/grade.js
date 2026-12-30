@@ -2,12 +2,13 @@
 // Astra's "print" step metered each frame and lifted its dark parts, so every place came out the same soft grey. This keeps the
 // sun's own contrast: a fixed curve (no metering, so nothing pumps while flying), a little more colour in the middle, warm sun,
 // cool shade. Works on the finished sRGB picture, before the vignette-free output. Live handle: window.__grade.
-export const OPUS = new URLSearchParams(location.search).get('opus') === '1';
+export const LITE = new URLSearchParams(location.search).get('lite') === '1';   // (the phone's city, opus/lite.js: the same light and the same final colours)
+export const OPUS = LITE || new URLSearchParams(location.search).get('opus') === '1';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const GRADE = {
-  EXPOSURE: num('gexp', 1.45),     // x the lens exposure (main.js applyMoment)
-  SKY_FILL: num('skyfill', 1.8),     // x the soft light the sky gives to walls, by day (main.js applyMoment)
-  gLift: num('glift', 1.5),        // gain on the finished picture (linear light)
+  EXPOSURE: num('gexp', LITE ? 1.05 : 1.45),     // x the lens exposure (main.js applyMoment)
+  SKY_FILL: num('skyfill', LITE ? 1.4 : 1.8),     // x the soft light the sky gives to walls, by day (main.js applyMoment)
+  gLift: num('glift', LITE ? 1.2 : 1.5),        // gain on the finished picture (linear light)
   gContrast: num('gcon', .40),     // 0 = straight; the strength of the S curve round gPivot
   gOpen: num('gopen', 0),            // 1 = open shade (all dark parts light); 0 = the S curve also darkens the shade. Dec 22: 53 real air photos have their darkest 5 % at 23 of 255 (median); at 1 we had about 85, at .55 about 67, at 0 about 50. Walls in shade are still readable at 0
   gPivot: num('gpiv', .46),        // sRGB level the curve turns round
@@ -38,4 +39,6 @@ ${q.get('knee') === '0' ? '' : `    { float y1 = dot(c, vec3(.2126, .7152, .0722
 `}    return clamp(c, 0., 1.);
   }
   vec3 opusGrade(vec3 c) { return opusGrade(c, 1.); }`;
+// (a phone has no pass over the finished picture: every material ends with these colours by itself, the numbers of the hour written into the text)
+export const gradeInline = () => GRADE_GLSL.replace(/\n  uniform float [^;]*;/, () => '\n' + Object.entries(GRADE_UNIFORMS).map(([k, u]) => `  const float ${k} = ${(+u.value).toFixed(5)};`).join('\n')).replace(/\bg(Lift|Contrast|Open|Pivot|Sat|Vib|Warm|Cool|Blue)\b/g, 'lg$1');   // (names of their own: the ground's program has a gWarm too)
 if (OPUS) window.__grade = { ...GRADE_UNIFORMS, GRADE };
