@@ -1376,6 +1376,8 @@ if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('vehi
 const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1'
   ? traffic({T:THREE,camera,scene,params,moment:()=>momentNow}) : null;
 const opusCars=OPUS_LOOK&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
+// ?drive=1: a car to drive through the city oneself (opus/drive.js; only the button is there until somebody presses it)
+let drive=null;if(OPUS_LOOK&&!PHONE&&params.get('drive')==='1')bring(()=>import('./opus/drive.js'),'./opus/drive.js').then((m)=>{drive=m.installDrive({scene,camera,controls,field,canvas,sun,moment:()=>momentNow,cars:()=>opusCars,street:()=>movingCars,vehicles:()=>vehicles,water:()=>water,campus:()=>campus,redraw:()=>{dirty=true;}});}).catch((e)=>console.warn('[v2] drive',e.message));
 function setVehicles(value){return vehicles?.set(value);}
 let rapid=null;
 if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('rapid'))) {
@@ -2102,7 +2104,7 @@ function frame(now) {
   { const E = map.ease; if (tiles && tiles.wayOn && tiles.wayFrom && E?.data?.introLeg) { const k = Math.max(0, Math.min(1, (now - E.t0) / E.ms)), c = E.data.part || 1; tiles.wayFrom = now - (E.data.introLeg === 2 ? INTRO.leg1Ms + c * k * INTRO.leg2Ms : k * INTRO.leg1Ms); } }
   const flying = stepFlight(now);
   const easing = map.step(now);
-  const turned = controls.update();
+  const turned = drive !== null && drive.on ? drive.step(now) : controls.update();
   let moved = turned || flying || easing;
   if (veilUp) veilUp = !!$('veil') && !$('veil').classList.contains('lift');
   if (flow !== null) { if (veilUp || filmPlaying || frameLog.on) flow.away?.(); else if (flow.follow?.(now, moved, map)) moved = true; }

@@ -2,7 +2,7 @@ import {roadLight} from './low-beams.js';
 // Optional Guadalupe street life study. Simulated demand and signal timing.
 // Near and far models use the same paint and glass as the parked fleet.
 import {parseStream} from './stream.js';
-import {readFleet,packed,contacts,bodyMaterial} from './vehicles.js';
+import {readFleet,packed,contacts,bodyMaterial,middleCars,GOOD_M} from './vehicles.js';
 import {streetMirror} from './street-mirror.js';
 
 function lighting(m,level){
@@ -23,15 +23,16 @@ function lighting(m,level){
   m.customProgramCacheKey=()=>key+'|GuadalupeLight1';
 }
 function lenses(T,raw,row,inks,g,n){
-  const dye=new Uint8Array(raw,row.offset+9*row.vertices,row.vertices);
-  const type=new Float32Array(row.vertices*2),p=g.attributes.position;
-  for(let j=0;j<row.vertices;j++){
+  const many=g.attributes.position.count,own=g.userData.dye;      // own: a copy of opus/cars-mid.js, whose wheels stand still
+  const dye=own||new Uint8Array(raw,row.offset+9*row.vertices,row.vertices);
+  const type=new Float32Array(many*2),p=g.attributes.position;
+  for(let j=0;j<many;j++){
     const ink=inks[dye[j]],x=p.getX(j);
     type[2*j]=Number((ink==='lens'||ink==='driving')&&x>1.4);
     type[2*j+1]=x< -1.4?(ink==='redlit'?1:ink==='red'?.42:0):0;
   }
-  const pivot=new Float32Array(row.vertices*2);
-  for(const [axle,start,count] of row.spans)for(let j=start;j<start+count;j++){
+  const pivot=new Float32Array(many*2);
+  if(!own)for(const [axle,start,count] of row.spans)for(let j=start;j<start+count;j++){
     pivot[2*j]=axle;pivot[2*j+1]=row.radius;
   }
   g.setAttribute('pivot',new T.BufferAttribute(pivot,2));
@@ -55,13 +56,14 @@ export function traffic({T,camera,scene,params,moment}){
   if(params.get('mirrorcity')==='2')streetMirror(glass);
   const car=new T.Object3D(),shade=new T.Object3D(),pose={};
   const palette=[0xf0ede7,0x7e868d,0x282b32,0xa33426,0x244769,0x22282e,0xdddfe1,0x595e64,0xf6f6f2,0x8e202b,0x17242c,0x85a2aa,0xb5aba1,0x35453c];
-  const batches=[];
+  const batches=[],ahead=new T.Vector3();let good=null;
   const stats={ready:false,failed:false,live:0,near:0,braking:0,seconds:0};
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   let beam,stream,contact,meta,start=null,hold=null,prev=-1;
   const extra=west?packed('west-drive.bin.gz').then(d=>parseStream(d,true))
     .catch(e=>{stats.westError=true;console.warn('West Campus playback unavailable',e.message);return null}):null;
-  Promise.all([...['drag-drive.bin.gz','moving.bin.gz','moving.json'].map(packed),extra]).then(([raw,models,info,local])=>{
+  Promise.all([...['drag-drive.bin.gz','moving.bin.gz','moving.json'].map(packed),extra]).then(async([raw,models,info,local])=>{
+    const more=await middleCars();
     meta=info;
     stream=parseStream(raw);
     if(local){
@@ -72,6 +74,7 @@ export function traffic({T,camera,scene,params,moment}){
     }
     stats.westRoutes=local?9:0;
     const geo=readFleet(T,models,meta),ink=Object.keys(meta.colors);
+    if(more)for(let i=0;i<5;i++)geo[2*i]=more.mid[i];
     const n=stream.rows.length;
     contact=contacts(T,n);
     beam=roadLight(T,n);
@@ -85,6 +88,12 @@ export function traffic({T,camera,scene,params,moment}){
       group.renderOrder=1.1;
       batches.push(group);root.add(group);
     }
+    if(more)good=more.good.map((g,i)=>{
+      lenses(T,models,meta.models[2*i],ink,g,n);
+      g.setAttribute('pigment',new T.InstancedBufferAttribute(new Float32Array(3*n),3));
+      const group=new T.InstancedMesh(g,paint,n);
+      group.name='Driving '+meta.models[2*i].name+' good';group.receiveShadow=true;group.renderOrder=1.1;root.add(group);return group;
+    });
     for(const g of root.children){
       g.visible=false;g.count=0;g.frustumCulled=false;g.raycast=()=>{};
       g.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -117,6 +126,7 @@ export function traffic({T,camera,scene,params,moment}){
     }
     for(const g of root.children)g.count=0;
     if(loc.y<235&&loc.x>(west?-1410:-585)&&loc.x<190&&loc.z>-1600&&loc.z<(west?680:385)){
+      if(good!==null)camera.getWorldDirection(ahead);
       for(const row of stream.rows){
         if(!(row.west||stream.sample)(row,time,pose))continue;
         const {x,z,angle,brake}=pose;
@@ -125,7 +135,7 @@ export function traffic({T,camera,scene,params,moment}){
         row.near=distance<(row.near?62:54)**2;
         if(row.near)stats.near++;
         if(brake)stats.braking++;
-        const k=row.model*2+Number(row.near),target=batches[k],j=target.count++;
+        const k=row.model*2+Number(row.near),fine=good!==null&&!row.near&&distance<GOOD_M**2&&(x-loc.x)*ahead.x-loc.y*ahead.y+(z-loc.z)*ahead.z>-5,target=fine?good[row.model]:batches[k],j=target.count++;
         const model=meta.models[k],c=row.body;
         car.position.set(x,-.138,z);car.rotation.y=-angle;car.updateMatrix();
         target.setMatrixAt(j,car.matrix);

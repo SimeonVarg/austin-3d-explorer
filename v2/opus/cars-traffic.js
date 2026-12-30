@@ -62,13 +62,24 @@ function fill(lane, seed) {                                  // the cars of a la
   }
   lane.cars = cars.reverse();                                // the leader first
 }
+// the car that the visitor drives himself (?drive=1, drive-run.js): the others brake for it and wait. at: those near it, as x, z, heading, speed; age: seconds since then
+export const mine = { on: false, x: 0, z: 0, y: 0, cs: 1, sn: 0, vx: 0, vz: 0, n: 0, age: 0, at: new Float32Array(4 * 32), lend: null, late: null, ink: [0, 0, 0],
+  see(x, y, z, a, v) { if (this.n < 32 && Math.abs(x - this.x) < 30 && Math.abs(z - this.z) < 30 && Math.abs(y - this.y) < 2) { const o = this.n++ * 4; this.at[o] = x; this.at[o + 1] = z; this.at[o + 2] = a; this.at[o + 3] = v; } } };
+// where it stands in each lane: `wall` counts as the place of a car ahead
+function inLanes(active) {
+  for (const l of active) { if (l.wall) l.wall = 0; const b = l.box; if (!mine.on || mine.x < b[0] - 6 || mine.x > b[2] + 6 || mine.z < b[1] - 6 || mine.z > b[3] + 6) continue; let s = 1e9, v = 0;
+    for (let k = 0; k + 1 < l.S.length; k++) { const ax = l.X[k], az = l.Z[k], dx = l.X[k + 1] - ax, dz = l.Z[k + 1] - az, n = Math.max(.01, l.S[k + 1] - l.S[k]);
+      for (let e = -2.1; e < 3; e += 2.1) { const x = mine.x + mine.cs * e - ax, z = mine.z + mine.sn * e - az, t = Math.max(0, Math.min(1, (x * dx + z * dz) / (n * n))); if (Math.hypot(x - dx * t, z - dz * t) < 1.75 && l.S[k] + n * t < s) { s = l.S[k] + n * t; v = Math.max(0, (mine.vx * dx + mine.vz * dz) / n); } } }
+    if (s > 1e8 || Math.abs((l.deck ? l.deck[Math.min(l.deck.length - 1, Math.round(s / RISE))] : 0) - mine.y) > 2.5) continue; l.wall = s + 2.4; l.wallV = v; }
+}
 function drive(lane, t, dt) {
-  const c = lane.cars, n = c.length, stops = lane.stops, on = lane.next?.cars; let ahead = null; const front = on?.length ? on[on.length - 1] : null;
+  const c = lane.cars, n = c.length, stops = lane.stops, on = lane.next?.cars; let ahead = null; const front = on?.length ? on[on.length - 1] : null, W = lane.wall ? lane.wall : lane.next?.wall ? lane.next.wall + lane.L : 0;
   for (let i = 0; i < n; i++) {
-    const q = c[i]; let gap = ahead ? ahead.s - q.s - 5 : front ? front.s + lane.L - q.s - 5 : 1e4, dv = ahead ? q.v - ahead.v : front ? q.v - front.v : 0;
+    const q = c[i]; let gap = ahead ? ahead.s - q.s - 5 : front ? front.s + lane.L - q.s - 5 : 1e4, dv = ahead ? q.v - ahead.v : front ? q.v - front.v : 0, near = -7;
+    if (W > 0 && W > q.s && W - q.s - 5 < gap) { gap = W - q.s - 5; dv = q.v - (lane.wall ? lane.wallV : lane.next.wallV); near = -13; }
     for (let e = 0; e < stops.length; e++) { const st = stops[e], g = st[0] - 2.4 - q.s; if (g > 120) break; if (g > -.5 && g < gap && !green(t, st[1], st[2]) && q.v * q.v < 10.4 * Math.max(g, .1) + 1) { gap = g; dv = q.v; } }
     const hope = 2.2 + Math.max(0, q.v * 1.25 + q.v * dv / 4.4), u = q.v / q.want, w = hope / Math.max(gap, .4), acc = 1.9 * (1 - u * u * u * u - w * w);
-    q.v = Math.max(0, q.v + Math.max(-7, acc) * dt); q.s += q.v * dt; if (ahead && q.s > ahead.s - 5.3) q.s = ahead.s - 5.3;
+    q.v = Math.max(0, q.v + Math.max(near, acc) * dt); q.s += q.v * dt; if (ahead && q.s > ahead.s - 5.3) q.s = ahead.s - 5.3;
     ahead = q;
   }
   // off the end: on to the next piece; where the lane ends, or the next piece is asleep, it comes in again at the start, behind the last
@@ -162,13 +173,13 @@ export function makeTraffic({ scene, camera, lanes, REACH = 1700, paints = null 
     state.active = active.length; state.cars = active.reduce((n, l) => n + l.cars.length, 0);
   }
   function step(seconds) {
-    if (state.hold) return; left = Math.min(.6, left + seconds * state.speed);
+    if (state.hold) return; if (mine.on || mine.was) { inLanes(active); mine.was = mine.on; } left = Math.min(.6, left + seconds * state.speed);
     while (left >= DT) { left -= DT; clock += DT; beat++; for (const l of active) { if (!l.far) drive(l, clock, DT); else if ((beat + l.id) % 3 === 0) drive(l, clock, DT * 3); refill(l); } }
   }
   // put(x, y, z, angle, chance number, distance to the lens) for every car that can be seen
   // view: { x, y, z (unit), cs, sn } the lens direction and its half angle; what lies outside is skipped before any more work
   function show(put, flowOn, view) {
-    const c = camera.position; let shown = 0, nearest = 1e9, spent = 0; choose(c.x, c.z);
+    const c = camera.position; let shown = 0, nearest = 1e9, spent = 0; choose(c.x, c.z); if (mine.on) { flowOn = false; mine.n = 0; mine.age = 0; } const late = mine.on && mine.late ? mine.late() : 0;      // (late: the picture shows the visitor's car where it was so many seconds ago, so the others too)
     if (!deck && look++ % 40 === 0 && tries < 60) { tries++; deck = deckReader(scene); if (deck) { state.decks = true; for (const l of lanes) l.deck = null; } }
     for (const l of active) {
       { const x = (l.box[0] + l.box[2]) / 2 - c.x, z = (l.box[1] + l.box[3]) / 2 - c.z, r = Math.hypot(l.box[2] - l.box[0], l.box[3] - l.box[1]) / 2, dd = x * x + z * z + c.y * c.y, along = x * view.x - c.y * view.y + z * view.z;      // the whole piece is out of sight
@@ -176,7 +187,7 @@ export function makeTraffic({ scene, camera, lanes, REACH = 1700, paints = null 
       if (deck && l.deck === null && (spent < 4 || !HOLD)) { const t = performance.now(); climb(l, deck); spent += performance.now() - t; }      // 4 ms a picture: all lanes in view at once stopped the page for .1 s when the bridges came
       let low = false;
       for (const q of l.cars) {
-        const s = q.s + (l.far ? left + (beat + l.id) % 3 * DT : left) * q.v; if (s < .5 || s > l.L - .5) continue;
+        const s = q.s + ((l.far ? left + (beat + l.id) % 3 * DT : left) - late) * q.v; if (s < .5 || s > l.L - .5) continue;
         where(l, s, q, p); const dx = p.x - c.x, dz = p.z - c.z, dd = dx * dx + dz * dz + c.y * c.y; if (dd > REACH * REACH) continue; const d = Math.sqrt(dd), along = dx * view.x - c.y * view.y + dz * view.z; if (d < nearest) nearest = d;
         if (d > 30 && Math.sqrt(Math.max(0, dd - along * along)) * view.cs - along * view.sn > 14) continue;
         let hide = l.off ? l.off[Math.round(s / RISE)] === 1 : false; low = false;
@@ -184,10 +195,12 @@ export function makeTraffic({ scene, camera, lanes, REACH = 1700, paints = null 
         if (hide) continue;
         let a; if (d > 260) a = Math.atan2(l.Z[q.at + 1] - l.Z[q.at], l.X[q.at + 1] - l.X[q.at]); else { where(l, Math.min(l.L, s + 1.3), q, f); where(l, Math.max(0, s - 1.3), q, r); a = Math.atan2(f.z - r.z, f.x - r.x); }
         let y = low ? -.138 : .004; if (l.deck) { const u = s / RISE, i = Math.min(l.deck.length - 2, Math.floor(u)), h = l.deck[i] + (l.deck[i + 1] - l.deck[i]) * (u - i); if (h > .06) y = h + .02; }
-        put(p.x, y, p.z, a, q.h, d, q.v); shown++;
+        put(p.x, y, p.z, a, q.h, d, q.v); shown++; if (mine.on) mine.see(p.x + Math.cos(a) * late * q.v, y, p.z + Math.sin(a) * late * q.v, a, q.v);
       }
     }
+    if (mine.on && mine.lend) { const S = mine.lend(); if (S) put(S.x, S.y, S.z, S.a, -1, 5, 0); }      // until the card's programs for the visitor's own car are there, it is one of these
     state.shown = shown; state.nearest = nearest; return shown;
   }
-  return { state, step, show, green, get active() { return active; } };
+  function near(x, z) { let least = 1e9; for (const l of active) if (x > l.box[0] - 12 && x < l.box[2] + 12 && z > l.box[1] - 12 && z < l.box[3] + 12) for (const q of l.cars) { where(l, Math.max(0, Math.min(l.L, q.s)), q, p); least = Math.min(least, Math.hypot(p.x - x, p.z - z)); } return least; }      // how far is the nearest driving car
+  return { state, step, show, green, near, get deck() { return deck; }, get active() { return active; } };
 }
