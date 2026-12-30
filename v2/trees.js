@@ -97,6 +97,8 @@ float tnNoise(vec3 x) {
   // The card stands at the crown's middle, turned to the camera, just big enough to hold the crown's outline. For every pixel the
   // shader meets the view ray with the crown's ellipsoid: no hit = no pixel; a hit gives the true surface point, its normal and
   // its depth, so the crown is lit, shaded, hidden and fogged exactly as the ball was, with a perfectly round edge.
+  // (?lite=1, the phone's city: the ball becomes a crown of leaf clumps. A rough edge, clumps that are lit one by one, a dark underside; the same two triangles.)
+  const LEAFY = params.get('lite') === '1' && params.get('leafy') !== '0'; if (LEAFY) T.CARDS.FROM_M = 14;   // (the leaf clumps come much nearer than the plain card did)
   function cardMaterial() {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     mat.alphaToCoverage = msaa;
@@ -123,7 +125,10 @@ float tnNoise(vec3 x) {
         .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(tcW, 1.0);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vTcC; varying vec3 vTcS; varying vec3 vTcW;
-uniform mat4 projectionMatrix;`)
+uniform mat4 projectionMatrix;${LEAFY ? `\nfloat lfHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float lfNoise(vec3 x) { vec3 i = floor(x), u = fract(x); u = u * u * (3.0 - 2.0 * u);
+  return mix(mix(mix(lfHash(i), lfHash(i + vec3(1, 0, 0)), u.x), mix(lfHash(i + vec3(0, 1, 0)), lfHash(i + vec3(1, 1, 0)), u.x), u.y),
+             mix(mix(lfHash(i + vec3(0, 0, 1)), lfHash(i + vec3(1, 0, 1)), u.x), mix(lfHash(i + vec3(0, 1, 1)), lfHash(i + vec3(1, 1, 1)), u.x), u.y), u.z); }` : ''}`)
         .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined( V2_DSM )
   uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];   // (main.js declares it itself when the ground shade is on: V2_DSM)
@@ -132,7 +137,9 @@ uniform mat4 projectionMatrix;`)
   vec3 tcRd = normalize(vTcW - cameraPosition);
   vec3 tcO = (cameraPosition - vTcC) / vTcS, tcDd = tcRd / vTcS;          // the ray in the frame where the crown is the unit ball
   float tcA = dot(tcDd, tcDd), tcB = dot(tcO, tcDd), tcCc = dot(tcO, tcO) - 1.0;
-  float tcQl = length(tcO - tcDd * (tcB / tcA));                           // the ray's closest distance to the middle (< 1: it hits)
+  float tcQl = length(tcO - tcDd * (tcB / tcA));                           // the ray's closest distance to the middle (< 1: it hits)${LEAFY ? `\n  vec3 lfSeed = fract(vTcC * 0.137) * 40.0, lfE = normalize(tcO - tcDd * (tcB / tcA));
+  float lfNear = 1.0 - smoothstep(120.0, 420.0, length(vTcW - cameraPosition));
+  tcQl += 0.02 + 0.28 * lfNoise(lfE * 2.8 + lfSeed) + 0.16 * lfNoise(lfE * 8.0 + lfSeed) + 0.12 * lfNear * lfNoise(lfE * 21.0 + lfSeed);   // clumps stand out of the crown, and gaps between them` : ''}
   float tcAl = clamp(0.5 + (1.0 - tcQl) / max(fwidth(tcQl), 1e-5), 0.0, 1.0);   // the round edge, smooth over one pixel
   #ifdef ALPHA_TO_COVERAGE
     if (tcAl <= 0.0) discard;
@@ -141,9 +148,13 @@ uniform mat4 projectionMatrix;`)
   #endif
   vec3 tcU = tcO + tcDd * ((-tcB - sqrt(max(tcB * tcB - tcA * tcCc, 0.0))) / tcA);   // the near hit, on the unit ball
   vec3 tcP = vTcC + tcU * vTcS;                                            // the point on the crown, world
-  vec3 tcN = normalize(tcU / vTcS);                                        // its normal, world
+  vec3 tcN = normalize(tcU / vTcS);                                        // its normal, world${LEAFY ? `\n  float lfFar = smoothstep(500.0, 1400.0, length(vTcW - cameraPosition)), lfA = lfNoise(tcU * 3.4 + lfSeed), lfB = lfNoise(tcU * 9.0 + lfSeed);
+  vec3 lfN = vec3(lfNoise(tcU * 4.2 + lfSeed + 11.0), lfNoise(tcU * 4.2 + lfSeed + 23.0), lfNoise(tcU * 4.2 + lfSeed + 37.0)) - 0.5;
+  tcN = normalize(tcN + lfN * mix(1.5, 0.5, lfFar));
+  float lfC = lfNoise(tcU * 24.0 + lfSeed);   // single sprays of leaves, near only
+  float lfShade = mix(0.58 + 0.7 * lfA + 0.5 * (lfB - 0.5) + 0.55 * lfNear * (lfC - 0.5), 0.78, lfFar) * mix(0.6, 1.0, smoothstep(-0.8, 0.5, tcU.y));` : ''}
   vec3 tcVP = (viewMatrix * vec4(tcP, 1.0)).xyz;`)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n#ifdef ALPHA_TO_COVERAGE\n  diffuseColor.a = tcAl;\n#endif')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n#ifdef ALPHA_TO_COVERAGE\n  diffuseColor.a = tcAl;\n#endif' + (LEAFY ? '\n  diffuseColor.rgb *= lfShade; { float g = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = max(mix(vec3(g), diffuseColor.rgb, 1.25), 0.0) * vec3(.93, 1.0, .86); }' : ''))
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\n  vec3 normal = normalize((viewMatrix * vec4(tcN, 0.0)).xyz);\n  vec3 nonPerturbedNormal = normal;')
         .replace('#include <lights_fragment_begin>', LIGHTS)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
