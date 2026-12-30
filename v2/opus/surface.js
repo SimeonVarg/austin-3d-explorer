@@ -16,7 +16,7 @@ import { ON as POOLWATER, cityPools } from './pool-water.js';
 import { floorPaint } from './plazas.js';
 export const LITE = Q.get('lite') === '1' && Q.get('ownground') !== '0';      // (the phone's city, 30 Dec: the same ground, half the memory, every mark painted into it: no street layer lies on top)
 export const OPUS = Q.get('opus') === '1' || LITE;
-const S = 512, N = 1024, MIPS = 11, LAYERS = LITE ? 22 : 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
+const S = 512, N = 1024, MIPS = 11, LAYERS = LITE ? (Q.has('liteat') ? 12 : 22) : 40, FINE = 128, LV = 4;      // tile sizes: 128, 256, 512, 1024 m (0.125, 0.25, 0.5, 1 m a texel)
 const far0 = [-12, -26, 24, 39];                                            // the box of ground/index.json, in tiles of 512 m
 const GX = 128, GZ = 192, OI = 64, OJ = 112;                               // the page table: one entry per 128 m, from -OI*128, -OJ*128
 
@@ -155,6 +155,6 @@ export function installSurface({ THREE, scene, camera, renderer, redraw }) {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: LITE ? new THREE.Color(.0136, .044, .048) : new THREE.Color(.012, .098, .118), roughness: .12, metalness: 0 })); m.name = POOLWATER ? 'opus pools still' : 'opus pools'; m.receiveShadow = true; m.renderOrder = 1; scene.add(m); redraw();
   }).catch(() => {});
   const api = { U, box: [far0[0] * S + 128, Math.max(far0[1] * S, -13090) + 128, (far0[0] + far0[2]) * S - 128, Math.min((far0[1] + far0[3]) * S, 6240) - 128], cover: () => (given === 1 && !U.opOn.value ? 2 : given),   // (ground.js: what lies inside is painted over for certain | 0 on its way, 1 here, 2 it did not come)
-     on: (v) => { U.opOn.value = v ? 1 : 0; redraw(); }, bakeCell, ids: () => [...(have || [])], stats: () => ({ on: U.opOn.value, layers: tiles.size, cells: cells.size, busy: have ? busy : 1, waiting: wait + (raf && dirty ? 1 : 0) + (pack ? pack.waiting() : 0), packed: !!pack }) };
+     on: (v) => { U.opOn.value = v ? 1 : 0; redraw(); }, bakeCell, ids: () => [...(have || [])], stats: () => ({ on: U.opOn.value, layers: tiles.size, want: list.length, cells: cells.size, busy: have ? busy : 1, waiting: wait + (raf && dirty ? 1 : 0) + (pack ? pack.waiting() : 0), packed: !!pack }) };
   window.__opus = api; return api;
 }

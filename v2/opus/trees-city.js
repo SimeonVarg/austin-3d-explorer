@@ -201,6 +201,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   await step(); const TW = 2048, TH = Math.ceil(N / TW), data = ready ? ready.data : new Uint32Array(TW * TH * 2), lift = ready ? ready.lift : new Uint8Array(N);
   if (!ready) { const at = start.slice(); for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); const j = at[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127)]++; data[j * 2] = A[i]; data[j * 2 + 1] = B[i]; lift[j] = LIFT[i]; } }
   await step(); if (!ready) for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); A[i] = data[i * 2]; B[i] = data[i * 2 + 1]; }
+  if (!ready && q.get('lite') === '1') { fileP = null; for (const l of ['X', 'Z', 'R', 'F', 'over', 'fix', 'pit']) file[l] = null; }   // (30 Dec, the phone: every place is packed in A and B now, 25 MB)
   const trees = new THREE.DataTexture(data, TW, TH, THREE.RGIntegerFormat, THREE.UnsignedIntType); trees.internalFormat = 'RG32UI'; trees.minFilter = trees.magFilter = THREE.NearestFilter; trees.generateMipmaps = false; trees.unpackAlignment = 4; trees.needsUpdate = true; numbers(trees);
 
   // ── forms: sizes ──
