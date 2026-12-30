@@ -4,6 +4,7 @@ import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
 import { FLOW, installFlow } from './opus/flow.js';
 import { installOver } from './opus/cars-over.js';
+import { shadowAsk, shadowSpare } from './opus/shadow-ask.js';
 import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE,GRADE_UNIFORMS as OPUS_NUMBERS,LITE,gradeInline} from './opus/grade.js';
 import {liteHaze} from './opus/lite-haze.js';
 import * as HR from './opus/hours.js';
@@ -365,6 +366,8 @@ try {
   { const gl = renderer.getContext(); if (LENS_LOOK && !STEADY_ON && QUALITY.MSAA && !gl.getContextAttributes().antialias) { const ask = gl.getContextAttributes.bind(gl); gl.getContextAttributes = () => ({ ...ask(), antialias: true }); } }
   // (24 Dec) The first corner of a triangle gives its flat values, not the last one (?corner=0 = the last one, as before). Direct3D and Metal work that way by themselves; for the
   // other rule the browser puts a step of its own between the corners and the dots of each such triangle: a whole picture took 67 ms with it and 50 without it, and looked the same.
+  // (30 Dec) A chip that cannot compare in a shadow picture gets a page that compares by itself (opus/shadow-ask.js): without it the whole city lies in shade.
+  { const say = params.get('shadowspare'); if (say === '1' || (LITE || /Apple/.test(navigator.vendor)) && say !== '0' && !shadowAsk()) { shadowSpare(renderer.getContext(), renderer.capabilities.reversedDepthBuffer); window.__shadowSpare = true; } window.__shadowSaid = shadowAsk.said; }
   if ((LITE || params.get('opus') === '1') && params.get('corner') !== '0') { const x = renderer.getContext().getExtension('WEBGL_provoking_vertex'); if (x) x.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); }
 } catch (e) {
   status('This map needs WebGL 2, which this browser does not offer.');
