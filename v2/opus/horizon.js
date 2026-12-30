@@ -15,7 +15,7 @@
 import { HOUR, HOURS, hour } from './hours.js';
 import { numbers } from './letgo.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && Number.isFinite(+q.get(k)) ? +q.get(k) : d);
-export const HZ_ON = q.get('opus') === '1' && q.get('horizonland') !== '0';
+export const HZ_ON = (q.get('opus') === '1' || q.get('lite') === '1' && q.get('ownground') !== '0') && q.get('horizonland') !== '0';   // (lite: the phone's city, on the painted ground)
 const f = (v) => { const s = (+v).toFixed(6); return s; }, v3 = (a) => `vec3(${a.map(f)})`;
 
 export const LAND = {

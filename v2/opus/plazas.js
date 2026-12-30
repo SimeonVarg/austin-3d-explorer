@@ -5,8 +5,9 @@
 // Every joint is an exact box filter over the pixel and every unit colour fades to its mean, so nothing shimmers and the far view keeps the colour.
 import { NOISE } from './street-base.js';
 const DIR = new URL('./', import.meta.url).href, q = new URLSearchParams(location.search);
-export const PLAZAS = q.get('opus') === '1' && q.get('plazas') !== '0';
-const FAR = [900, 1300];                                                   // fades into the ground picture from here to there (metres)
+const LITE = q.get('lite') === '1' && q.get('ownground') !== '0';               // (the phone's city: far away these floors are painted into the ground tiles, floorPaint; only what is near keeps its own mesh)
+export const PLAZAS = (q.get('opus') === '1' || LITE) && q.get('plazas') !== '0';
+const FAR = LITE ? [70, 120] : [900, 1300];                                                   // fades into the ground picture from here to there (metres)
 
 const FN = `
   float pzLine(float x, float every, float h, float w) {                    // share of a pixel w wide that joints of half width h cover
@@ -58,10 +59,8 @@ const MAIN = `
   diffuseColor.rgb *= col; diffuseColor.a *= 1. - smoothstep(${FAR[0]}., ${FAR[1]}., distance(cameraPosition, pzW)); if (diffuseColor.a < .01) discard;
 }`;
 
-export function installPlazas({ THREE, scene, redraw = () => {}, hooks = [], url = DIR + 'plazas.json' }) {
-  if (!PLAZAS) return null;
-  const api = { ready: false, mesh: null };
-  fetch(url).then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+let floors = null;
+const load = (THREE, url) => fetch(url).then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); }).then((d) => {
     const pos = [], nor = [], loc = [], sty = [], ix = [], V2 = THREE.Vector2;
     for (const [s, a, ox, oz, rings, , y = .006] of d.polys) {
       const mx = d.styles[s].mx ? -1 : 1, c = Math.cos(a), n = Math.sin(a), R = rings.map((r) => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new V2(r[i], r[i + 1])); return o; });
@@ -75,6 +74,20 @@ export function installPlazas({ THREE, scene, redraw = () => {}, hooks = [], url
     const T = []; for (const s of d.styles) T.push(new THREE.Vector4(s.k, s.L, s.W, s.h), new THREE.Vector4(...s.a, s.m), new THREE.Vector4(...s.b, s.v), new THREE.Vector4(...s.c, s.g), new THREE.Vector4(...s.P, 0), new THREE.Vector4(s.t, s.r ?? .92, 0, 0));
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('aL', new THREE.Float32BufferAttribute(loc, 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(sty, 1)); g.setIndex(ix); g.computeBoundingSphere();
+    return { g, T }; });
+// the floors as one mesh for the ground painter (opus/ground-paint.js): seen from straight above, colour only
+export async function floorPaint({ THREE, rect }) {
+  if (!PLAZAS) return null; floors ??= load(THREE, DIR + 'plazas.json'); const f = await floors.catch(() => null); if (!f) return null;
+  const m = new THREE.ShaderMaterial({ uniforms: { rect, pzT: { value: f.T } }, side: THREE.DoubleSide, forceSinglePass: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: THREE.NoBlending,
+    vertexShader: 'precision highp float; attribute vec2 aL; attribute float aS; uniform vec4 rect; varying vec3 pzW; varying vec2 pzL; flat varying float pzS; void main() { pzW = position; pzL = aL; pzS = aS; gl_Position = vec4((position.xz - rect.xy) / rect.z * 2. - 1., 0., 1.); }',
+    fragmentShader: `precision highp float; varying vec3 pzW; varying vec2 pzL; flat varying float pzS; uniform vec4 pzT[${f.T.length}]; float pzR;${NOISE}${FN}\nvoid main() { vec4 diffuseColor = vec4(1.);\n${MAIN.split('diffuseColor.a *=')[0]}}\n gl_FragColor = vec4(diffuseColor.rgb, .8); }` });
+  const o = new THREE.Mesh(f.g, m); o.frustumCulled = false; o.renderOrder = 2; return o;
+}
+
+export function installPlazas({ THREE, scene, redraw = () => {}, hooks = [], url = DIR + 'plazas.json' }) {
+  if (!PLAZAS) return null;
+  const api = { ready: false, mesh: null };
+  floors ??= load(THREE, url); floors.then(({ g, T }) => {
     const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .92, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     m.onBeforeCompile = (sh) => {
       sh.uniforms.pzT = { value: T };

@@ -1,5 +1,6 @@
 import { bring } from './opus/again.js';
 // The v2 water: Lady Bird Lake, Lake Austin, the creeks' wide reaches and the ponds, as a moving, mirroring surface.
+// OFF unless ?water=1 (the owner decides; 2026-10-24: "water should look identical" to his Mount Bonnell photographs).
 //
 // Most of what a lake looks like is what it MIRRORS (the sky, the far shore's trees, the city), not a water colour. So:
 //   - one planar reflection per water level (v2's ground is flat: today every body is at level 0, one plane, one extra pass a frame),
@@ -27,6 +28,7 @@ const num = (k, d) => (Q.get(k) != null && Q.get(k) !== '' ? +Q.get(k) : d);
 import { HOURS, hourWater, mirrorDefines } from './opus/hours.js';
 export const WATER = {
   // ── the water body: what comes up out of the water (linear, in the app's light units; the sky's horizon is ~2.5 here) ──
+  // Fitted on the owner's midday photograph of Lake Austin from Mount Bonnell (docs/v2-water.md): it reads deep navy-teal.
   BODY: [0.050, 0.092, 0.118],
   F0: 0.02,                       // water's reflectance straight on (n = 1.33)
   // The mirror's strength. Fitted, not physical: with 1.0 the far water came out brighter than the photo and the near water
@@ -158,14 +160,15 @@ function normalTexture(THREE, size, waves, spreadDeg) {
 export async function installWater({ THREE, scene, camera, renderer, sun, dome, light = () => [1, 1, 1], holdShadows = () => {}, redraw = () => {}, phone = false }) {
   const url = new URL('./data/water/osm_water.json', import.meta.url).href;
   const data = await fetch(url).then((r) => r.json());
-  if (Q.get('north')==='1') {
+  const LITE = Q.get('lite') === '1' && Q.get('ownground') !== '0';      // (the phone's city: Barton Springs had no water)
+  if (Q.get('north')==='1' || LITE) {
     data.features.push({ properties:{ spring:true, area_m2:8804 }, geometry:{
       type:'Polygon', coordinates:[shoreline.map(([x,z])=>toLonLat(x,z))]
     } });
   }
 
   // the lake's outline is cut open below every bridge and boardwalk (OpenStreetMap): there the ground showed as a flat teal strip. The missing water, made by lanes/hours/tools/water_fill.py
-  if (Q.get('opus') === '1' && Q.get('waterfill') !== '0') try { const r = await fetch(new URL('./opus/water-fill.json', import.meta.url)); if (!r.ok) throw Error(r.status);
+  if ((Q.get('opus') === '1' || LITE) && Q.get('waterfill') !== '0') try { const r = await fetch(new URL('./opus/water-fill.json', import.meta.url)); if (!r.ok) throw Error(r.status);
     for (const p of (await r.json()).pieces) { const rings = p.map((a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(toLonLat(a[i], a[i + 1])); o.push(o[0]); return o; }); data.features.push({ properties: { kind: 'water', level: 0, area_m2: 1 }, geometry: { type: 'Polygon', coordinates: rings } }); }
   } catch (e) { console.warn('water below the bridges', e.message); }
 

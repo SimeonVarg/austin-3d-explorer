@@ -18,7 +18,8 @@ const LOOK = { REACH: 300, FADE: [205, 285], TOP: 175, ASPHALT: [.0293, .0296, .
 // sunlit car park or lawn became one beige slab. The survey knows: asphalt, concrete or living ground.
 // Two sources: the first survey tiles (opTiles), or the ground lane's painter, which leaves the kind of ground in opKind.
 const SURVEYED = /opTiles|opKind/;
-export const surveyNear = (mix, decl) => !STREET || !SURVEYED.test(decl) ? mix : mix.replace('// sharpen the coverage toward the mapped edge', /opKind/.test(decl) ? `
+const LITE = q.get('lite') === '1' && q.get('ownground') !== '0', NEAR = STREET || LITE;      // (the phone's city: the near ground knows the survey too)
+export const surveyNear = (mix, decl) => !NEAR || !SURVEYED.test(decl) ? mix : mix.replace('// sharpen the coverage toward the mapped edge', /opKind/.test(decl) ? `
       float gnHard = 0.;
       if (opKind > .3) { float sa = 1. - smoothstep(.64, .74, opKind), slv = smoothstep(.84, .94, opKind), shd = max(0., 1. - sa - slv), bedK = wb / max(wb + wg + .15, 1e-3), pavK = step(.5, wp);
         wa = sa; wp = shd * pavK; wc = shd * (1. - pavK); wb = slv * bedK; wg = slv * (1. - bedK); wu = 0.; gnHard = 1.; }
@@ -35,7 +36,7 @@ export const surveyNear = (mix, decl) => !STREET || !SURVEYED.test(decl) ? mix :
   .replace('if (w4.z > 0.0) g += w4.z * gnSample(gnTex3, 3, xz, gdx, gdy);', LAWN ? 'if (w4.z > 0.0) g += w4.z * (gnHard > .5 ? sLawn(gnTex3, 3, .65, xz, gdx, gdy, aer) : gnSample(gnTex3, 3, xz, gdx, gdy));' : (s) => s)
   .replace('if (w4.w > 0.0) g += w4.w * gnSample(gnTex0, 4, xz + 37.0, gdx, gdy);', 'if (w4.w > 0.0) g += w4.w * (gnHard > .5 ? sAsphalt(xz, max(length(gdx), length(gdy))) : gnSample(gnTex0, 4, xz + 37.0, gdx, gdy));');
 const PAVE = q.get('edges') !== '0';      // paving close up is as light or dark as the painted ground below it: kerbs, old slabs, shade (28 Dec)
-export const surveyDecl = (decl) => !STREET || !SURVEYED.test(decl) ? '' : NOISE + ASPHALT_FN + (LAWN ? LAWN_FN : '');
+export const surveyDecl = (decl) => !NEAR || !SURVEYED.test(decl) ? '' : NOISE + ASPHALT_FN + (LAWN ? LAWN_FN : '');
 // Grass close up: one 1 m photograph, laid again and again, showed as a carpet of squares on every open lawn. It is now read twice with an
 // offset that changes from clump to clump (so no two metres repeat), and it takes its colour from the painted ground below it, so the lawn
 // at your feet and the lawn 90 m away are one lawn. No new texture. ?lawnnear=0 = as before. (Dec 26)

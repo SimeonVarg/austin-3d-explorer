@@ -41,13 +41,14 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   scene.add(group);
   if (SW) group.position.y = -SWL.ROAD_DROP_M;   // walk top at y = 0 (the base every building stands on), the street below it
   const surveyRoads = params.get('north') === '1' && !phone;
+  const ONGROUND = params.get('lite') === '1' && params.get('ownground') !== '0';   // the phone's city: roads, kerbs, walks and paint are in the painted ground (opus/surface.js); only the signs stand here
   const pavement=surveyRoads && ['1','test'].includes(params.get('paving'));
   if(pavement)preparePavement(THREE,redraw,params);
   const streetArt=surveyRoads && params.get('drag')==='1';
   const FADE = phone ? N.FADE_PHONE : surveyRoads ? [106, 174] : N.FADE;
   const stats = { ready: false }, ONE_PAVE = params.get('opus') === '1' && params.get('onetile') !== '0';   // (0 = as before)
   if (STREET && !phone) { installStreetBase({ THREE, scene, camera, redraw, hooks: [creekCut, pavementSky] }); installStreetThings({ THREE, scene, camera, redraw }); installStreetShops({ THREE, scene, camera, redraw }); installStreetCanopies({ THREE, scene, redraw }); }
-  if (!phone) installPlazas({ THREE, scene, redraw, hooks: [creekCut, pavementSky] });   // real floors of the plazas and malls
+  if (!phone || params.get('lite') === '1') installPlazas({ THREE, scene, redraw, hooks: [creekCut, pavementSky] });   // real floors of the plazas and malls
 
   // ── materials: alpha by distance from the camera; optional procedural grain / joints in world space ──
   function nearMaterial(color, { stripe = false, grain = 0, joints = false, jointM = N.JOINT_M, jointDark = N.JOINT_DARK, jointHalf = 0.012, jointFade = [0.08, 0.3], opaqueDepth = false, roughness = 0.95, permanent = false, shared = false, faceColor = null, facePx = [1.5, 4] } = {}) {
@@ -335,6 +336,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     } else if (dOsm && dOsm.lanes) d.lanes = d.lanes.concat(dOsm.lanes);
     if (lotPaint?.lanes) d.lanes = d.lanes.concat(lotPaint.lanes);   // stall lines read off the owner's photos (ground_near.py)
     if (paths?.stripes) d.lanes = d.lanes.concat(paths.stripes);
+    if (ONGROUND) for (const k of ['roads', 'fronts', 'walks', 'curbs', 'lanes', 'arrows']) d[k] = [];
     if (STREET) d.lanes = await streetLanes(d.lanes);   // ?opus=1: no lane paint over yards and plazas
     // asphalt, kerb to kerb (the two kerbs are measured per side: street_near.py)
     for (const r of d.roads) { const pts = pairs(r, 3); if (pts.length >= 2) strip('asphalt', pts, r[0], r[1], N.ASPHALT_Y_M); }
@@ -438,7 +440,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     const ORDER = { bikeGreen:.948, basin:.981, loam:.98, orange:.943, outline:.943, boards:.976, patio:.977, laneSurface:.917, drive:.918, asphalt: 0.9, paving: 0.91, lawn: 0.91, mulch: 0.91, gutter: 0.92, white: 0.95, yellow: 0.95, curb: 0.97, curbface: 0.97, walk: 0.98 };
     let draws = 0, tris = 0; turn = 0;
     for (const b of buckets.values()) for (const [kind, B] of Object.entries(b)) {
-      if (!B.idx.length || (STREET && REPLACED.has(kind))) continue;
+      if (!B.idx.length || (STREET && REPLACED.has(kind)) || ONGROUND) continue;
       if (B.idx.length > 6000 || !(turn++ & 7)) await step();
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
@@ -480,7 +482,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     };
     const byKind = new Map();
     for (const [x, z, a, k] of d.arrows) { if (k < 0 || k > 4) continue; (byKind.get(k) || byKind.set(k, []).get(k)).push([x, N.PAINT_Y_M + 0.002, z, a]); }
-    for (const [k, rows] of byKind) inst('arrows ' + k, arrowShape(k), nearMaterial(N.PAINT_WHITE, { stripe: true }), rows, 0.96);
+    if (!ONGROUND) for (const [k, rows] of byKind) inst('arrows ' + k, arrowShape(k), nearMaterial(N.PAINT_WHITE, { stripe: true }), rows, 0.96);
 
     // signs: a post per location, panels stacked from the top; the face normal looks along the panel's angle
     const posts = [], panels = new Map(), inkBuckets = new Map();
