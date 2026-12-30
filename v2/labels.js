@@ -14,8 +14,9 @@ import { toLocal } from './geo.js';
 import { nameGone } from './opus/shapes-gone.js';
 import { rayHits, rayHitSoon } from './opus/pick.js';
 
+const LITE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lite') === '1';
 export const LABELS = {
-  MAX: 26, MAX_PHONE: 12,              // names on screen at once
+  MAX: 26, MAX_PHONE: LITE ? 8 : 12,              // names on screen at once
   NEAR_M: 60, FAR_M: 2600,             // camera distance range a name shows in
   FAR_LANDMARK_M: 4200,                // tall landmarks (over LANDMARK_TOP_M) show further out
   LANDMARK_TOP_M: 60,
@@ -267,6 +268,7 @@ export class Labels {
       if (d < (low ? LABELS.LOW_NEAR_M : LABELS.NEAR_M) || d > far) continue;
       // a name sits over a roof: at street level one whose point is not above the eye lies on the road (some items carry no height)
       if (low && it.y < cam.y + LABELS.LOW_ABOVE_EYE_M) continue;
+      if (LITE && d > 130 && /^\d/.test(it.name || '')) continue;   // (the phone's city: a name that is only an address waits until one is near)
       // behind the camera? (with v2's reversed depth buffer a point behind the eye can project to a z inside [-1, 1] and show
       // mirrored on the screen: seen at street level on Guadalupe, 2026-10-18, with names of buildings 600 m behind)
       const p = this.screenOf(it, W, H);
