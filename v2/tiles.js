@@ -352,6 +352,7 @@ export class TileStreamer {
         Object.assign(this.manifest.buildings, batch.buildings);
       } catch (error) { console.warn('[north]', error); }
     }
+    if (PQ.get('lite') === '1') await (this.lite = await import('./opus/lite.js')).liteList(this.manifest);   // (the phone's city, 30 Dec: none of the old models, my buildings as light copies)
     await towersData();   // opus/towers.js: storeys and bays of the glass walls (nothing without ?opus=1)
     // tile paths in the manifest are relative to the APP (v2/), as in the contract: "lod0": "tiles/t_i_j.glb"
     this.base = new URL('./', import.meta.url).href;

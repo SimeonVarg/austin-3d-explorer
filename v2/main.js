@@ -4,7 +4,7 @@ import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
 import { FLOW, installFlow } from './opus/flow.js';
 import { installOver } from './opus/cars-over.js';
-import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE} from './opus/grade.js';
+import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE,LITE,gradeInline} from './opus/grade.js';
 import * as HR from './opus/hours.js';
 import {installCars} from './opus/cars.js';
 import {traffic} from './flow.js';
@@ -398,7 +398,7 @@ const lens = params.get('lens')==='1' && MOMENT && (MOMENT.el>9 || HR.hourLens()
 // roll-off of Khronos PBR Neutral, WITHOUT Neutral's dark offset (which subtracts the darkest channel from dark colours and turned
 // every shade navy). Shade and mid-tones are exactly the Blender renders'; a sunlit white roof rolls off instead of clipping flat.
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
-vec3 CustomToneMapping( vec3 color ) {
+${LITE && lens ? gradeInline() + '\nvec3 liteTone( vec3 color );\nvec3 CustomToneMapping( vec3 color ) { return pow( opusGrade( pow( max( liteTone( color ), 0. ), vec3( .4545 ) ) ), vec3( 2.2 ) ); }\nvec3 liteTone' : 'vec3 CustomToneMapping'}( vec3 color ) {
   const float S = ${(lens ? (OPUS_LOOK ? .52 : .39) : LOOK.TONE_SHOULDER).toFixed(4)};
   const float Desaturation = 0.15;
   color *= toneMappingExposure;${MOMENT && (MOMENT.sat ?? 1) !== 1 ? `
@@ -1375,7 +1375,7 @@ if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('vehi
 }
 const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1'
   ? traffic({T:THREE,camera,scene,params,moment:()=>momentNow}) : null;
-const opusCars=OPUS_LOOK&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
+const opusCars=OPUS_LOOK&&!LITE&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
 // ?drive=1: a car to drive through the city oneself (opus/drive.js; only the button is there until somebody presses it)
 let drive=null;if(OPUS_LOOK&&!PHONE&&params.get('drive')==='1')bring(()=>import('./opus/drive.js'),'./opus/drive.js').then((m)=>{drive=m.installDrive({scene,camera,controls,field,canvas,sun,moment:()=>momentNow,cars:()=>opusCars,street:()=>movingCars,vehicles:()=>vehicles,water:()=>water,campus:()=>campus,redraw:()=>{dirty=true;}});}).catch((e)=>console.warn('[v2] drive',e.message));
 function setVehicles(value){return vehicles?.set(value);}
@@ -1595,6 +1595,7 @@ const tilesReady = (async () => {
       console.warn('[v2 tiles] manifest origin differs from v2/geo.js; using the manifest origin is not supported after the city is built', man.origin);
     }
     tiles = t;
+    if (t.lite) t.lite.startLite({ scene, camera, renderer, hide: (ids) => setHidden(ids, true), night: () => momentNow, redraw: () => { dirty = true; sun.shadow.needsUpdate = true; } });
     applyBlenderTops();
     return t.manifest;
   } catch (e) {
@@ -2462,7 +2463,7 @@ if (INTRO.on) {
       if (ready && ms >= INTRO.minVeilMs) { clearInterval(gate); playFilm(); return; }
       if (filmOK === false || (!ready && ms >= FILM.WAIT_MS)) noFilm(); else return;
     }
-    const inView = map.tilesLoaded() && frames > 0 && ms >= INTRO.minVeilMs;
+    const inView = map.tilesLoaded() && frames > 0 && ms >= INTRO.minVeilMs && (params.get('lite') !== '1' || !!(window.__lite?.st.ready && (window.__lite.st.near || ms > 14000)));   // (the phone's city: every square stands, and the squares of this view in their right grade)
     if (inView && !inViewAt) inViewAt = ms;
     // ...and, for at most restWaitMs more, until the tiles around the view and the photograph on the ground are in too: what still
     // loads under the first second of the flight makes it stutter (52 to 57 ms a frame against 43, measured 2026-11-12)
