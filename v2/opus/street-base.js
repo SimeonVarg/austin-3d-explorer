@@ -198,16 +198,20 @@ export function deckGrain(m, day, road = ROAD) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec4 vDeck; uniform float groundDay;${NOISE}${road ? ROAD_FN : ASPHALT_FN}`).replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 p = vDeck.xz; float mpp = max(length(dFdx(p)), length(dFdy(p)));
-  if (vDeck.w > .9) { float pale = smoothstep(.055, .085, diffuseColor.g);
+  float most = max(max(diffuseColor.r, diffuseColor.g), 1e-3), veg = smoothstep(.36, .52, 1. - min(diffuseColor.r, diffuseColor.b) / most) * step(.4, vDeck.w) * step(diffuseColor.r, diffuseColor.g);      // (31 Dec) the banks of the freeway are grass: no cracks and patches of a road on them, blades and dry spots
+  if (vDeck.w > .9) { float pale = max(veg, smoothstep(.055, .085, diffuseColor.g));
 ${road ? `    // the concrete of the walks: joints every 1.52 m across, a wide one every 12.2 m, every slab its own shade (the lake's three street bridges run the same way)
     float al = .9516 * p.y - .3074 * p.x, slab = sH(vec2(floor(al / 1.524), floor((.9516 * p.x + .3074 * p.y) / 1.829))), jo = max(max(sLine(al, 1.524, .010), sLine(.9516 * p.x + .3074 * p.y, 1.829, .005)), sLine(al, 12.192, .02)), st = texture2D(tRoad, p / 1.6).r - .5, bl = texture2D(tRoad, p / 9.7).g - .5, wk = pale * step(diffuseColor.g, .104) * step(.09, diffuseColor.g);
     diffuseColor.rgb *= mix(vec3(1.), vec3(1.01, 1.055, 1.11) * (1. + (slab - .5) * .18 * (1. - smoothstep(.15, .7, mpp)) + .34 * st + .30 * bl) * (1. - .74 * jo), wk);
-` : ''}    diffuseColor.rgb *= mix(${road ? `sRoad(p, .3124, .3, 0., smoothstep(.45, .92, 1. - (cameraPosition.y - vDeck.y) / distance(cameraPosition, vDeck.xyz)))` : 'sAsphalt(p, mpp)'} / vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}), vec3(1. + (.18 * (sN(p * .7) - .5) + .12 * (sN(p * 5.) - .5)) * (1. - smoothstep(.1, .4, mpp))), pale); } }`)
+` : ''}    diffuseColor.rgb *= mix(${road ? `sRoad(p, .3124, .3, 0., smoothstep(.45, .92, 1. - (cameraPosition.y - vDeck.y) / distance(cameraPosition, vDeck.xyz)))` : 'sAsphalt(p, mpp)'} / vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}), vec3(1. + (.18 * (sN(p * .7) - .5) + .12 * (sN(p * 5.) - .5)) * (1. - smoothstep(.1, .4, mpp))), pale); } 
+${road ? `  if (veg > 0.) { float dry = smoothstep(.34, .66, .55 * sN(p / 11.) + .45 * sN(p / 3.1 + 9.)), g1 = texture2D(tRoad, p / 1.3).r - .5, g2 = texture2D(tRoad, p.yx / 5.3).g - .5;
+    diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.60, .90, .56), vec3(.95, .97, .80), dry) * (1. + .80 * g1 + .75 * g2), veg); }
+` : ''}}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 { float pale = smoothstep(.035, .10, diffuseColor.g), fill = mix(1.45, 1., pale), shine = mix(1., .25, groundDay); reflectedLight.indirectDiffuse *= mix(vec3(1.), mix(vec3(1.07, 1., .86), vec3(1.03, 1., .945), pale) * fill, groundDay * step(.9, vDeck.w));
   reflectedLight.indirectSpecular *= shine; reflectedLight.directSpecular *= shine; }`);
   };
-  m.customProgramCacheKey = () => 'opus bridge deck 1' + road;
+  m.customProgramCacheKey = () => 'opus bridge deck 2' + road;
   return m;
 }
 
