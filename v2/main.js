@@ -1,5 +1,6 @@
 import {bring, helper} from './opus/again.js';   // (before everything else: a file that did not arrive is asked for again)
 import {speed} from './opus/speed.js';   // (first: it must know the materials from the start)
+import { clip } from './opus/clip.js';   // (the phone's city: only what the picture can show is drawn)
 import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
 import { FLOW, installFlow } from './opus/flow.js';
@@ -1449,7 +1450,7 @@ function addBridges(list) {
     const m = new THREE.Mesh(geometryOf(t, true), t.key.startsWith('fine') ? bridgeFine : bridgeMaterial);
     m.castShadow = true; m.receiveShadow = !t.key.endsWith(':edge'); m.name = 'bridge ' + t.key; m.visible = !t.key.startsWith('foot sheet');      // (a sheet is only read: by the cars and the lamps)
     for (const a of [m.geometry.attributes.position, m.geometry.attributes.normal, m.geometry.index]) a.stays = true;   // (the cars and the deck lamps read the decks later)
-    cityGroup.add(m); city.bridges.push(m);
+    cityGroup.add(m); city.bridges.push(m); if (LITE && m.visible) clip(m);
   }
 }
 const idKeys = (id) => { id = String(id); return id.length > 8 && /^[0-9a-f]{8}-/.test(id) ? [id, id.slice(0, 8)] : [id]; };
@@ -1489,7 +1490,7 @@ function addBuildings(list) {
       x.ids.forEach((id, k) => { for (const key2 of idKeys(id)) { const l = city.byId.get(key2) || []; l.push([rec, k]); city.byId.set(key2, l); } });
       city.buildings.push(rec);
     });
-    cityGroup.add(m);
+    cityGroup.add(m); if (LITE) clip(m, { cell: 150 });
   }
   if (FACADES) towerSkins(city);   // opus/towers.js
   if (city.hidden.size) setHidden([...city.hidden], true, true);
@@ -2110,7 +2111,10 @@ const VEIL_MS = params.get('opus') === '1' && params.get('veilold') !== '1' ? +(
 // ?cap=30: at most so many pictures a second while the camera moves (the laptop's power then lasts longer)
 const CAP_MS = +params.get('cap') > 0 ? 1000 / +params.get('cap') : 0; let shownAt = 0;
 function frame(now) {
-  requestAnimationFrame(frame);
+  // (31 Dec) The leaves' soft edges leave dots in the picture that are a little see-through: on an iPhone the page behind the canvas shone through them, white dots on all far land. After the picture
+// every dot is made solid. (?seal=0 = as before)
+function seal() { if (params.get('seal') === '0') return; const gl = renderer.getContext(), c = renderer.state.buffers.color; c.setMask(true); c.setClear(0, 0, 0, 1); gl.colorMask(false, false, false, true); gl.clear(gl.COLOR_BUFFER_BIT); gl.colorMask(true, true, true, true); }
+requestAnimationFrame(frame);
   if (waitingForOpening) return;
   if (waitless) waitlessStep(now);
   if (CAP_MS && wasMoving && now - shownAt < CAP_MS - 5) return;
@@ -2210,6 +2214,7 @@ function frame(now) {
   if (steady) { steady.render(adapt.scale, moving || adapt.scale < 1, changed); if (steady.more()) steadySoft = true; }
   else if(lensPass){if(rests&&carsOver.state.on){lensPass.render(false);carsOver.took()}else lensPass.render()}
   else renderer.render(scene, camera);
+  if (LITE) seal();
   if (flow !== null && !moving && (!veilUp || veilLast)) cardMark(t0);
   if (!moving && !veilUp) restCost += (Math.min(400, performance.now() - t0) - restCost) * .3;
   adapt.lastDraw = restAt = now; adapt.movingDraw = moving;
