@@ -1609,6 +1609,7 @@ const tilesReady = (async () => {
     }
     tiles = t;
     if (t.lite) t.lite.startLite({ scene, camera, renderer, sun, hide: (ids) => setHidden(ids, true), night: () => momentNow, redraw: () => { dirty = true; sun.shadow.needsUpdate = true; } });
+    if (t.lite && params.get('litecars') !== '0') { const w = setInterval(() => { if (!window.__lite?.st.ready || document.getElementById('veil')) return; clearInterval(w); import('./opus/lite-cars.js').then((c) => c.startLiteCars({ scene, camera, redraw: () => { dirty = true; } })).catch((e) => console.warn('[lite cars]', e.message)); }, 500); }   // (after the houses: nobody waits for a car)
     applyBlenderTops();
     return t.manifest;
   } catch (e) {
@@ -2042,8 +2043,10 @@ const lensPass= !PHONE && !STEADY_ON && !GLIDE.ON && params.get('optics')==='1' 
 const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, content: () => tiles ? tiles.stats.loaded + tiles.stats.disposed + (tiles.fading.size ? .5 : 0) : 0, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
 const carsOver = flow !== null && opusCars ? installOver({ renderer, scene, camera, flow, cars: opusCars, lens: lensPass, street: movingCars, people: () => campus?.walkers?.(), slow: () => card.slow }) : null;   // (opus/cars-over.js: the driving cars in every picture of the screen)
 // During the opening flight the page still loads the city: the cars stay in the city's picture until the blocks are there, or 12 s after the flight (33 pictures a second instead of 39 in that flight, and 20 blocks late)
+// (30 Dec) 12 s was too long for a quick card (a slow one builds the programs of the cars for 5 s, and no block comes in that time): until then each step of a car drew the whole city again, 10 pictures a second for 17 s after the landing. ?carsland=12000 = as before
+const CARS_LAND = +(params.get('carsland') ?? 1200);
 let carsGo = params.get('carsover') === '2', carsWait = 0, carsLook = 0;
-const carsMay = (now) => { if (carsGo) return true; if (veilUp || /^(primed|flying)$/.test(introFlight.flight?.state)) { carsWait = now; return false; } if (now - carsWait > 12000) return carsGo = true; if (now - carsLook < 1000) return false; carsLook = now; const t = tiles?.summary(); return carsGo = !t || (now - carsWait > 1000 && t.wanting === 0 && t.loading === 0); };
+const carsMay = (now) => { if (carsGo) return true; if (veilUp || /^(primed|flying)$/.test(introFlight.flight?.state)) { carsWait = now; return false; } if (now - carsWait > (card.slow ? 12000 : CARS_LAND)) return carsGo = true; if (now - carsLook < 1000) return false; carsLook = now; const t = tiles?.summary(); return carsGo = !t || (now - carsWait > 1000 && t.wanting === 0 && t.loading === 0); };
 let inFlow = false; const REST_MS = 1000 / (+(params.get('resthz') ?? 15) || Infinity), REST_ALL_MS = params.has('resthz') ? REST_MS : 1000 / 30;
 const REST_ON = !lensPass && !STEADY_ON && (params.has('rest') ? params.get('rest') !== '0' : FAST && !navigator.webdriver);
 const rest = REST_ON ? installRest({ THREE, renderer, scene, camera }) : null;
@@ -2134,7 +2137,7 @@ function frame(now) {
   if (moving) card.gap += (gap - card.gap) * .1; const slowPage = CARD.ON && moving && !veilUp && card.gap > CARD.GAP_MS; if (slowPage) pace.ms = Math.min(pace.moving, card.gap * CARD.SHARE);
   // A slow card: the camera does not breathe after each touch (it never came to a sharp, still picture), a block comes without a fade (one drawn picture showed it pale)
   if (card.slow && FLY.TUNE.BOB_TIMEOUT > 0 && !(controls.bobGain > .01)) FLY.TUNE.BOB_TIMEOUT = 0;
-  if (tiles) tiles.quick = CARD.ON && cityMs() > 300;
+  if (tiles) tiles.quick = CARD.ON && (cityMs() > 300 || LOAD_REST * restCost > 200 && !moving && !inFlow && !veilUp && now - flow.lastMove > 1500);   // (a fade needs some pictures)
   if (moved) { markers.update(); if (!easing) map.fire('move'); }
   if (frameLog.on && frameLog.orbit) { orbitStep(); }
   if (tiles) {
@@ -2162,7 +2165,7 @@ function frame(now) {
   }
   if (rests && !sized) carsOver.still();   // (the kept picture of the city, with the cars of now)
   if (flow !== null && !moving && !veilUp && !frameLog.on && !filmPlaying && !inFlow && !sized && flow.idle?.(now)) return;   // (at rest: the picture of all around, for the next turn)
-  if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && !sized && (card.slow ? restPause(now) : now - flow.lastMove > 1500 && restWaits(now))) return;
+  if (flow !== null && REST_MS > 0 && !moving && !veilUp && !frameLog.on && frames > 60 && !sized && (card.slow ? restPause(now) : (now - flow.lastMove > 1500 || LOAD_REST > 0 && carsOver.state.on) && restWaits(now))) return;
   // water in view moves: keep drawing (water.js, ?water=1). With the camera at rest and the clean still on (rest.js), the still goes
   // on as a running mean instead: a plain frame each time would stop the still for good over any view with the lake in it
   const waterMoving = !!(water && water.update(now));
@@ -2208,6 +2211,7 @@ function frame(now) {
   else if(lensPass){if(rests&&carsOver.state.on){lensPass.render(false);carsOver.took()}else lensPass.render()}
   else renderer.render(scene, camera);
   if (flow !== null && !moving && (!veilUp || veilLast)) cardMark(t0);
+  if (!moving && !veilUp) restCost += (Math.min(400, performance.now() - t0) - restCost) * .3;
   adapt.lastDraw = restAt = now; adapt.movingDraw = moving;
   if (!frames) { try { window.loaderSceneReady?.(); } catch (e) {} }
   if (frameLog.on) { frameLog.cpu.push(performance.now() - t0); frameLog.scales.push(adapt.scale); if (frameLog.last) frameLog.dts.push(now - frameLog.last); frameLog.last = now; }
@@ -2238,13 +2242,15 @@ if (AWAKE_MS && renderer.getContext().fenceSync) {
 
 // At rest only cars, people and water move: 15 pictures a second while blocks still come in, 30 when all of them stand (laptop, Sixth Street: card 43 | 79 %, 73 | 78 C).
 // Where one picture takes the card too long for 30 (the longest time between two calls of the browser says it), it stays at 15: more would only be heat. ?resthz=15 = always 15, ?resthz=0 = as many as it can
+// (30 Dec) While blocks come in, a whole picture is made only as often as the page can pay for it: a quarter of the time, the rest is for the loading and for smooth cars. ?loadrest=0 = as before
+const LOAD_REST = carsOver !== null ? +(params.get('loadrest') ?? 4) : 0; let restCost = 0;
 let restMs = REST_MS, restAsked = 0, restLong = 0, restNeeds = 0, restDrawn = 0;
 function restWaits(now) {
   const d = now - restAsked; restAsked = now; if (d < 400) restLong = Math.max(restLong, d);
   if (now - adapt.lastDraw < restMs - 5) return true;
   if (adapt.lastDraw !== restDrawn) { restDrawn = adapt.lastDraw; restNeeds += (restLong - restNeeds) * .1; }
   restLong = 0; const all = !tiles || (tiles.active === 0 && !(tiles.queue && tiles.queue.length));
-  restMs = all && restNeeds < (restMs < REST_MS ? 50 : 36) ? REST_ALL_MS : REST_MS;
+  restMs = all && restNeeds < (restMs < REST_MS ? 50 : 36) ? REST_ALL_MS : all ? REST_MS : Math.max(REST_MS, LOAD_REST * restCost);
   return false;
 }
 

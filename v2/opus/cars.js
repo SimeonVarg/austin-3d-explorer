@@ -228,6 +228,7 @@ class Lamps {
   put(power, tall) { this.m.uniforms.power.value = power; this.m.uniforms.tall.value = tall; this.mesh.visible = this.n > 0; this.g.setDrawRange(0, this.n); for (const k of ['lampAt', 'lampSide']) { const a = this.g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; } }
 }
 
+export { Batch, farShape, contactMaterial, carry, inFrame, dot, HALF };      // (opus/lite-cars.js: the parked ones on a phone)
 export function installCars({ scene, camera, redraw, sun, moment }) {
   if (!CARS.ON) return null;
   const root = new THREE.Group(); root.name = 'Cars (opus)'; scene.add(root); const drv = new THREE.Group(); drv.name = 'Driving cars (opus)'; scene.add(drv);      // the driving ones by themselves: opus/cars-over.js
