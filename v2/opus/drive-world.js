@@ -94,8 +94,8 @@ export async function makeWorld({ scene, field, cars, vehicles, traffic }) {
   }
   // poles, hydrants, letter boxes: the lists that street-things.js, street.js and lamps.js keep for what stands near the camera
   // and everything else on the walk that a car does not drive through: bike racks and the bikes in them, benches, news boxes, cabinets, meters, bus shelters. Its size is read from its own shape (extent)
-  const THIN = /^opus pole/, ROUND = /^opus (hydrant|bin)$/, BOX = /^opus (planter|mailbox|news|cabinet|bench|rack|bike|scooter|table|pay|board)$|^(Seton|Shoal Creek|Hoop|Slat bench|Payment station) • |^shelter (backs|posts)$|^bench (seats|backs)$/;
-  function pick() { const out = []; scene.traverse((m) => { if (!m.isInstancedMesh) return; const s = m.name, r = THIN.test(s) ? .17 : ROUND.test(s) ? .25 : s === 'signal footings' ? .4 : /^lamps /.test(s) && !/ far$/.test(s) ? .12 : /^opus (bollard|meter|umbrella)$|^stop poles$|^Bell standard • /.test(s) ? .08 : 0; if (r) out.push({ m, r }); else if (BOX.test(s)) { const b = extent(m.geometry); if (b) out.push({ m, r: 0, box: b }); } }); return out; }
+  const THIN = /^opus pole/, ROUND = /^opus (hydrant|bin)$/, BOX = /^opus (planter|mailbox|news|cabinet|bench|rack|bike|scooter|table|pay|board|shelter)$|^(Seton|Shoal Creek|Hoop|Slat bench|Payment station) • |^shelter (backs|posts)$|^bench (seats|backs)$/;
+  function pick() { const out = []; scene.traverse((m) => { if (!m.isInstancedMesh) return; const s = m.name, r = THIN.test(s) ? .17 : ROUND.test(s) ? .25 : s === 'signal footings' ? .4 : /^lamps /.test(s) && !/ far$/.test(s) ? .12 : /^opus (bollard|meter|umbrella|stop)$|^stop poles$|^Bell standard • /.test(s) ? .08 : 0; if (r) out.push({ m, r }); else if (BOX.test(s)) { const b = extent(m.geometry); if (b) out.push({ m, r: 0, box: b }); } }); return out; }
   // the box round what a shape has between .15 and 1.4 m over the ground: its middle and half its size
   const sizes = new WeakMap(); function extent(g) {
     if (sizes.has(g)) return sizes.get(g); const P = g.attributes.position, I = g.index, n = I ? I.count : P.count; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;

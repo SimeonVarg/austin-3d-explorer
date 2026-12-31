@@ -1387,7 +1387,7 @@ if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('vehi
   vehicles=installVehicles({THREE,scene,camera,show:params.get('vehicles')==='1',
     redraw:()=>{dirty=true;sun.shadow.needsUpdate=true;}});
 }
-const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1'
+const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1' && !(OPUS_LOOK && params.get('carnet')!=='0' && params.get('opustraffic')!=='0' && params.get('opuscars')!=='0')
   ? traffic({T:THREE,camera,scene,params,moment:()=>momentNow}) : null;
 const opusCars=OPUS_LOOK&&!LITE&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
 // ?drive=1: a car to drive through the city oneself (opus/drive.js; only the button is there until somebody presses it)
@@ -1444,7 +1444,8 @@ function addRibbons(list, order, into) {
 // raised bridge decks (city-worker.js buildBridges, LOOK.BRIDGE): solid, lit by their own normals, cast shadows (the edges take none); not
 // hidden with the flat ribbons when the ground photograph comes in. ?bridges=0 leaves them out.
 if (params.get('bridges') === '0') LOOK.BRIDGE.ON = false;   // before the worker starts: it then draws the bridges as flat strips again
-const bridgeMaterial = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay), bridgeFine = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay); bridgeFine.color.setScalar(.25);      // (fine: corner colours times 4, so that dark asphalt has shades; the same program)
+const deckRoad = params.get('asphalt') !== '0' && params.get('near') !== '0' && !PHONE;      // (the picture of the road surface comes with the streets: without them the decks keep their old grain)
+const bridgeMaterial = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay, deckRoad), bridgeFine = deckGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), groundDay, deckRoad); bridgeFine.color.setScalar(.25);      // (fine: corner colours times 4, so that dark asphalt has shades; the same program)
 function addBridges(list) {
   for (const t of list) {
     const m = new THREE.Mesh(geometryOf(t, true), t.key.startsWith('fine') ? bridgeFine : bridgeMaterial);

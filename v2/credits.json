@@ -252,6 +252,19 @@
      ]
     },
     {
+     "id": "ambientcg-asphalt",
+     "name": "ambientCG, asphalt",
+     "credit": "Asphalt 031 from ambientCG.",
+     "licence": "CC0 1.0",
+     "licence_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+     "source": "https://ambientcg.com/a/Asphalt031",
+     "used_for": "stones and cracks of the roads",
+     "note": "",
+     "files": [
+      "v2/opus/asphalt.jpg"
+     ]
+    },
+    {
      "id": "eztree",
      "name": "EZ-Tree",
      "credit": "Tree shapes grown with EZ-Tree 1.1.0, © 2024 Daniel Greenheck.",
@@ -321,6 +334,21 @@
      "note": "",
      "files": [
       "v2/data/street/ (letter picture)"
+     ]
+    },
+    {
+     "id": "overpass",
+     "name": "Overpass",
+     "credit": "Overpass, © 2021 The Overpass Project Authors.",
+     "licence": "SIL Open Font License 1.1",
+     "licence_link": "./licences.txt",
+     "source": "https://github.com/RedHatOfficial/Overpass",
+     "used_for": "letters on street signs and bus stops",
+     "note": "",
+     "files": [
+      "v2/opus/street-letters.png",
+      "v2/opus/street-letters.json",
+      "v2/opus/street-things.js"
      ]
     },
     {

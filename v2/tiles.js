@@ -40,6 +40,7 @@ import { sheetsAhead } from './opus/sheets.js';
 import { onePlan } from './opus/oneplan.js';
 import { ONE_TILE, kindOf, PLAIN_ROOF, plainShade, whiteMaps } from './opus/onetile.js';
 import { roomsOn } from './interiors.js';
+import { stops } from './opus/street-stops.js';
 import { displayOn } from './north-retail.js';
 import { clayOn } from './clay.js';
 import { districtIndex } from './north-grid.js';
@@ -338,6 +339,7 @@ export class TileStreamer {
         const atlas = await (globalThis.__soon || fetch)(new URL('./north/coverage.json', import.meta.url), { cache: 'no-cache' });
         if (!atlas.ok) throw new Error('survey ' + atlas.status);
         const batch = await atlas.json();
+        if (await stops()) batch.tiles = batch.tiles.filter((t) => !t.id.startsWith('stop_'));   // (the bus stops are shared shapes now, opus/street-stops.js)
         if(PQ.get('seton')==='1')batch.tiles.push({"id":"seton_podium","lod0":"north/seton_podium.glb","bounds":[-479,-279,-439,-215],"buildings":[],"bytes":[1124016,0],"tris":[60148,0],"localRange":157,"landscape":true});
         if (PQ.get('library') === '1') {
           const library = {"tile":{"id":"library_creek","lod0":"north/library_creek.glb","bounds":[-1252,2177,-1125,2287],"buildings":["austin-central-library"],"civic":true,"bytes":[1312416,0],"tris":[65747,0],"localRange":940},"slug":"austin-central-library","building":{"tile":"library_creek","map_ids":["w516271467"],"name":"Austin Central Library","model":"survey","x":-1193.39,"z":2231.46,"top":33.26}};

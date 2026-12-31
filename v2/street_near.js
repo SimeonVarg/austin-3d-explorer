@@ -18,11 +18,12 @@ import { groundNearEnabled } from './ground-near.js';
 import { loadSafeStreet } from './street-data.js';
 import { installStreetBase, STREET, REPLACED, streetLanes, publishLanes, laneRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { installStreetThings } from './opus/street-things.js';   // ?opus=1 only
-import { clipCopies } from './opus/clip.js';   // the phone's city: only the signs near the camera are sent
+import { stops, signNames } from './opus/street-stops.js';   // ?opus=1 only
 import { onDeck } from './opus/on-deck.js';   // signs on a raised road deck, ?opus=1 only
 import { installStreetShops } from './opus/street-shops.js';   // ?opus=1 only
 import { installStreetCanopies } from './opus/street-canopies.js';   // ?opus=1 only
 import { installPlazas } from './opus/plazas.js';   // ?opus=1 only, off with &plazas=0
+import { clipCopies } from './opus/clip.js';   // the phone's city: only the signs near the camera are sent
 
 const params = new URLSearchParams(location.search);
 // grey concrete at the buildings' grade with the street one curb lower (street-look.js SIDEWALK_LOOK); ?sidewalk=0 = the old raised slab
@@ -487,10 +488,12 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     if (!ONGROUND) for (const [k, rows] of byKind) inst('arrows ' + k, arrowShape(k), nearMaterial(N.PAINT_WHITE, { stripe: true }), rows, 0.96);
 
     // signs: a post per location, panels stacked from the top; the face normal looks along the panel's angle
-    const posts = [], panels = new Map(), inkBuckets = new Map();
-    const atlas = signFaces ? await new Promise(resolve => new THREE.TextureLoader().load(new URL('./data/street/sign_glyphs.png',import.meta.url).href,resolve,undefined,()=>resolve(null))) : null;
+    const posts = [], panels = new Map(), inkBuckets = new Map(), names = await signNames(); let letters = names ? await fetch(new URL('./opus/street-letters.json', import.meta.url)).then(r => r.ok ? r.json() : null).catch(() => null) : null;   // (?names=0: thin name strips, none on the signal arms)
+    const sheet = (u) => new Promise(resolve => new THREE.TextureLoader().load(new URL(u,import.meta.url).href,resolve,undefined,()=>resolve(null)));
+    let atlas = signFaces ? await sheet(letters ? './opus/street-letters.png' : './data/street/sign_glyphs.png') : null;
+    if (!atlas && letters && signFaces) { letters = null; atlas = await sheet('./data/street/sign_glyphs.png'); }      // (the new letters did not come: the old sheet of letters)
     const faceMap = new Map((atlas ? signFaces.records : []).map((r, i) => [JSON.stringify(r), signFaces.faces[i]]));
-    const glyphs = new Map(Object.entries(signFaces?.glyphs || {}));
+    const glyphs = new Map(Object.entries(letters?.glyphs || signFaces?.glyphs || {}));
     const inkColor = new THREE.Color();
     function inkPoly(points, triangles, x, z, a, yy, color, uv = null) {
       const key=Math.floor(x/SQ)+','+Math.floor(z/SQ);
@@ -505,20 +508,21 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       ink.idx.push(...triangles.map(i => start + i));
     }
     function legend(text, spec, k, x, z, a, yy) {
-      const white = k === 1 || k === 2;
+      const white = k === 1 || k === 2 || k === 6;
       // White inset rim on stop/blade signs, red rim on the point-down yield sign.
       let rim;
       if (k === 1) rim = Array.from({length: 8}, (_,i) => { const q = (i + .5) * Math.PI / 4; return [Math.cos(q) * spec.w / 2, Math.sin(q) * spec.h / 2]; });
       else if (k === 3) rim = [[-spec.w / 2, spec.h / 2], [spec.w / 2, spec.h / 2], [0, -spec.h / 2]];
       else rim = [[-spec.w/2,-spec.h/2],[spec.w/2,-spec.h/2],[spec.w/2,spec.h/2],[-spec.w/2,spec.h/2]];
-      const rimWidth = k === 3 ? N.SIGN_YIELD_BORDER_M : N.SIGN_BORDER_M;
+      const rimWidth = k === 3 ? N.SIGN_YIELD_BORDER_M : spec.cap ? spec.h * .035 : N.SIGN_BORDER_M, inset = spec.cap ? 1 : N.SIGN_BORDER_INSET;
+      if (spec.cap) rim = rim.map(([u,v])=>[u-Math.sign(u)*spec.h*.045,v-Math.sign(v)*spec.h*.045]);      // name signs: the same margin on all four sides
       const sx = 1 - 2 * rimWidth / spec.w, sy = 1 - 2 * rimWidth / spec.h;
-      const outer = rim.map(([u,v])=>[u*N.SIGN_BORDER_INSET,v*N.SIGN_BORDER_INSET]), inner = outer.map(([u,v])=>[u*sx,v*sy]);
+      const outer = rim.map(([u,v])=>[u*inset,v*inset]), inner = outer.map(([u,v])=>[u*sx,v*sy]);
       const points = outer.concat(inner), tris = [];
       for (let i=0;i<rim.length;i++) { const j=(i+1)%rim.length, n=rim.length; tris.push(i,j,n+i,j,n+j,n+i); }
       inkPoly(points,tris,x,z,a,yy,k===3?N.SIGN_RED:white?N.SIGN_WHITE:N.SIGN_INK);
       const widths = text.map(line => [...line].reduce((v,ch) => v+(glyphs.get(ch)?.advance || .5),0));
-      const scale = Math.min(spec.w * (k===3?N.SIGN_YIELD_TEXT_FILL:N.SIGN_TEXT_FILL) / Math.max(...widths,1), spec.h * (k===3?N.SIGN_YIELD_TEXT_HEIGHT:N.SIGN_TEXT_FILL) / (text.length * N.SIGN_LINE_SPACING));
+      const scale = spec.cap || Math.min(spec.w * (k===3?N.SIGN_YIELD_TEXT_FILL:N.SIGN_TEXT_FILL) / Math.max(...widths,1), spec.h * (k===3?N.SIGN_YIELD_TEXT_HEIGHT:N.SIGN_TEXT_FILL) / (text.length * N.SIGN_LINE_SPACING));
       text.forEach((line,i) => {
         let left = -widths[i]*scale/2;
         const baseline = (text.length-1)*N.SIGN_LINE_SPACING*scale/2 - i*N.SIGN_LINE_SPACING*scale - scale/2 + (k===3?spec.h*N.SIGN_YIELD_TEXT_RISE:0);
@@ -533,49 +537,69 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       });
     }
     let drawnPanels = 0, omittedPanels = 0;
-    for (const s of d.signs) {
+    // a name sign that can be read: capital height first, the letters in their own width set the length of the sign, both sides carry the name; k 2 green (City), 6 burnt orange (campus)
+    const say = (t) => t.toLowerCase().replace(/(^|[^a-z0-9'])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/ Half\b/, ' 1/2').replace(/\b(Ih|Mlk|Nb|Sb|Ut)\b/g, (m) => m.toUpperCase());
+    const nameSize = (text, cap, most) => { const em = [...text].reduce((v, ch) => v + (glyphs.get(ch)?.advance || .5), 0) + 1.5; return [Math.min(cap, most / em), Math.min(cap, most / em) * em]; };
+    const nameSign = (name, x, z, a, yy, h, cap, most, camp) => {
+      const text = letters ? say(name) : name, size = nameSize(text, cap, most), w = size[1], k = camp ? 6 : 2, spec = { w, h, cap: size[0] };
+      (panels.get(k) || panels.set(k, []).get(k)).push([x, yy, z, a, 1, h / N.SIGNS[2].h, w / N.SIGNS[2].w]);
+      for (const t of [a, a + Math.PI]) { const o = .016 - N.SIGN_INK_OFFSET_M; legend([text], spec, k, x + Math.cos(t) * o, z + Math.sin(t) * o, t, yy); } drawnPanels++; };
+    // the back of a printed plate: bare dull aluminium, on the ink's own shape and program
+    const plateBack = (spec, x, z, a, yy) => { const w = spec.w / 2, h = spec.h / 2, p = spec.shape === 'octagon' ? Array.from({ length: 8 }, (_, i) => [Math.cos((i + .5) * Math.PI / 4) * w, Math.sin((i + .5) * Math.PI / 4) * h]) : spec.shape === 'diamond' ? [[w, 0], [0, h], [-w, 0], [0, -h]] : spec.shape === 'triangle' ? [[-w, h], [0, -h], [w, h]] : [[-w, -h], [w, -h], [w, h], [-w, h]], t = [];
+      for (let i = 1; i + 1 < p.length; i++) t.push(0, i, i + 1); const o = .057 + N.SIGN_INK_OFFSET_M; inkPoly(p, t, x + Math.cos(a) * o, z + Math.sin(a) * o, a + Math.PI, yy, '#3a3e41'); };
+    const foot = (x, z, lift = 0) => { posts.push([x, lift + N.CURB_HEIGHT_M - .02, z, 0, 2.5, .035, 2.5], [x, lift + N.CURB_HEIGHT_M, z, 0, 1.5, .10, 1.5]); }, link = (x, z, y) => posts.push([x, y - .16, z, 0, .55, .05, .55]);      // base plate and collar; the piece between two name blades
+    const thick = names ? [.066, .008] : [.06, .02];      // printed plates: distance from the post, thickness
+    let number = -1; for (const s of d.signs) { number++;
       await step();
-      let [x, z, n] = s; const faces = faceMap.get(JSON.stringify(s)), deck = STREET && onDeck(x, z), lift = deck?.[2] || 0; if (deck?.length > 3) [, , , x, z] = deck;
+      let [x, z, n] = s; const faces = names && atlas ? signFaces.faces[number] : faceMap.get(JSON.stringify(s)), deck = STREET && onDeck(x, z), lift = deck?.[2] || 0; if (deck?.length > 3) [, , , x, z] = deck;
       if (!faces?.some(Boolean)) { omittedPanels += n; continue; }
       const stackHeight = faces.reduce((sum,face,i)=>sum+(face && s[3+i*2]!==2 ? (N.SIGNS[s[3+i*2]] || N.SIGNS[0]).h+N.SIGN_STACK_GAP_M : 0),0);
       const top = Math.max(N.SIGN_TOP_M,N.SIGN_CLEARANCE_M+stackHeight);
       const bladeY = Math.max(N.SIGN_BLADE_Y_M,top+N.SIGN_BLADE_GAP_M);
-      const poleHeight = Math.max(N.SIGN_POST_M,faces.some((f,i)=>f && s[3+i*2]===2) ? bladeY+.1 : top+.05);
-      posts.push([x, lift - 0.1, z, 0, 1, poleHeight+0.1, 1]);
+      const named = faces.some((f,i)=>f && s[3+i*2]===2), poleHeight = names && named ? bladeY-.11 : Math.max(N.SIGN_POST_M,named ? bladeY+.1 : top+.05); let blades = 0; const more = names?.posts[number];
+      const low = names && named ? N.CURB_HEIGHT_M - .01 : -.1; posts.push([x, lift + low, z, 0, 1, poleHeight - low, 1]); if (names && named) foot(x, z, lift);      // (a pole with a base plate does not go on under the ground: it was seen through the kerb)
       let y = top + lift;
       for (let i = 0; i < n; i++) {
         const k = s[3 + i * 2], a = s[4 + i * 2], spec = N.SIGNS[k] || N.SIGNS[0];
         if (!faces[i]) { omittedPanels++; continue; }
+        if (k === 2 && names) { if (blades) link(x, z, bladeY + lift + .27 * blades); nameSign(names.say[faces[i].join(' ')] || faces[i].join(' '), x, z, a, bladeY + lift + .27 * blades++, .24, .135, 1.7, more?.[0]); continue; }
         const yy = k === 2 ? bladeY + lift : (y -= spec.h + N.SIGN_STACK_GAP_M) + spec.h / 2;
-        (panels.get(k) || panels.set(k, []).get(k)).push([x + Math.cos(a) * 0.06, yy, z + Math.sin(a) * 0.06, a]);
-        legend(faces[i], spec, k, x, z, a, yy); drawnPanels++;
+        (panels.get(k) || panels.set(k, []).get(k)).push([x + Math.cos(a) * thick[0], yy, z + Math.sin(a) * thick[0], a]);
+        legend(faces[i], spec, k, x, z, a, yy); if (names) plateBack(spec, x, z, a, yy); drawnPanels++;
       }
+      if (more?.length > 1) { link(x, z, bladeY + lift + .27 * blades); nameSign(names.names[more[1]], x, z, more[2], bladeY + lift + .27 * blades, .24, .135, 1.7, more[3]); }      // the street that crosses here
     }
+    if (names && atlas) for (const [x, z, n, p, m, q] of names.campus) { const y = N.SIGN_BLADE_Y_M; posts.push([x, N.CURB_HEIGHT_M - .01, z, 0, 1, y - .10 - N.CURB_HEIGHT_M, 1]); foot(x, z); link(x, z, y + .27); nameSign(names.names[n], x, z, p, y, .24, .135, 1.7, 1); nameSign(names.names[m], x, z, q, y + .27, .24, .135, 1.7, 1); }      // crossings on the campus
+    // the large name signs that hang from the signal arms
+    const hangers = []; if (names && atlas && safe?.signals) for (const i in names.arms) { const t = names.turns[i], [x, z, a, L] = t && params.get('arms') !== '0' ? [safe.signals[i * 4], safe.signals[i * 4 + 1], t[0], t[1]] : safe.signals.slice(i * 4, i * 4 + 4), [n, camp] = names.arms[i]; if (!(L > 3.5) || t && params.get('arms') === '0') continue;
+      const most = L * .55 - .9, w = nameSize(letters ? say(names.names[n]) : names.names[n], .27, most)[1], at = .45 + w / 2, px = x + Math.cos(a) * at, pz = z + Math.sin(a) * at, y = 6 + N.CURB_HEIGHT_M - .40; nameSign(names.names[n], px, pz, a + Math.PI / 2, y, .46, .27, most, camp);
+      for (const e of [-.34, .34]) hangers.push([px + Math.cos(a) * w * e, y + .22, pz + Math.sin(a) * w * e, 0, .6, .14, .6]); }
     const signMat = (c) => nearMaterial(c, { opaqueDepth: true, roughness: 0.6 });
     // a post's foot sits in the sidewalk slab (it starts below the slab's top), and it throws a shadow, so it reads as standing
-    inst('sign posts', new THREE.CylinderGeometry(N.SIGN_POST_R_M, N.SIGN_POST_R_M, 1, 8).translate(0, 0.5, 0), signMat(N.SIGN_POST), posts, null, true);
+    // in 250 m squares, so that only those near the lens are drawn (one shape, one material)
+    { const geo = new THREE.CylinderGeometry(N.SIGN_POST_R_M, N.SIGN_POST_R_M, 1, 8).translate(0, 0.5, 0), mat = signMat(names ? '#44484b' : N.SIGN_POST), by = new Map(); for (const r of posts.concat(hangers)) { const k = Math.floor(r[0] / SQ) + ',' + Math.floor(r[2] / SQ); (by.get(k) || by.set(k, []).get(k)).push(r); } for (const rows of by.values()) inst('sign posts', geo, mat, rows, null, true); }
     for (const [k, rows] of panels) {
       await step();   // (from here to the last program it was one piece of 412 ms, felt as a stop some time after the first picture)
-      const spec = N.SIGNS[k] || N.SIGNS[0];
+      const spec = k === 6 ? { ...N.SIGNS[2], color: '#5c2205' } : k === 2 && names ? { ...N.SIGNS[2], color: '#0e3d23' } : N.SIGNS[k] || N.SIGNS[0];
       let geo;
-      if (spec.shape === 'octagon') geo = new THREE.CylinderGeometry(spec.w / 2, spec.w / 2, 0.02, 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8);
-      else if (spec.shape === 'diamond') geo = new THREE.BoxGeometry(0.02, spec.h / Math.SQRT2, spec.w / Math.SQRT2).rotateX(Math.PI / 4);
+      if (spec.shape === 'octagon') geo = new THREE.CylinderGeometry(spec.w / 2, spec.w / 2, thick[1], 8).rotateZ(Math.PI / 2).rotateX(Math.PI / 8);
+      else if (spec.shape === 'diamond') geo = new THREE.BoxGeometry(thick[1], spec.h / Math.SQRT2, spec.w / Math.SQRT2).rotateX(Math.PI / 4);
       else if (spec.shape === 'triangle') {
         const shape = new THREE.Shape();shape.moveTo(-spec.w/2,spec.h/2);shape.lineTo(spec.w/2,spec.h/2);shape.lineTo(0,-spec.h/2);shape.closePath();
         geo = new THREE.ShapeGeometry(shape).rotateY(Math.PI/2);
       }
-      else geo = new THREE.BoxGeometry(0.02, spec.h, spec.w);
+      else geo = new THREE.BoxGeometry(k === 2 || k === 6 ? 0.02 : thick[1], spec.h, spec.w);
       inst('signs ' + k, geo, signMat(spec.color), rows, null, true);
     }
     // OSM highway=bus_stop supports a BUS marker; no invented route number or operator name.
     let busPanels = 0;
-    for (let i=0;atlas && i+5<=(safeOsm?.stops.length || 0);i+=5) {
+    const S2 = await stops(); for (let i=0;atlas && !S2 && i+5<=(safeOsm?.stops.length || 0);i+=5) {
       const [x,z,angle]=safeOsm.stops.slice(i,i+5), a=angle+Math.PI/2; if (stopGone(x,z)) continue;
       inkPoly([[-.225,-.225],[.225,-.225],[.225,.225],[-.225,.225]],[0,1,2,0,2,3],x-Math.cos(a)*.065,z-Math.sin(a)*.065,a,2.6,N.SIGNS[0].color);
       legend(['BUS'],{w:0.45,h:0.45},0,x-Math.cos(a)*0.06,z-Math.sin(a)*0.06,a,2.6); busPanels++;
     }
     if (inkBuckets.size) {
-      const mat = signInk(atlas);
+      const mat = signInk(atlas); if (letters) { atlas.generateMipmaps = true; atlas.minFilter = THREE.LinearMipmapLinearFilter; atlas.anisotropy = 4; }      // calm letters far away
       for (const ink of inkBuckets.values()) {
         await step();
         const geo = new THREE.BufferGeometry();
@@ -639,9 +663,9 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
     for (const m of group.children) {
       if (m.name === 'near asphalt') { m.visible = true; continue; }
       if (!low) { m.visible = false; continue; }
-      if (m.isInstancedMesh || !m.geometry.boundingSphere) { m.visible = true; continue; }
-      cs.copy(m.geometry.boundingSphere.center);
-      m.visible = cs.distanceTo(c.position) - m.geometry.boundingSphere.radius < (m.material?.userData?.streetEnd || FADE[1]);
+      const bs = m.isInstancedMesh ? m.boundingSphere : m.geometry.boundingSphere; if (!bs) { m.visible = true; continue; }
+      cs.copy(bs.center);
+      m.visible = cs.distanceTo(c.position) - bs.radius < (m.material?.userData?.streetEnd || FADE[1]);
     }
     if (warmLeft > 0) for (const w of warmSet) w.m.visible = true;
   };
