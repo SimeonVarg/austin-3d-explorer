@@ -8,6 +8,7 @@ import { STREET_LOOK as S, SIDEWALK_LOOK as SWL } from './street-look.js';
 import { loadSafeStreet } from './street-data.js';
 import { STREET, streetMarksNear, paintRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { hour, hourPaint } from './opus/hours.js';
+import { stops, PANES, signNames } from './opus/street-stops.js';
 import { pavementSky } from './open-sky.js';
 
 const params = new URLSearchParams(location.search);
@@ -136,6 +137,11 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
   // a geometry used only once per InstancedMesh (an InstancedMesh owns its own attributes for aBase)
   const box = (sx, sy, sz, ox = 0, oy = 0, oz = 0) => new THREE.BoxGeometry(sx, sy, sz).translate(ox, oy, oz);
   const cyl = (r0, r1, h, oy = 0, seg = 8) => new THREE.CylinderGeometry(r0, r1, h, seg, 1, false).translate(0, oy + h / 2, 0);
+  // a signal head: housing, back plate, three hoods open at the bottom (inside and outside, so that no program changes)
+  function signalHead(y0, hoods) { const pos = [], nor = [], ix = [], add = (g) => { const o = pos.length / 3; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (const i of g.index.array) ix.push(o + i); g.dispose(); };
+    if (!hoods) { add(box(S.SIGNAL_HEAD_W_M, S.SIGNAL_HEAD_H_M, S.SIGNAL_HEAD_D_M, 0, y0, 0)); add(box(.62, 1.40, .02, 0, y0, -.05)); }
+    else for (const j of [-1, 0, 1]) for (const inside of [0, 1]) { const g = new THREE.CylinderGeometry(.168 - inside * .008, .168 - inside * .008, .24, 9, 1, true, Math.PI * .28, Math.PI * 1.44); g.rotateX(Math.PI / 2).rotateZ(0).translate(0, y0 + j * S.SIGNAL_LENS_STEP_M, S.SIGNAL_HEAD_D_M / 2 + .12); if (inside) { const I = g.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; } const N = g.attributes.normal.array; for (let i = 0; i < N.length; i++) N[i] *= -1; } add(g); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(ix); return g; }
   const flatQuad = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);   // 1 x 1 on the ground, x along the bar, z across
 
   const unflat = (a, n) => { const o = []; for (let i = 0; i + n <= a.length; i += n) o.push(a.slice(i, i + n)); return o; };
@@ -166,32 +172,39 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     if (padMesh) padMesh.renderOrder = 0.99;
 
     // ── traffic signals: pole, mast arm, signal heads on the arm, a pedestrian head on every pole ──
-    const sig = unflat(city.signals, 4);
+    const sig = unflat(city.signals, 4), turned = params.get('arms') !== '0' && (await signNames())?.turns, facing = new Set();
+    if (turned) sig.forEach((s, i) => { const t = turned[i]; if (t) { [s[2], s[3]] = t; if (t[2]) facing.add(s); } });   // arms square over the lanes they speak to, lights towards the drivers (air photo 2025; ?arms=0: all to the middle of the crossing)
     const poleRows = sig.map(([x, z, a]) => [x, z, a, 1, 1, 1]);
     // poles start below ground (inside the sidewalk slab), stand on a concrete footing and throw shadows: from 8 m up they read as standing
     instanced('signal poles', cyl(0.13, 0.17, S.SIGNAL_POLE_M + 0.3, -0.3), uprightMaterial(S.SIGNAL_METAL), poleRows, null, { shadow: true });
     instanced('signal footings', cyl(0.38, 0.42, 0.42, -0.1, 12), uprightMaterial(S.FOOTING, 0.9, 0), poleRows, null, { shadow: true });
     const arms = sig.filter((s) => s[3] > 0);
-    instanced('signal arms', box(1, 0.18, 0.18, 0.5, S.SIGNAL_ARM_Y_M, 0), uprightMaterial(S.SIGNAL_METAL),
+    const HEADS = STREET && !phone && params.get('heads') !== '0';   // housing with its back plate and a hood over each lens, a round arm that gets thinner (?heads=0: a plain box)
+    instanced('signal arms', HEADS ? new THREE.CylinderGeometry(.058, .105, 1, 9).rotateZ(-Math.PI / 2).translate(.5, S.SIGNAL_ARM_Y_M, 0) : box(1, 0.18, 0.18, 0.5, S.SIGNAL_ARM_Y_M, 0), uprightMaterial(S.SIGNAL_METAL),
       arms.map(([x, z, a, L]) => [x, z, a, L, 1, 1]), null, { shadow: true });
     const heads = [], headBase = [];
-    for (const [x, z, a, L] of arms) for (const f of S.SIGNAL_HEADS_AT) {
-      heads.push([x + Math.cos(a) * L * f, z + Math.sin(a) * L * f, a, 1, 1, 1]); headBase.push([x, z]);
+    for (const s of arms) for (const f of S.SIGNAL_HEADS_AT) { const [x, z, a, L] = s;
+      heads.push([x + Math.cos(a) * L * f, z + Math.sin(a) * L * f, a + (facing.has(s) ? Math.PI : 0), 1, 1, 1]); headBase.push([x, z]);
     }
     const headY = S.SIGNAL_ARM_Y_M - S.SIGNAL_HANGER_M - S.SIGNAL_HEAD_H_M / 2;
-    instanced('signal heads', box(S.SIGNAL_HEAD_W_M, S.SIGNAL_HEAD_H_M, S.SIGNAL_HEAD_D_M, 0, headY, 0), uprightMaterial(S.SIGNAL_HEAD, 0.5, 0.1), heads, headBase, { shadow: true });
+    instanced('signal heads', HEADS ? signalHead(headY) : box(S.SIGNAL_HEAD_W_M, S.SIGNAL_HEAD_H_M, S.SIGNAL_HEAD_D_M, 0, headY, 0), uprightMaterial(S.SIGNAL_HEAD, 0.5, 0.1), heads, headBase, { shadow: true }); if (HEADS && instanced('signal hoods', signalHead(headY, true), uprightMaterial(S.SIGNAL_HEAD, 0.5, 0.1), heads, headBase)) NEAR[NEAR.length - 1].gone = 100;
     instanced('signal hangers', box(0.07, S.SIGNAL_HANGER_M, 0.07, 0, S.SIGNAL_ARM_Y_M - S.SIGNAL_HANGER_M/2, 0), uprightMaterial(S.SIGNAL_METAL), heads, headBase);
     // Three unlit 12-inch lenses, all in one instanced vertex-colour draw. No invented signal phase.
     const lensPos=[], lensCol=[], lensIndex=[], color=new THREE.Color();
     S.SIGNAL_LENS_COLORS.forEach((c,j)=>{
-      color.set(c);const y=headY+(1-j)*S.SIGNAL_LENS_STEP_M, z=S.SIGNAL_HEAD_D_M/2+.003;
+      color.set(c);if(HEADS)color.multiplyScalar(.38);const y=headY+(1-j)*S.SIGNAL_LENS_STEP_M, z=S.SIGNAL_HEAD_D_M/2+.003;
       const start=lensPos.length/3;lensPos.push(0,y,z);lensCol.push(color.r,color.g,color.b);
       for(let i=0;i<=16;i++) { const a=i*Math.PI/8;lensPos.push(Math.cos(a)*S.SIGNAL_LENS_R_M,y+Math.sin(a)*S.SIGNAL_LENS_R_M,z);lensCol.push(color.r,color.g,color.b);if(i)lensIndex.push(start,start+i,start+i+1); }
     });
+    if (HEADS) for (const [x0, y0, x1, y1] of [[-.31, .66, .31, .70], [-.31, -.70, .31, -.66], [-.31, -.66, -.27, .66], [.27, -.66, .31, .66]]) { const n = lensPos.length / 3; color.set('#b8860f'); for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) { lensPos.push(x, headY + y, -.0385); lensCol.push(color.r, color.g, color.b); } lensIndex.push(n, n + 1, n + 2, n, n + 2, n + 3); }   // yellow edge of the back plate
     const lensGeo=new THREE.BufferGeometry();lensGeo.setAttribute('position',new THREE.Float32BufferAttribute(lensPos,3));lensGeo.setAttribute('color',new THREE.Float32BufferAttribute(lensCol,3));lensGeo.setIndex(lensIndex);lensGeo.computeVertexNormals();
     const lensMat=uprightMaterial('#ffffff',.3,0);lensMat.vertexColors=true;
     instanced('signal lenses',lensGeo,lensMat,heads,headBase);
     instanced('pedestrian heads', box(0.36, 0.36, 0.3, 0.2, 2.9, 0), uprightMaterial(S.SIGNAL_HEAD, 0.5, 0.1), poleRows);
+
+    // glass of the bus shelters (their shape: opus/street-things.js). The program is the one of the lane paint: clear, fades with distance
+    const S2 = await stops(); if (S2) { const m = flatMaterial('#a9bcc2', true), rows = []; m.opacity = .30; m.roughness = .08; m.side = THREE.FrontSide; for (let i = 0; i < S2.shelters.length; i += 3) for (const [px, py, pz, w, h, d] of PANES) { const [x, z, y] = S2.shelters.slice(i, i + 3), c = Math.cos(y), q = Math.sin(y); rows.push([x + c * px + q * pz, z - q * px + c * pz, -y, w, h, d, py]); }
+      const g = instanced('shelter glass', box(1, 1, 1), m, rows); if (g) { g.renderOrder = 1.2; g.receiveShadow = false; } }
 
     // (protected bike lanes: no posts. The City's bike-facility lines follow the street's centreline, not the lane, so posts drawn
     //  from them stood in the middle of Congress Avenue; 2026-10-18.)
@@ -199,7 +212,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     // (street lamps: v2/lamps.js draws them, from v2/data/lamps.json, with models built in Blender; 2026-10-31)
     // ── bus stops and benches (OpenStreetMap): a shelter (roof, back and side glass on posts), a bench, a stop sign post ──
     if (osm && osm.stops) {
-      const st = unflat(osm.stops, 5).filter(([x, z]) => !stopGone(x, z)), bn = unflat(osm.benches || [], 3);
+      const st = unflat(osm.stops, 5).filter(([x, z]) => !S2 && !stopGone(x, z)), bn = unflat(osm.benches || [], 3);
       // facing angle = toward the road; a shelter's open side faces it, set 0.8 m back from the stop point
       const back = (x, z, a, d) => [x - Math.cos(a) * d, z - Math.sin(a) * d];
       const shel = st.filter((s) => s[3]).map(([x, z, a]) => { const [bx, bz] = back(x, z, a, 0.8); return [bx, bz, a, 1, 1, 1]; });

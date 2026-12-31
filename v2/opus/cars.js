@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { OPUS } from './grade.js';
 import { readFleet, bodyMaterial, packed, middleCars } from '../vehicles.js';
 import { readLanes, makeTraffic, mine } from './cars-traffic.js';
+import { busShape, BUS } from './cars-bus.js';
 import { boatMesh } from './cars-boats.js';
 import { cartShape, cartCell } from './cars-carts.js';
 import { dropBoxes } from './cars-old.js';
@@ -38,7 +39,7 @@ const SHARE = [17, 8, 11, 8, 10, 9, 9, 11, 5, 3.5, 3.5, 2, 3, 1, 1.5, 1], KIND =
 const modelOf = (h) => (h < KIND[0] ? 0 : h < KIND[1] ? 1 : h < KIND[2] ? 2 : h < KIND[3] ? 3 : 4), inkOf = (h) => { let s = (h * 7919 % 1) * 103.5, k = 0; while (k < 15 && s > SHARE[k]) s -= SHARE[k++]; return k; };
 const READS = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 7], looksOf = (h) => [READS[inkOf(h)], modelOf(h)];
 const MIX = q.get('carmix') !== '0';      // the list is made so that cars beside each other differ in paint and model (lanes/cars/build/mixcars.mjs, Dec 23). ?carmix=0: both by chance alone, by the same shares as before (another draw than the old list, which is in opus-proof/backup-small/faults1-street)
-const HALF = [[4.68, 1.79], [4.47, 1.826], [4.118, 1.752], [5.15, 1.937], [4.836, 1.859]];
+const HALF = [[4.68, 1.79], [4.47, 1.826], [4.118, 1.752], [5.15, 1.937], [4.836, 1.859], BUS];
 // the far copy's outline, metres along the car (+x = front): [rear, tail top, rear glass foot, roof rear, roof front, windscreen foot, bonnet front, front], heights
 const SHAPE = [
   { x: [-2.34, -1.66, -.98, .42, 1.18, 2.34], belt: .90, hood: .86, tail: .88, roof: 1.405 },
@@ -206,7 +207,8 @@ async function readPlaces(buf) {
   return { cells, cars };
 }
 
-const TAIL_Y = [.75, .85, .77, .92, .85];      // middle of the red lamp faces at the back of each model, m above the road (measured in vehicles.bin.gz)
+const NET = q.get('carnet') !== '0';      // the street net with turns, painted stop lines, drivers and buses (cars-net.js); the recorded cars of flow.js then stay away. ?carnet=0: as before Dec 30
+const TAIL_Y = [.75, .85, .77, .92, .85, .95];      // middle of the red lamp faces at the back of each model, m above the road (measured in vehicles.bin.gz)
 // after dark: head and tail lamps of the driving cars, two points at each end, seen only from in front or from behind. `position` must be as long
 // as the list: three draws no more points than it holds (until Dec 22 it held one, so the whole city had one lamp)
 class Lamps {
@@ -242,7 +244,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     return b.buffer;
   };
-  Promise.all([packed('vehicles.bin.gz'), packed('vehicles.json'), fetchPacked('cars.bin.gz'), CARS.MOVE ? fetchPacked('cars-lanes.bin.gz').catch((e) => { console.warn('Opus traffic', e.message); return null; }) : null]).then(async ([raw, meta, places, roads]) => {
+  Promise.all([packed('vehicles.bin.gz'), packed('vehicles.json'), fetchPacked('cars.bin.gz'), CARS.MOVE ? fetchPacked(NET ? 'cars-net.bin.gz' : 'cars-lanes.bin.gz').catch((e) => { if (!NET) throw e; console.warn('Opus traffic', e.message); return fetchPacked('cars-lanes.bin.gz'); }).catch((e) => { console.warn('Opus traffic', e.message); return null; }) : null]).then(async ([raw, meta, places, roads]) => {
     const geo = readFleet(THREE, raw, meta), paint = carry(bodyMaterial(THREE), 'paint');
     const more = CARS.GOOD ? await middleCars() : null;      // (asked for together with the 3.4 MB of places; if it is not here soon after them, this visit goes without)
     if (KINDS) for (const m of [1, 4]) for (const g of more ? [geo[2 * m + 1], more.good[m]] : [geo[2 * m + 1]]) { const p = g.attributes.position; const x = g.index.array; for (let i = 0; i < p.count; i++) if (p.getY(i) > SHAPE[m].roof + .02) p.setY(i, p.getY(i) + 8);
@@ -265,11 +267,12 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     caster = each((m) => { const b = new Batch(root, farShape(m, true), farPaint, names[m] + ' shade', 500); b.mesh.castShadow = true; b.mesh.receiveShadow = false; b.mesh.customDepthMaterial = shade;
       b.mesh.onBeforeRender = () => { b.g.instanceCount = 0; }; b.mesh.onAfterRender = () => { b.g.instanceCount = b.n; }; return b; });
     if (q.get('opuscarts') !== '0') { cartsAt = cartCell(CARS.PAINT); state.carts = cartsAt.n; carts = new Batch(root, cartShape(), farPaint, 'Campus carts', cartsAt.n); carts.mesh.castShadow = true; carts.mesh.customDepthMaterial = shade; }      // on Speedway, where no car goes
-    try { roads &&= readLanes(roads); } catch (e) { console.warn('Opus traffic', e.message); roads = null; }
+    try { if (roads) roads = await readLanes(roads, (await import('./pace.js')).rest); } catch (e) { console.warn('Opus traffic', e.message); roads = null; }
     if (roads) {   // cars that drive: the same shapes and paint in lists of their own, filled anew whenever they move
       drive = makeTraffic({ scene, camera, lanes: roads, REACH: Math.min(1700, CARS.TINY_M), paints: MIX ? looksOf : null }); state.traffic = drive.state;
       const set = (name, f, room) => each((m) => new Batch(drv, f(m), name === 'near' ? [paint, glass] : name === 'mid' || name === 'good' ? paint : farPaint, names[m] + ' driving ' + name, room));
       moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', box, 60), far: set('far', (m) => farShape(m, false, !!more), 200), tiny: set('tiny', (m) => farShape(m, true, !!more), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
+      if (NET) moving.bus = new Batch(drv, busShape(), farPaint, 'Driving buses', 40);
       if (good) moving.good = set('good', (m) => more.good[m], CARS.GOOD_LIVE); moving.all = good ? [moving.near, moving.good, moving.mid, moving.far, moving.tiny] : [moving.near, moving.mid, moving.far, moving.tiny];
       moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
     }
@@ -319,7 +322,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
   }
   // the driving cars: they go on while the lens moves (the picture is drawn anyway) and, with the lens at rest, only when some are close
   const slow = matchMedia('(prefers-reduced-motion: reduce)'), one = { x: 0, z: 0, at: new Float32Array(4), ink: new Uint8Array(4) }, size = { x: 0, z: 0, at: one.at, ink: new Uint8Array(4) };
-  function flowOn() { const p = camera.position; return p.y < 235 && p.x > -1410 && p.x < 190 && p.z > -1600 && p.z < 680; }      // flow.js drives its own there
+  function flowOn() { const p = camera.position; return p.y < 235 && !NET && p.x > -1410 && p.x < 190 && p.z > -1600 && p.z < 680; }      // flow.js drives its own there
   function road(now, did, force = false) {
     if (over.on && !force) return false;
     if (!drive) return false; const p = camera.position, still = !did && seen.p.equals(p) && seen.q.equals(camera.quaternion), gap = Math.min(.25, (now - then) / 1000);
@@ -328,18 +331,21 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     if (!force && still && !dusk && (!live || gap < .03)) return false; if (!force && !still && !did && p.y > 110 && gap < .06) return false;      // from high up every second or third picture is enough
     lit = Math.round(night * 50);
     then = now; seen.p.copy(p); seen.q.copy(camera.quaternion); if (!slow.matches) drive.step(gap);
-    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const list of moving.all) for (const b of list) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0;
+    const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const list of moving.all) for (const b of list) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0; if (moving.bus) moving.bus.n = 0;
     camera.getWorldDirection(dir); const wide = Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + .03); cone.set(Math.cos(wide), Math.sin(wide), 0);
     if (quota) { let sum = 0, k = 0; while (k < 32 && sum + quota.count[k] <= CARS.GOOD_LIVE) sum += quota.count[k++]; quota.reach = CARS.GOOD_M * k / 32; quota.count.fill(0); quota.n = 0; }      // how far the good copies went round in the last picture
-    drive.show((x, y, z, a, h, d, v) => {
+    drive.show((x, y, z, a, h, d, v, bus, slows) => {
+      if (bus === 5) { const c = Math.cos(a), s = Math.sin(a); one.at[0] = x; one.at[1] = z; one.at[2] = y; one.at[3] = a; one.ink.fill(255); moving.bus.one(one, 0, ox, oz);
+        if (d < CARS.FAR_M) for (const e of [3.05, -3.05]) { size.ink[0] = 194; size.ink[1] = 81; one.at[0] = x + c * e; one.at[1] = z + s * e; moving.contact.one(size, 0, ox, oz); }
+        if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, 5, slows ? 0 : v); if (moving.beam && d < 420) { size.ink[0] = 255; one.at[0] = x + c * 2.1; one.at[1] = z + s * 2.1; moving.beam.one(size, 0, ox, oz); } } return; }
       const own = h < 0, m = own ? 1 : modelOf(h), c = own ? mine.ink : moving.ink[inkOf(h)];
       one.at[0] = x; one.at[1] = z; one.at[2] = y; one.at[3] = a; one.ink[0] = c[0]; one.ink[1] = c[1]; one.ink[2] = c[2]; one.ink[3] = h * 977 % 1 * 255;
       const vis = d < (quota ? CARS.LOW_M : CARS.NEAR_M) && inView(x - camera.position.x, y - camera.position.y, z - camera.position.z, d * d, cone.x, cone.y, 4);
       (vis && d < CARS.NEAR_M && moving.near[m].n < CARS.NEAR_MAX ? moving.near : vis && quota && d < CARS.GOOD_M && (quota.count[d / CARS.GOOD_M * 32 | 0]++, d < quota.reach && quota.n < CARS.GOOD_LIVE && ++quota.n) ? moving.good : vis || d < CARS.MID_M ? moving.mid : d < CARS.FAR_M ? moving.far : moving.tiny)[m].one(one, 0, ox, oz);
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }
-      if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
+      if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, slows ? 0 : v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
-    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
+    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
   }
   const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };
   const api = {

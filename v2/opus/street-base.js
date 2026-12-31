@@ -152,23 +152,62 @@ const ASPHALT_FN = `
     col *= .62 + .76 * grit;
     return col; }`;
 
+// (30 Dec) THE ROAD CLOSE UP. The grain above fades by the LONGEST side of what a pixel covers. A driver looks along the road, there a pixel is 2 cm wide but
+// 60 cm long, so from 8 m on every grain was gone and the road was one grey smear. Now stones, blotches and sealed cracks are a picture (asphalt.jpg, tools/bake_asphalt.py)
+// that the card filters along the road (16 reads long, 1 wide): what is wide enough to be seen stays, and nothing can flicker. Patches and cracks lie with
+// the streets of their tile (parse: its main direction). ?asphalt=0 = as before, ?kerb=0 = kerbs and gutters as before
+const ROAD = q.get('asphalt') !== '0', KERB = q.get('kerb') !== '0', grainMap = { value: null };
+function loadGrain(THREE, redraw) {
+  if (grainMap.value) return; const none = grainMap.value = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); none.needsUpdate = true;
+  fetch(DIR + 'asphalt.jpg').then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.blob(); }).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((b) => {
+    const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 16; t.needsUpdate = true; t.onUpdate = () => { b.close?.(); t.onUpdate = null; };
+    grainMap.value = t; none.dispose(); redraw(); }).catch((e) => console.warn('[asphalt]', e.message));
+}
+const ROAD_FN = !ROAD ? '' : `
+  uniform sampler2D tRoad; float rGloss = 0.;
+  // p metres, ang the street's direction, age 0 new 1 old, path the wheel tracks (+) and the oil in the middle of the lane (-), low 1 = seen from the height of a car
+  vec3 sRoad(vec2 p, float ang, float age, float path, float low) {
+    float c = cos(ang), s = sin(ang), big = sN(p / 37.); mat2 M = mat2(c, -s, s, c); vec2 q = M * p, qx = M * dFdx(p), qy = M * dFdy(p), fw = max(abs(qx) + abs(qy), vec2(1e-4)), pr = vec2(.80 * p.x - .60 * p.y, .60 * p.x + .80 * p.y);
+    float stone = texture2D(tRoad, p / 1.6).r - .5, chip = texture2D(tRoad, pr / 6.3).r - .5, blot = texture2D(tRoad, p / 9.7).g - .5, slow = texture2D(tRoad, pr / 31.3 + .37).g - .5;
+    vec3 col = vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}) * (.86 + .26 * big) * (1. + mix(.17, .34, low) * blot + mix(.13, .34, low) * slow);
+    // wheels polish the stones and lay them bare, oil drips between them; a flat look along the road shows it two to three times stronger than a look from above
+    float tr = path * mix(1.15, 2.7, low), oil = smoothstep(.010, .050, -path);
+    col *= 1. + tr * (1. + 1.4 * blot); col *= 1. - oil * mix(.35, .62, low) * smoothstep(.10, .34, -blot - .25 * slow) * (.6 + .4 * low);
+    // repairs: a piece of newer (dark) or older (pale) asphalt with a sealed edge, square to the street
+    vec2 cs = vec2(9.3, 14.7), id = floor(q / cs); float r1 = sH(id + 3.), r2 = sH(id + 19.), r3 = sH(id + 37.), r4 = sH(id + 53.); vec2 h = vec2(.55 + 1.25 * r2, .9 + 2.9 * r3 * r3); if (r4 > .55) h = h.yx;
+    vec2 v = abs(q - (id + .5) * cs - (vec2(r4, r2) - .5) * (cs - 2. * h - .5)) - h, in_ = clamp(.5 - v / fw, 0., 1.), ou = clamp(.5 - (v - .04) / fw, 0., 1.);
+    float there = step(.66, r1), inside = in_.x * in_.y * there, rim = ou.x * ou.y * there - inside;
+    col *= mix(1., r3 > .3 ? .80 : 1.13, inside); stone *= 1. - .35 * inside;
+    // sealed cracks: every square of 33 m turns the picture its own way, and only some stretches of a street have them, old ones more
+    vec2 g = q / 32.768, ce = floor(g), f = g - ce; qx /= 32.768; qy /= 32.768; float t = sH(ce + 7.);
+    if (t > .5) { f.x = 1. - f.x; qx.x = -qx.x; qy.x = -qy.x; } if (fract(t * 2.) > .5) { f.y = 1. - f.y; qx.y = -qx.y; qy.y = -qy.y; } if (fract(t * 4.) > .5) { f = f.yx; qx = qx.yx; qy = qy.yx; }
+    float e = textureGrad(tRoad, f, qx, qy).b * .14, w = clamp(fwidth(e), .002, .1), ln = mix(1. - smoothstep(.025 - w * .7, .025 + w * .7, e), .42 * (1. - e / .14), smoothstep(.012, .06, max(fw.x, fw.y)));
+    float tar = max(ln * smoothstep(.47, .58, sN(p / 23. + 9.) + (age - .4) * .3) * (1. - inside), rim * .8);
+    col *= 1. - .60 * tar;
+    col *= 1. + (1.05 * stone + .42 * chip) * (1. - .6 * tar);
+    rGloss = .16 * oil + .10 * clamp(tr * 8., 0., 1.) + .30 * tar + .10 * stone;
+    return col; }`;
+
 // (28 Dec) The roadway of a raised bridge had one flat colour from rail to rail. It gets the asphalt of the street it continues, with the same gloss and the same
 // light in the shade (open-sky.js); its paths and lines get a little wear. Worked out, not read from a picture. ?deckgrain=0 = as before
-export function deckGrain(m, day) {
+export function deckGrain(m, day, road = ROAD) {
   if (!STREET || q.get('deckgrain') === '0') return m;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.groundDay = day;
+    sh.uniforms.groundDay = day; if (road) sh.uniforms.tRoad = grainMap;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec4 vDeck;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeck = vec4((modelMatrix * vec4(position, 1.)).xyz, normal.y);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vDeck; uniform float groundDay;${NOISE}${ASPHALT_FN}`).replace('#include <color_fragment>', `#include <color_fragment>
+varying vec4 vDeck; uniform float groundDay;${NOISE}${road ? ROAD_FN : ASPHALT_FN}`).replace('#include <color_fragment>', `#include <color_fragment>
 { vec2 p = vDeck.xz; float mpp = max(length(dFdx(p)), length(dFdy(p)));
   if (vDeck.w > .9) { float pale = smoothstep(.055, .085, diffuseColor.g);
-    diffuseColor.rgb *= mix(sAsphalt(p, mpp) / vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}), vec3(1. + (.18 * (sN(p * .7) - .5) + .12 * (sN(p * 5.) - .5)) * (1. - smoothstep(.1, .4, mpp))), pale); } }`)
+${road ? `    // the concrete of the walks: joints every 1.52 m across, a wide one every 12.2 m, every slab its own shade (the lake's three street bridges run the same way)
+    float al = .9516 * p.y - .3074 * p.x, slab = sH(vec2(floor(al / 1.524), floor((.9516 * p.x + .3074 * p.y) / 1.829))), jo = max(max(sLine(al, 1.524, .010), sLine(.9516 * p.x + .3074 * p.y, 1.829, .005)), sLine(al, 12.192, .02)), st = texture2D(tRoad, p / 1.6).r - .5, bl = texture2D(tRoad, p / 9.7).g - .5, wk = pale * step(diffuseColor.g, .104) * step(.09, diffuseColor.g);
+    diffuseColor.rgb *= mix(vec3(1.), vec3(1.01, 1.055, 1.11) * (1. + (slab - .5) * .18 * (1. - smoothstep(.15, .7, mpp)) + .34 * st + .30 * bl) * (1. - .74 * jo), wk);
+` : ''}    diffuseColor.rgb *= mix(${road ? `sRoad(p, .3124, .3, 0., smoothstep(.45, .92, 1. - (cameraPosition.y - vDeck.y) / distance(cameraPosition, vDeck.xyz)))` : 'sAsphalt(p, mpp)'} / vec3(${LOOK.ASPHALT.map((x) => x.toFixed(4)).join(',')}), vec3(1. + (.18 * (sN(p * .7) - .5) + .12 * (sN(p * 5.) - .5)) * (1. - smoothstep(.1, .4, mpp))), pale); } }`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 { float pale = smoothstep(.035, .10, diffuseColor.g), fill = mix(1.45, 1., pale), shine = mix(1., .25, groundDay); reflectedLight.indirectDiffuse *= mix(vec3(1.), mix(vec3(1.07, 1., .86), vec3(1.03, 1., .945), pale) * fill, groundDay * step(.9, vDeck.w));
   reflectedLight.indirectSpecular *= shine; reflectedLight.directSpecular *= shine; }`);
   };
-  m.customProgramCacheKey = () => 'opus bridge deck 1';
+  m.customProgramCacheKey = () => 'opus bridge deck 1' + road;
   return m;
 }
 
@@ -177,19 +216,24 @@ varying vec4 vDeck; uniform float groundDay;${NOISE}${ASPHALT_FN}`).replace('#in
 function material(THREE, hooks, track = null) {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .93, metalness: 0, transparent: true, depthWrite: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    if (track) sh.uniforms.sTrack = { value: track };
+    if (track) sh.uniforms.sTrack = { value: track }; if (ROAD) sh.uniforms.tRoad = grainMap;
     if (WEAR) { sh.uniforms.tTone = tone.map; sh.uniforms.toneBox = tone.box; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aK; attribute vec3 aD; varying vec3 vSW; varying vec3 vSD; varying float vSK;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSW = (modelMatrix * vec4(position, 1.)).xyz; vSD = aD; vSK = aK;');
     const v = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(',')})`;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vSW; varying vec3 vSD; varying float vSK; ${WEAR ? 'uniform sampler2D tTone; uniform vec4 toneBox;' : ''}${NOISE}${ASPHALT_FN}
+varying vec3 vSW; varying vec3 vSD; varying float vSK; ${WEAR ? 'uniform sampler2D tTone; uniform vec4 toneBox;' : ''}${NOISE}${ROAD ? ROAD_FN : ASPHALT_FN}
 ${track ? 'uniform sampler2D sTrack;' : ''}
 float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec2 p = vSW.xz; float mpp = max(length(dFdx(p)), length(dFdy(p))), d = distance(cameraPosition, vSW);
   float s = dot(p, vSD.xy), t = dot(p, vec2(-vSD.y, vSD.x)) - vSD.z; vec3 col; sRough = .94; sBump = 0.;
-  float big = sN(p / 37.), mid = sN(p / 6.1 + 5.), fine = mix(sN(p * 2.3), .5, smoothstep(.2, .7, mpp)); vec2 pr = vec2(.80 * p.x - .60 * p.y, .60 * p.x + .80 * p.y);
+${ROAD ? `  if (vSK < .5) {                                                     // asphalt: worn wheel tracks, repairs, sealed cracks, stones
+    float age = ${WEAR ? 'clamp(textureLod(tTone, (p - toneBox.xy) * toneBox.zw, 0.).r * 2.2, 0., 1.)' : '.3'}, path = ${track ? 'texture2D(sTrack, (p - vSD.xy) / 512.).r - .50196' : '0.'};
+    col = sRoad(p, vSD.z, age, path, smoothstep(.45, .92, 1. - (cameraPosition.y - vSW.y) / d)) * mix(.90, 1.22, age); sRough = .95 - rGloss;
+  } else {
+    float big = sN(p / 37.), st = texture2D(tRoad, p / 1.6).r - .5, bl = texture2D(tRoad, p / 9.7).g - .5, mid = .5 + 1.3 * (texture2D(tRoad, p.yx / 23.9).g - .5), fine = .5 + 1.1 * bl, grit = .5 + .95 * st + .25 * bl;
+` : `  float big = sN(p / 37.), mid = sN(p / 6.1 + 5.), fine = mix(sN(p * 2.3), .5, smoothstep(.2, .7, mpp)); vec2 pr = vec2(.80 * p.x - .60 * p.y, .60 * p.x + .80 * p.y);
   float grit = .5 + ((sN(pr * 47.) - .5) * .62 + (sN(p * 83. + 5.) - .5) * .5) * (1. - smoothstep(.008, .03, mpp)) + (sN(pr * 9.3) - .5) * .22 * (1. - smoothstep(.05, .18, mpp));
   if (vSK < .5) {                                                     // asphalt: worn wheel tracks, patches, sealed cracks, aggregate
     col = sAsphalt(p, mpp)${WEAR ? ' * mix(.90, 1.22, clamp(textureLod(tTone, (p - toneBox.xy) * toneBox.zw, 0.).r * 2.2, 0., 1.))' : ''}; sRough = .94;
@@ -201,7 +245,7 @@ float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fra
     col *= 1. + path * polish * 1.12;
     sRough -= max(0., path) * polish * .74;` : ''}
   } else {
-    float j1 = 0., tone = 1., dirt = .86 + .14 * big + .14 * mid + .08 * fine;
+`}    float j1 = 0., tone = 1., dirt = .86 + .14 * big + .14 * mid + .08 * fine;
     if (vSK < 1.5) {                                                  // sidewalk slabs: 1.52 m squares, their own age, tooled joints
       vec2 slab = floor(vec2(s, t) / 1.524 + .0001); float near = 1. - smoothstep(.10, .55, mpp);
       float age = sH(slab + 3.), old = sH(floor(slab / vec2(4., 8.)) + 17.);
@@ -211,8 +255,16 @@ float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fra
       float gum = (1. - smoothstep(.030, .045, length(fract(p * 1.7 + sH(floor(p * 1.7))) - .5) / 1.7)) * step(.72, sH(floor(p * 1.7) + 5.));
       col *= 1. - .22 * gum * (1. - smoothstep(.01, .04, mpp));
       float hair = abs(sN(p / 1.9 + 51.) - .5); col *= 1. - .30 * (1. - smoothstep(.0015, .0015 + max(fwidth(hair), .002), hair)) * step(.86, age) * (1. - smoothstep(.006, .03, mpp));
-    } else if (vSK < 2.5) { col = ${v(LOOK.GUTTER)} * dirt * (.80 + .20 * fine); j1 = sLine(s, 3.05, .006); }
-    else if (vSK < 3.5) { col = ${v(LOOK.KERB)} * dirt; j1 = sLine(s, 3.05, .006); }
+    }${KERB ? `
+    // gutter, kerb and its face: z tells how far the point lies from the kerb's front edge, toward the road (+) or the walk (-)
+    else if (vSK < 2.5) { float z = vSD.z, wz = max(fwidth(z), 1e-4), own = step(z, .9), far = z + .022 * ${ROAD ? 'bl' : '0.'}, wet = (z - .11) / .10;
+      col = ${v([.067, .0642, .0585])} * dirt * (.84 + .16 * fine) * (1. - own * .34 * exp(-wet * wet) * (.55 + .8 * mid));
+      col *= 1. - own * (.74 * clamp((far - .436) / wz + .5, 0., 1.) + .45 * clamp((.022 - z) / wz + .5, 0., 1.)); j1 = sLine(s, 3.05, .008); }      // the open joint to the asphalt, the dirt in the corner below the kerb
+    else if (vSK < 3.5) { float z = -vSD.z, wz = max(fwidth(z), 1e-4); col = ${v([.128, .1235, .114])} * dirt * (1. + .13 * clamp((.022 - z) / wz + .5, 0., 1.)); j1 = max(sLine(s, 3.05, .007), 1.2 * clamp((z - .141) / wz + .5, 0., 1.)); }
+    else if (vSK < 4.5 && vSD.z < .3) { float h = (vSW.y + .15) / .15, wz = max(fwidth(h), 1e-3); col = ${v([.083, .0795, .072])} * dirt * mix(.46, 1., smoothstep(-.05, .42, h)) * (.86 + .28 * fine);
+      col *= 1. + .50 * clamp((h - .89) / wz + .5, 0., 1.); col *= 1. - .30 * smoothstep(.56, .74, sN(vec2(s * 1.3, 7.))) * smoothstep(.15, .4, h) * (1. - smoothstep(.7, .9, h)); j1 = sLine(s, 3.05, .007); }      // worn bright along the top edge, black where tyres rub` : `
+    else if (vSK < 2.5) { col = ${v(LOOK.GUTTER)} * dirt * (.80 + .20 * fine); j1 = sLine(s, 3.05, .006); }
+    else if (vSK < 3.5) { col = ${v(LOOK.KERB)} * dirt; j1 = sLine(s, 3.05, .006); }`}
     else if (vSK < 4.5) { float up = smoothstep(.35, .85, vSD.z); col = mix(${v(LOOK.FACE)} * (.78 + .30 * smoothstep(-.15, 0., vSW.y)), ${v(LOOK.WALK)} * .96, up) * dirt; j1 = sLine(s, 3.05, .006) * (1. - up); }
     else {                                                            // tactile pad: rows of domes, yellow worn at the middle
       vec2 g = vec2(s, t) / .0597, c = fract(g) - .5; float r = length(c), sh2 = 1. - smoothstep(.006, .022, mpp);
@@ -223,7 +275,7 @@ float sRough, sBump;`).replace('#include <color_fragment>', `#include <color_fra
   diffuseColor.rgb *= col; diffuseColor.a *= 1. - smoothstep(${LOOK.FADE[0]}., ${LOOK.FADE[1]}., d); if (diffuseColor.a < .01) discard;
 }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = sRough;');
   };
-  m.customProgramCacheKey = () => 'opus-street-base-5' + WEAR + (track ? '-tread1' : '');
+  m.customProgramCacheKey = () => 'opus-street-base-5' + WEAR + ROAD + KERB + (track ? '-tread1' : '');
   for (const h of hooks) if (h) h(m);
   return m;
 }
@@ -243,6 +295,7 @@ async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a bloc
   const dv = new DataView(buf), u8 = new Uint8Array(buf), nr = dv.getUint16(4, true), nw = dv.getUint16(6, true), nk = dv.getUint16(8, true), N = dv.getUint32(12, true);
   let o = 16 + N * 4, c = 0, qx = 0, qy = 0;                                               // points: differences, all x then all y, low bytes then high bytes
   const pt = () => { qx += ((u8[16 + c] | u8[16 + N * 2 + c] << 8) << 16) >> 16; qy += ((u8[16 + N + c] | u8[16 + N * 3 + c] << 8) << 16) >> 16; c++; };
+  let w4x = 0, w4z = 0;      // the main direction of the streets of this tile, from its kerbs (a quarter turn is the same)
   const ox = i * T, oz = j * T, V2 = THREE.Vector2, road = { p: [], n: [], k: [], d: [], x: [] }, stone = { p: [], n: [], k: [], d: [], x: [] };
   const ring = () => { const n = dv.getUint16(o, true); o += 2; const r = []; qx = qy = 0; for (let a = 0; a < n; a++) { pt(); r.push(new V2(ox + qx * .02, oz + qy * .02)); } return r; };
   const flat = (B, rings, y, k, d) => { const outer = rings[0], holes = rings.slice(1); if (outer.length < 3) return;
@@ -256,6 +309,7 @@ async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a bloc
     const n = dv.getUint16(o, true), flip = dv.getUint8(o + 2); o += 3; const X = [], Z = [], K = [], R = [], Y = [];
     qx = qy = 0; for (let b = 0; b < n; b++) { pt(); X.push(ox + qx * .02); Z.push(oz + qy * .02); }
     for (let b = 0; b < n; b++) { const v = dv.getUint8(o++); K.push(v & 7); R.push(v >> 3 & 15); Y.push(v >> 7); }
+    for (let b = 1; b < n; b++) { const x = X[b] - X[b - 1], z = Z[b] - Z[b - 1], l = Math.hypot(x, z), a = 4 * Math.atan2(z, x); if (l > 3) { w4x += l * Math.cos(a); w4z += l * Math.sin(a); } }
     const shut = Math.hypot(X[0] - X[n - 1], Z[0] - Z[n - 1]) < .05, sec = [];
     for (let b = 0; b < n; b++) {
       const pa = b ? b - 1 : shut ? n - 2 : 0, pb = b < n - 1 ? b + 1 : shut ? 1 : n - 1;
@@ -269,8 +323,8 @@ async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a bloc
     for (let b = 0; b + 1 < n; b++) { const A = sec[b], B = sec[b + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]); if (len < .02) continue;
       if (R[b] === 7) continue;                                                             // motorways have barriers and shoulders, not kerbs
       const open = A[7] === 2 && B[7] === 2, dx = (B[0] - A[0]) / len, dz = (B[1] - A[1]) / len;
-      const quad = (D, k, a0, ya, a1, yb, c0, yc, c1, yd, ny, up) => { const v = D.p.length / 3, P = [[A, a0, ya], [A, a1, yb], [B, c0, yc], [B, c1, yd]];
-        for (const [S, off, y] of P) { D.p.push(S[0] + S[2] * off, y, S[1] + S[3] * off); D.n.push(S[10] * (1 - ny), ny || .02, S[11] * (1 - ny)); D.k.push(k); D.d.push(dx, dz, up); } wind(D, v); };
+      const quad = (D, k, a0, ya, a1, yb, c0, yc, c1, yd, ny, up) => { const v = D.p.length / 3, P = [[A, a0, ya], [A, a1, yb], [B, c0, yc], [B, c1, yd]], own = KERB && D === stone && (k === 2 || k === 3);
+        for (const [S, off, y] of P) { D.p.push(S[0] + S[2] * off, y, S[1] + S[3] * off); D.n.push(S[10] * (1 - ny), ny || .02, S[11] * (1 - ny)); D.k.push(k); if (D === road) D.d.push(ox, oz, 0); else D.d.push(dx, dz, own ? off : up); } wind(D, v); };
       const yr = -DROP + .004;
 if (A.band && B.band) { const y1 = .002 + (yr - .002) * .46 / A[5]; quad(road, 0, A[5], yr, .46, y1, B[5], yr, .46, y1, .985, 0); quad(stone, 2, .46, y1, 0, .002, .46, y1, 0, .002, .985, 0); continue; }
 if (A[7] === 2 && B[7] === 2) { quad(road, 0, A[5], yr, 0, .002, B[5], yr, 0, .002, .985, 0); continue; }        // a lot mouth: a long low slope, too flat to be read as a step
@@ -280,15 +334,18 @@ if (A[7] === 2 && B[7] === 2) { quad(road, 0, A[5], yr, 0, .002, B[5], yr, 0, .0
         const up0 = r0 === F ? .93 : .35, up1 = r1 === F ? .93 : .35, v = stone.p.length / 3, P = [[r0, r0[5], yr, up0], [r0, 0, .004, up0], [r1, r1[5], yr, up1], [r1, 0, .004, up1]];
         for (const [S, off, y, ny] of P) { stone.p.push(S[0] + S[2] * off, y, S[1] + S[3] * off); stone.n.push(S[10] * (1 - ny), ny, S[11] * (1 - ny)); stone.k.push(2); stone.d.push(dx, dz, 1); } wind(stone, v);
         quad(stone, 3, 0, .004, -r0[6], .004, 0, .004, -r1[6], .004, 1, 0); continue; }
-      quad(stone, 2, A[4], yr, A[5], yr, B[4], yr, B[5], yr, 1, 0);
+      const seg = (A, B) => { quad(stone, 2, A[4], yr, A[5], yr, B[4], yr, B[5], yr, 1, 0);
       const flatA = A[7] !== 1, flatB = B[7] !== 1; quad(stone, 4, A[5], yr, 0, .003, B[5], yr, 0, .003, flatA && flatB ? .95 : flatA || flatB ? .5 : 0, flatA && flatB ? 1 : flatA || flatB ? .55 : 0);
-      if (A[6] || B[6]) quad(stone, 3, 0, .003, -A[6], .003, 0, .003, -B[6], .003, 1, 0);
+      if (A[6] || B[6]) quad(stone, 3, 0, .003, -A[6], .003, 0, .003, -B[6], .003, 1, 0); };
+      // a kerb goes down to a drive or a ramp within 90 cm; the old one took the whole way to the next point, up to 20 m, and looked like a wedge
+      if (KERB && (A[7] === 1) !== (B[7] === 1) && len > 1.3) { const up = A[7] === 1, f = up ? 1 - .9 / len : .9 / len, M = A.map((q, n) => n > 3 && n < 8 ? (up ? A : B)[n] : q + (B[n] - q) * f); seg(A, M); seg(M, B); } else seg(A, B);
     }
     for (let b = 0; b < n; b++) if (K[b] === 4 && (b === 0 || K[b - 1] !== 4)) { let e = b; while (e + 1 < n && K[e + 1] === 4) e++; if (e === b) continue;
       const L = Math.hypot(X[e] - X[b], Z[e] - Z[b]); if (L < .8 || L > 3) continue; const dx = (X[e] - X[b]) / L, dz = (Z[e] - Z[b]) / L, S = sec[b], sg = Math.sign(S[10] * dz - S[11] * dx) || 1, nx = -dz * sg, nz = dx * sg;   // away from the road
       const cx = (X[b] + X[e]) / 2, cz = (Z[b] + Z[e]) / 2, v = stone.p.length / 3, hw = .61;
       for (const [u, w] of [[-hw, .17], [hw, .17], [-hw, .78], [hw, .78]]) { stone.p.push(cx + dx * u + nx * w, .008, cz + dz * u + nz * w); stone.n.push(0, 1, 0); stone.k.push(5); stone.d.push(dx, dz, 0); } wind(stone, v); b = e; }
   }
+  const way = Math.atan2(w4z, w4x) / 4; for (let a = 2; a < road.d.length; a += 3) road.d[a] = way;
   const geo = (B) => { if (!B.x.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.n, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(B.k, 1)); g.setAttribute('aD', new THREE.Float32BufferAttribute(B.d, 3)); g.setIndex(B.x); g.computeBoundingSphere(); return g; };
   const first = geo(road); { const w = globalThis.__rest?.(); if (w) await w; } return [first, geo(stone)];
 }
@@ -296,6 +353,7 @@ if (A[7] === 2 && B[7] === 2) { quad(road, 0, A[5], yr, 0, .002, B[5], yr, 0, .0
 export function installStreetBase({ THREE, scene, camera, redraw, hooks = [] }) {
   if (!STREET) return null;
   const group = new THREE.Group(); group.name = 'opus street base'; group.matrixAutoUpdate = false; scene.add(group);
+  if (ROAD) loadGrain(THREE, redraw);
   const mat = material(THREE, hooks), cells = new Map(); let index = null, blob = null, busy = 0, last = '';
   fetch(DIR + 'street-base.bin').then((r) => { if (!r.ok) throw Error('HTTP ' + r.status); return r.arrayBuffer(); }).then((b) => { const n = new DataView(b).getUint32(0, true); index = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); blob = new Uint8Array(b, 4 + n); last = ''; redraw(); }).catch((e) => console.warn('[opus street]', e.message));
   const unzip = async (u) => new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -313,7 +371,7 @@ export function installStreetBase({ THREE, scene, camera, redraw, hooks = [] }) 
     if (pixels.length !== 1024 * 1024) return mat;
     const field = new THREE.DataTexture(pixels, 1024, 1024, THREE.RedFormat);
     field.magFilter = THREE.LinearFilter; field.minFilter = THREE.LinearMipmapLinearFilter;
-    field.generateMipmaps = true; field.needsUpdate = true;
+    field.generateMipmaps = true; if (ROAD) field.anisotropy = 8; field.needsUpdate = true;      // (without it a flat look along the road took the tracks from a picture of 4 m a point: gone from 15 m on)
     const roadMat = material(THREE, hooks, field);
     roadMat.addEventListener('dispose', () => field.dispose());
     return roadMat;
