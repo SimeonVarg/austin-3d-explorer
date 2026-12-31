@@ -80,7 +80,7 @@ const BASE_FS = `
     if (w[4] + w[13] > .004) {
       float slab = nz(opR * p + 40., 1.9), age = clamp(.5 + (tone.r - .5) * .6 + (mid - .5) * .4, 0., 1.);
       vec3 c = mix(vec3(.078, .075, .069), vec3(.120, .115, .105), age) * (.93 + .05 * slab + .07 * sm + .05 * grit);
-      vec3 br = mix(vec3(.088, .046, .032), vec3(.112, .062, .043), slab) * (.92 + .12 * fine);
+      vec3 br = mix(vec3(.060, .043, .035), vec3(.078, .057, .046), slab) * (.92 + .12 * fine);
       col += w[4] * c + w[13] * br;
     }
     if (w[5] > .004) { float v = clamp(mid * .45 + sm * .3 + big * .25, 0., 1.), g = smoothstep(.56, .78, opF2(opR * p / 8.3 + 21.) * .6 + big * .4); col += w[5] * mix(mix(vec3(.060, .049, .039), vec3(.100, .082, .066), v), vec3(.056, .056, .030), g * .5) * (.84 + .18 * fine + .14 * grit); }
