@@ -593,10 +593,10 @@ export const cityLamps = () => (cityL ||= (async () => {
   const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), c = D.getUint32(4, true), at = 8 + (n + c) * 6, arms = b.length >= at + n;
   const read = (o, m) => { const a = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const p = o + i * 6; a.set([D.getInt16(p, true) / 2, D.getInt16(p + 2, true) / 2, b[p + 4], b[p + 5] / 255], i * 4); } return a; };
   // the file has the foot of each pole; from here on a lamp is where its light hangs: ARM_M out over the road
-  const lamps = read(8, n), oval = new Float32Array(n * 4), poles = new Float32Array(arms ? n * 4 : 0); let np = 0;
-  for (let i = 0; i < n; i++) { const k = lamps[i * 4 + 2], a = arms ? b[at + i] / 256 * 2 * Math.PI : 0, x = Math.cos(a), z = Math.sin(a); lamps[i * 4 + 2] = k & 15; oval.set([x, z, ...POOL_M[(k & 15) > 2 ? 3 : !arms || k & 16 ? (k & 15) + 4 : k & 15]], i * 4);
+  const lamps = read(8, n), dense = new Uint8Array(n), oval = new Float32Array(n * 4), poles = new Float32Array(arms ? n * 4 : 0); let np = 0;
+  for (let i = 0; i < n; i++) { const k = lamps[i * 4 + 2], a = arms ? b[at + i] / 256 * 2 * Math.PI : 0, x = Math.cos(a), z = Math.sin(a); lamps[i * 4 + 2] = k & 15; dense[i] = k & 32; oval.set([x, z, ...POOL_M[(k & 15) > 2 ? 3 : !arms || k & 16 ? (k & 15) + 4 : k & 15]], i * 4);
     if (arms && (k & 15) < 2) { poles.set([lamps[i * 4], 0, lamps[i * 4 + 1], a], np++ * 4); lamps[i * 4] += x * ARM_M; lamps[i * 4 + 1] += z * ARM_M; } }
-  return { n, c, lamps, oval, poles, np, cars: read(8 + n * 6, c) };
+  return { n, c, lamps, oval, dense, poles, np, cars: read(8 + n * 6, c) };
 })());
 // how far a pool reaches across and along the street: small street, main street, raised motorway (none), lamps with their own light map (seen from far only), and the first two at a crossing
 const POOL_M = [[22, 33], [27, 38], [0, 0], [17, 17], [27, 27], [31, 31], [0, 0]];
@@ -617,7 +617,7 @@ export async function cityPoles(scene, changed) {
 const ARM_M = 2.08;      // the cobra-head model (data/lamp_models.json): its glass hangs 2.08 m from the pole, 8.75 m up
 export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   if (!HOURS || hour.night <= .01 || q.get('hcity') === '0') return null;
-  const { n, c, lamps: lamps0, oval: oval0, cars } = await cityLamps();
+  const { n, c, lamps: lamps0, oval: oval0, dense, cars } = await cityLamps();
   const PL = await pathLamps(), more = []; if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) more.push(PL.lamps[i], PL.lamps[i + 2], 3, .5);
   const CL = await campusLamps(); if (CL) for (const L of [CL.lamps, CL.old, CL.twins]) for (let i = 0; i < L.length; i += 6) more.push(L[i], L[i + 2], 3, .5); if (CL?.lights) for (const [x, z, h] of CL.lights) more.push(x, z, h > 8 ? 9 : 3, .5);
   const fields = await litFields(), nHeads = (lamps0.length + more.length) / 4, lamps = new Float32Array(nHeads * 4 + fields.length / 6 * 4), oval = new Float32Array(lamps.length); oval.set(oval0); for (let i = lamps0.length; i < nHeads * 4; i += 4) oval.set([1, 0, 17, 17], i); lamps.set(lamps0);
@@ -657,8 +657,9 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   mir.material.uniforms = MU; mir.material.depthWrite = true; mir.material.name = 'hours lamp heads, mirrored'; mir.userData.reflect = true; mir.frustumCulled = false; mir.layers.set(7); mir.renderOrder = 6;
   mir.material.vertexShader = mir.material.vertexShader.replace('gl_PointSize = clamp(s, 2., 9.);', 'k *= 1. - smoothstep(700., 2600., d); gl_PointSize = clamp(s, 2., 9.);');      // lamps far behind the banks pile up in one bright patch
   mir.material.fragmentShader = SPOT.replace('vec4(vC', `vec4(vC * ${(num('hmir', 11) / Math.max(1, hour.exposure)).toExponential(5)}`); group.add(mir);
-  // right under the lamp the light is strongest: the same picture once more, smaller, by the same program
-  if (CIRCLES) { const cg = new THREE.InstancedBufferGeometry(), small = Float32Array.from(oval, (v, i) => (i % 4 > 1 ? v * .58 : v)); cg.setAttribute('position', g.attributes.position); cg.setIndex(g.index); cg.setAttribute('lamp', g.attributes.lamp); cg.setAttribute('oval', new THREE.InstancedBufferAttribute(small, 4)); cg.instanceCount = nHeads;
+  // right under the lamp the light is strongest: the same picture once more, smaller, by the same program. (31 Dec) Not where many lamps stand close together (dense: South Lamar at the
+  // railroad bridge, about 1 lamp in 20, opus-proof/night/dense.py): there the circles alone add up, and with this one the street was burnt white
+  if (CIRCLES) { const cg = new THREE.InstancedBufferGeometry(), small = Float32Array.from(oval, (v, i) => (i % 4 > 1 ? v * (dense[i >> 2] ? 0 : .58) : v)); cg.setAttribute('position', g.attributes.position); cg.setIndex(g.index); cg.setAttribute('lamp', g.attributes.lamp); cg.setAttribute('oval', new THREE.InstancedBufferAttribute(small, 4)); cg.instanceCount = nHeads;
     const cm = pool.material.clone(); cm.uniforms = { ...U, pool: { value: byHeight([[1, .08], [-3, .55], [-6, .85], [-14, .8]], hour.el) * num('hcore', 1) } }; const core = pool.userData.core = new THREE.Mesh(cg, cm); core.name = 'hours pool cores'; core.frustumCulled = false; core.renderOrder = 1.21; group.add(core); }
   // where driving cars carry their own lamps (opus/cars.js), these standing lights begin only where those end
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
