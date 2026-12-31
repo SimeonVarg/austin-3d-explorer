@@ -525,12 +525,19 @@ function glowMap(THREE) {
   glow = new THREE.DataTexture(new Uint8Array(GLOW.N * GLOW.N * 2), GLOW.N, GLOW.N, THREE.RGFormat); glow.minFilter = glow.magFilter = THREE.LinearFilter; glow.generateMipmaps = false; glow.colorSpace = THREE.NoColorSpace; glow.unpackAlignment = 1; glow.needsUpdate = true;
   return glow;
 }
-function fillGlow(THREE, lamps, oval) {
+// (31 Dec) PORCH LAMPS: a small warm lamp at the front door of about two houses in three (porch-lamps.bin.gz, opus-proof/night/porch.py: x, z on the wall beside the door, the way it looks, strength).
+// Drawn by the programs of the street lamps: a round pool of 6 m on the walk, a bulb at 2.2 m, and a little light on the walls near it. Not on the phone. ?porch=0: without
+const porchLamps = async () => { if (!CIRCLES || q.get('porch') === '0') return null; try { const r = await fetch(new URL('./porch-lamps.bin.gz', import.meta.url)); if (!r.ok) throw Error(r.status); let b = new Uint8Array(await r.arrayBuffer());
+  if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); const D = new DataView(b.buffer, b.byteOffset), n = D.getUint32(0, true), a = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { const o = 4 + i * 6; a.set([D.getInt16(o, true) / 4, D.getInt16(o + 2, true) / 4, b[o + 4] / 256 * 2 * Math.PI, b[o + 5] / 255], i * 4); } return a; } catch (e) { console.warn('Porch lamps', e.message); return null; } };
+function fillGlow(THREE, lamps, oval, porch) {
   const t = glowMap(THREE), N = GLOW.N, C = GLOW.CELL, F = new Float32Array(N * N * 2), x0 = GLOW.X - N * C / 2, z0 = GLOW.Z - N * C / 2, R = 4;
   for (let i = 0; i < lamps.length; i += 4) { const x = (lamps[i] - x0) / C, z = (lamps[i + 1] - z0) / C, a = Math.floor(x), b = Math.floor(z), k = lamps[i + 3] < .16 ? 0 : 1, e = [.62, 1, .8, .8, .8, 1][lamps[i + 2]] ?? .8, M = lamps[i + 2] >= 3 ? GLOW.PATH_M : GLOW.R_M; if (a < R || b < R || a >= N - R || b >= N - R) continue;
     if (lamps[i + 2] === 5) { const [ux, uz, w, l] = oval.slice(i, i + 4), r = Math.ceil(Math.hypot(w, l) / C); for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { const p = a + u, q2 = b + v; if (p < 0 || q2 < 0 || p >= N || q2 >= N) continue; const dx = (p + .5 - x) * C, dz = (q2 + .5 - z) * C;      // a lit sports field
       F[(q2 * N + p) * 2 + 1] += 1.5 * lamps[i + 3] * (1 - step(w - 6, w + 6, Math.abs(dx * ux + dz * uz))) * (1 - step(l - 6, l + 6, Math.abs(dz * ux - dx * uz))); } continue; }
     for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const d = Math.hypot(a + u + .5 - x, b + v + .5 - z) * C / M; F[((b + v) * N + a + u) * 2 + k] += e * Math.exp(-d * d); } }
+  if (porch) for (let i = 0; i < porch.length; i += 4) { const x = (porch[i] - x0) / C - .5, z = (porch[i + 1] - z0) / C - .5, a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, e = porch[i + 3] * num('porchwall', 1.2); if (a < 0 || b < 0 || a > N - 2 || b > N - 2) continue;
+    for (const [p, w] of [[b * N + a, (1 - u) * (1 - v)], [b * N + a + 1, u * (1 - v)], [(b + 1) * N + a, (1 - u) * v], [(b + 1) * N + a + 1, u * v]]) F[p * 2 + 1] += e * w; }
   const D = t.image.data; for (let i = 0; i < D.length; i++) D[i] = 255 * (1 - Math.exp(-1.1 * F[i])); t.needsUpdate = true;
 }
 export function hourGlow(THREE) {
@@ -617,11 +624,11 @@ export async function cityPoles(scene, changed) {
 const ARM_M = 2.08;      // the cobra-head model (data/lamp_models.json): its glass hangs 2.08 m from the pole, 8.75 m up
 export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   if (!HOURS || hour.night <= .01 || q.get('hcity') === '0') return null;
-  const { n, c, lamps: lamps0, oval: oval0, dense, cars } = await cityLamps();
+  const porchP = porchLamps(), { n, c, lamps: lamps0, oval: oval0, dense, cars } = await cityLamps();
   const PL = await pathLamps(), more = []; if (PL) for (let i = 0; i < PL.lamps.length; i += 6) if (!PL.lamps[i + 1]) more.push(PL.lamps[i], PL.lamps[i + 2], 3, .5);
   const CL = await campusLamps(); if (CL) for (const L of [CL.lamps, CL.old, CL.twins]) for (let i = 0; i < L.length; i += 6) more.push(L[i], L[i + 2], 3, .5); if (CL?.lights) for (const [x, z, h] of CL.lights) more.push(x, z, h > 8 ? 9 : 3, .5);
   const fields = await litFields(), nHeads = (lamps0.length + more.length) / 4, lamps = new Float32Array(nHeads * 4 + fields.length / 6 * 4), oval = new Float32Array(lamps.length); oval.set(oval0); for (let i = lamps0.length; i < nHeads * 4; i += 4) oval.set([1, 0, 17, 17], i); lamps.set(lamps0);
-  for (let i = 0; i < fields.length; i += 6) { const [x, z, w, l, a, s] = fields.slice(i, i + 6), o = nHeads * 4 + i / 6 * 4; lamps.set([x, z, 5, s], o); oval.set([-Math.sin(a), Math.cos(a), w, l], o); } lamps.set(more, lamps0.length); fillGlow(THREE, lamps, oval); const group = new THREE.Group(); group.name = 'hours street lights';
+  for (let i = 0; i < fields.length; i += 6) { const [x, z, w, l, a, s] = fields.slice(i, i + 6), o = nHeads * 4 + i / 6 * 4; lamps.set([x, z, 5, s], o); oval.set([-Math.sin(a), Math.cos(a), w, l], o); } lamps.set(more, lamps0.length); const porch = await porchP; fillGlow(THREE, lamps, oval, porch); const group = new THREE.Group(); group.name = 'hours street lights';
   const U = { on: { value: hour.night }, pool: { value: byHeight(CIRCLES ? [[1, .14], [-3, .62], [-6, .92], [-14, 1.05]] : [[1, .14], [-3, .48], [-6, .66], [-14, 1]], hour.el) * num('hpool', 1) }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
   const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .54, .14) : h < .72 ? vec3(1., .74, .46) : vec3(1., .87, .70); }';
   // the pools: they multiply the ground that is already in the picture (up to twice as bright, in its own sRGB steps), so asphalt, grass and paint stay themselves; the even
@@ -643,10 +650,10 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
     const p = new THREE.Points(h, new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, ...body }));
     p.frustumCulled = false; p.renderOrder = 6; group.add(p); return p; };
   const SPOT = 'varying vec3 vC; void main() { vec2 p = gl_PointCoord * 2. - 1.; float r = dot(p, p); if (r > 1.) discard; gl_FragColor = vec4(vC * (1. - r) * (1. - r), 1.); }';
-  points(lamps, { name: 'hours lamp heads', fragmentShader: SPOT, vertexShader: `attribute vec4 lamp; varying vec3 vC; uniform float on, px; ${COLOR}
+  const heads0 = { name: 'hours lamp heads', fragmentShader: SPOT, vertexShader: `attribute vec4 lamp; varying vec3 vC; uniform float on, px; ${COLOR}
       void main() { vec3 w = vec3(lamp.x, position.y + (lamp.z == 2. ? 19. : lamp.z == 3. ? 7.5 : 8.72), lamp.y); vec4 v = viewMatrix * vec4(w, 1.); float d = max(length(v.xyz), 1.), s = 1.5 * px / d; v.xyz *= 1. - min(.5, .1 * d) / d;      // half a metre nearer: seen past its own lamp head
         float k = on * (1. - smoothstep(${f(far * .6)}, ${f(far)}, d)) * (lamp.z == 3. ? smoothstep(380., 620., d) : 1.);
-        gl_PointSize = clamp(s, 2., 9.); vC = lampColor(lamp.w) * k * clamp(s / 2., .20, 1.) * .95; gl_Position = k < .004 ? vec4(0., 0., 2., 1.) : projectionMatrix * v; }` });
+        gl_PointSize = clamp(s, 2., 9.); vC = lampColor(lamp.w) * k * clamp(s / 2., .20, 1.) * .95; gl_Position = k < .004 ? vec4(0., 0., 2., 1.) : projectionMatrix * v; }` }; points(lamps, heads0);
   points(cars, { name: 'hours far car lights', fragmentShader: SPOT, vertexShader: `attribute vec4 lamp; varying vec3 vC; uniform float on, px; uniform vec2 carFrom;
       void main() { vec3 w = vec3(lamp.x, .9, lamp.y); vec4 v = viewMatrix * vec4(w, 1.); float d = max(length(v.xyz), 1.), s = 1.5 * px / d, a = lamp.z / 255. * 6.2831853;
         vec2 dir = vec2(cos(a), sin(a)); float toward = dot(dir, normalize(cameraPosition.xz - w.xz));
@@ -661,6 +668,10 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   // railroad bridge, about 1 lamp in 20, opus-proof/night/dense.py): there the circles alone add up, and with this one the street was burnt white
   if (CIRCLES) { const cg = new THREE.InstancedBufferGeometry(), small = Float32Array.from(oval, (v, i) => (i % 4 > 1 ? v * (dense[i >> 2] ? 0 : .58) : v)); cg.setAttribute('position', g.attributes.position); cg.setIndex(g.index); cg.setAttribute('lamp', g.attributes.lamp); cg.setAttribute('oval', new THREE.InstancedBufferAttribute(small, 4)); cg.instanceCount = nHeads;
     const cm = pool.material.clone(); cm.uniforms = { ...U, pool: { value: byHeight([[1, .08], [-3, .55], [-6, .85], [-14, .8]], hour.el) * num('hcore', 1) } }; const core = pool.userData.core = new THREE.Mesh(cg, cm); core.name = 'hours pool cores'; core.frustumCulled = false; core.renderOrder = 1.21; group.add(core); }
+  if (porch) { const m = porch.length / 4, at = new Float32Array(porch.length), ov = new Float32Array(porch.length), R = num('porchm', 6); for (let i = 0; i < porch.length; i += 4) { const [x, z, a, s] = porch.slice(i, i + 4); at.set([x + Math.cos(a) * 1.6, z + Math.sin(a) * 1.6, 0, s < .47 ? .17 : .4], i); ov.set([1, 0, R * (.75 + .5 * s), R * (.75 + .5 * s)], i); }
+    const pg = new THREE.InstancedBufferGeometry(); pg.setAttribute('position', g.attributes.position); pg.setIndex(g.index); pg.setAttribute('lamp', new THREE.InstancedBufferAttribute(at, 4)); pg.setAttribute('oval', new THREE.InstancedBufferAttribute(ov, 4)); pg.instanceCount = m;
+    const pm = pool.material.clone(); pm.uniforms = { ...U, pool: { value: byHeight([[1, .1], [-3, .6], [-6, .95], [-14, 1]], hour.el) * num('hporch', 2.6) } }; const pp = new THREE.Mesh(pg, pm); pp.name = 'hours porch pools'; pp.frustumCulled = false; pp.renderOrder = 1.22; group.add(pp);
+    const bulbs = Float32Array.from(at, (v, i) => (i % 4 === 0 ? porch[i] : i % 4 === 1 ? porch[i] : v)), h = points(bulbs, { ...heads0, uniforms: { ...U, on: { value: hour.night * num('porchbulb', 1.3) } } }); h.name = 'hours porch lamps'; const y = h.geometry.attributes.position; for (let i = 0; i < m; i++) y.setY(i, (porch[i * 4 + 3] < .47 ? -60 : 2.2) - 8.72); }      // (weaker than .47: a lantern of a building model, which has its own bulb)
   // where driving cars carry their own lamps (opus/cars.js), these standing lights begin only where those end
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
   const size = new THREE.Vector2(), prev = scene.onBeforeRender;
