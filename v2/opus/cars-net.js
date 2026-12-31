@@ -94,6 +94,8 @@ export function makeNet(green) {
       let halt = 1e4; while (e > 0 && stops[e - 1][0] > nose - 1) e--;
       for (let k = e; k < stops.length && k < e + 2; k++) { const st = stops[k], g = st[0] - q.gap - nose; if (g > 95) break; if (q.go === st) continue;
         const need = v0 * v0 / (2 * Math.max(g, .1)), out = o && o.gate === st ? o : null; let ok = true;
+        if (st[1] === 3) { const b = st[2](t); if (b > 0) ok = b < 4 && need > 2.6; }      // a train is coming (train-way.js)
+        if (out && out.shut && out.shut(t) > 0) ok = false;
         if (st[1] < 2) { const r = phase(t, st); if (r > 0) ok = out && out.turn === 1 && r < (q.sit > 3 ? AMBER + .8 : 2.2) && g < 1.5 ? true : r < AMBER && need > 3.1; }
         if (ok && !lite && g < 14 + v0 * 1.6) { const conf = out ? out.conf : st[3];
           if (st[1] < 2 && g < 5 + v0 * 1.6 && st[4].length && !gone(st[4], t)) ok = false;      // green, but the other street is not out of the crossing yet
@@ -101,7 +103,7 @@ export function makeNet(green) {
           if (ok && (conf.length || out)) ok = free(conf, 5, t, out ? q.sit : 0) && (!out || open(out.to, out.toS - 1, half + 2, half + 1, out, t)); }
         if (!ok) { halt = Math.max(g, .02); if (out && v0 < .3 && (st[1] === 2 || phase(t, st) <= 0)) q.sit += h; break; } if (g < v0 * v0 / 7 + .5 + v0 * h) { q.go = st; q.sit = 0; if (out) out.claim = t; } }
       if (q.sit > 14 && o) { q.sit = 0; detour(l, q); }
-      if (o && halt > 1e3) { const d = o.sa - q.s; if (!o.to.cars) q.out = null; else if (!o.gate && o.turn !== 4 && d < 8 + v0 * 1.6 && !((lite || free(o.conf, 5, t, q.sit)) && open(o.to, o.toS - o.L + Math.max(0, -d), half + 1.5 + v0 * v0 / 5, half + 1.5, o, t))) { if (o.turn === 3) q.out = null; else { o.ask = o.to.asked = t; o.askH = half; if (v0 < .3 && o.turn < 2) q.sit += h; halt = Math.max(.02, d - half * .2); } } }
+      if (o && halt > 1e3) { const d = o.sa - q.s; if (!o.to.cars) q.out = null; else if (!o.gate && o.turn !== 4 && d < 8 + v0 * 1.6 && !(!(o.shut && o.shut(t) > 0) && (lite || free(o.conf, 5, t, q.sit)) && open(o.to, o.toS - o.L + Math.max(0, -d), half + 1.5 + v0 * v0 / 5, half + 1.5, o, t))) { if (o.turn === 3) q.out = null; else { o.ask = o.to.asked = t; o.askH = half; if (v0 < .3 && o.turn < 2) q.sit += h; halt = Math.max(.02, d - half * .2); } } }
       let clear = false; if (!lite && !link && l.clean.length && lv < 3.5 && gap < 40) { let end = nose + gap - q.gap; for (const s of l.clean) { if (s > end + 3) continue; if (s < nose + 1.6) break; if (end - s - 1.8 < half * 2) end = s - 1.8; else break; } const g = end - nose; if (g < gap - q.gap - .1 && g > v0 * v0 / 7 && g < halt) { halt = Math.max(g, .02); clear = true; } }      // he does not stand where others turn across
       let acc = (v0 > want ? Math.max(-2.6, 1.7 * (1 - (v0 / want) ** 4)) : 1.7 * (1 - (v0 / want) ** 4));
       if (gap < 90) { const w = (q.gap + 1.1 + Math.max(0, v0 * q.T + v0 * (v0 - lv) / 3.9)) / Math.max(gap, .3), hard = Math.max(3, 1.3 * Math.max(0, v0 * v0 - lv * lv) / (2 * Math.max(gap - 1, .3))); acc -= Math.min(hard + 1.7, 1.7 * w * w); }

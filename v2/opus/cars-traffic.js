@@ -218,5 +218,5 @@ export function makeTraffic({ scene, camera, lanes, REACH = 1700, paints = null 
     state.shown = shown; state.nearest = nearest; return shown;
   }
   function near(x, z) { let least = 1e9; for (const l of active) if (x > l.box[0] - 12 && x < l.box[2] + 12 && z > l.box[1] - 12 && z < l.box[3] + 12) for (const q of l.cars) { where(l, Math.max(0, Math.min(l.L, q.s)), q, p); least = Math.min(least, Math.hypot(p.x - x, p.z - z)); } return least; }      // how far is the nearest driving car
-  return { state, step, show, green, near, net, get clock() { return clock; }, get deck() { return deck; }, get active() { return active; } };
+  return { state, step, show, green, near, net, get clock() { return clock; }, get now() { return clock + left; }, get deck() { return deck; }, get active() { return active; } };
 }
