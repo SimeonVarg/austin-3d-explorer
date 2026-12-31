@@ -312,7 +312,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
         diffuseColor.a = smoothstep(${LEAF.COVER[0].toFixed(3)}, ${LEAF.COVER[1].toFixed(3)}, s.a - .9 * (1. - vCa)); }`;
   // (the phone: the haze of a far tree once for the whole crown, opus/lite-haze.js)
   const HAZE = LIGHT > 4 && THREE.ShaderChunk.lite_haze || '';
-  const far = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: look.LEAF_ROUGHNESS, metalness: 0, alphaToCoverage: msaa, side: THREE.DoubleSide }); far.shadowSide = THREE.DoubleSide;
+  const far = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: look.LEAF_ROUGHNESS, metalness: 0, alphaToCoverage: msaa, side: THREE.DoubleSide }); far.shadowSide = THREE.DoubleSide; if (globalThis.__leafNight) far.color.setScalar(globalThis.__leafNight);      // (after sunset: hours.js)
   far.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = DEF + sh.vertexShader.replace('#include <common>', `#include <common>

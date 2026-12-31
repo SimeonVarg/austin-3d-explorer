@@ -61,6 +61,8 @@ export const HOUR = {
   SKY_SEEN: [[-10.5, 1], [-14.5, .16], [-18, .055]],
 };
 if (q.get('hsky')) HOUR.SKIES = [[-99, q.get('hsky')]];
+// clear circles under the street lamps, less even light between them, and crowns that are not black (31 Dec). ?nightlight=0 = as before
+const CIRCLES = q.get('nightlight') !== '0' && q.get('lite') !== '1';
 export const hour = { el: 90, night: 0, exposure: 1, H: null, M: null, sky: null };
 const DAY_SKIES = new Set(['cumulus', 'clear_afternoon']);
 // the sky for this height of the sun; `name` is what the page asked for
@@ -77,6 +79,7 @@ export function hourPrepare(LOOK, el, spec) {
   hour.el = el; if (hour.overcast && spec) spec.sun = (spec.sun ?? 1) * .02;
   LOOK.MOMENT.NIGHT.FROM_EL = HOUR.NIGHT_FROM; LOOK.MOMENT.NIGHT_SKY_SEEN = HOUR.SKY_SEEN;
   hour.night = 1 - step(HOUR.NIGHT_FROM[0], HOUR.NIGHT_FROM[1], el);
+  if (CIRCLES && el < 1) { const k = globalThis.__leafNight = byHeight([[1, 1], [-3, 2], [-6, 2.5], [-14, 2.2]], el) * num('nleaf', 1); if (globalThis.__leafU) globalThis.__leafU.opLeafGain.value = k; }      // read by leaf.js and trees-city.js
   for (const [k, pts] of Object.entries(HOUR.GRADE)) if (GRADE_UNIFORMS[k] && !q.has({ gLift: 'glift', gContrast: 'gcon', gPivot: 'gpiv' }[k] || k.toLowerCase())) GRADE_UNIFORMS[k].value = byHeight(pts, el);
 }
 export const hourLens = () => HOURS && hour.el <= 9;                        // the lens stays on below the day's own limit
@@ -501,7 +504,7 @@ function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
       for (const t of S.near(x, z, R)) { const o = t * 9; if (t < t0 || t >= t1 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
         for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .06, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } } }
   heads.needsUpdate = true; if (!pos.length) return { lifted, triangles: 0 };
-  pool.geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(mine, 4)); const h = group.children[1].geometry.attributes.lamp; h.needsUpdate = true;      // no pool below the deck; the heads move with their lamps
+  pool.geometry.setAttribute('lamp', new THREE.InstancedBufferAttribute(mine, 4)); pool.userData.core?.geometry.setAttribute('lamp', pool.geometry.attributes.lamp); const h = group.children[1].geometry.attributes.lamp; h.needsUpdate = true;      // no pool below the deck; the heads move with their lamps
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('lamp', new THREE.Float32BufferAttribute(lamp, 4));
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours deck pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -516,7 +519,7 @@ function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
 // 12 m cells (orange lamps, white lamps), filled when the lamps have come; one read a pixel, after sunset only
 const GLOW = { N: 1280, CELL: 12, X: -300, Z: 900, R_M: 20, PATH_M: 15 }; let glow = null, glowKV = null;
 // how strong it is on level ground and on walls: read by every lit material, so it is a uniform and not a number in their text
-const glowK = (THREE) => (glowKV ||= new THREE.Vector2(1, num('hwallglow', .62)).multiplyScalar(hour.night * byHeight([[-6, .5], [-14, .84]], hour.el) * num('hglow', 1) / Math.max(1, hour.exposure)));
+const glowK = (THREE) => (glowKV ||= new THREE.Vector2(CIRCLES ? .55 : 1, num('hwallglow', CIRCLES ? .56 : .62)).multiplyScalar(hour.night * byHeight([[-6, .5], [-14, .84]], hour.el) * num('hglow', 1) / Math.max(1, hour.exposure)));
 function glowMap(THREE) {
   if (glow) return glow;
   glow = new THREE.DataTexture(new Uint8Array(GLOW.N * GLOW.N * 2), GLOW.N, GLOW.N, THREE.RGFormat); glow.minFilter = glow.magFilter = THREE.LinearFilter; glow.generateMipmaps = false; glow.colorSpace = THREE.NoColorSpace; glow.unpackAlignment = 1; glow.needsUpdate = true;
@@ -619,7 +622,7 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   const CL = await campusLamps(); if (CL) for (const L of [CL.lamps, CL.old, CL.twins]) for (let i = 0; i < L.length; i += 6) more.push(L[i], L[i + 2], 3, .5); if (CL?.lights) for (const [x, z, h] of CL.lights) more.push(x, z, h > 8 ? 9 : 3, .5);
   const fields = await litFields(), nHeads = (lamps0.length + more.length) / 4, lamps = new Float32Array(nHeads * 4 + fields.length / 6 * 4), oval = new Float32Array(lamps.length); oval.set(oval0); for (let i = lamps0.length; i < nHeads * 4; i += 4) oval.set([1, 0, 17, 17], i); lamps.set(lamps0);
   for (let i = 0; i < fields.length; i += 6) { const [x, z, w, l, a, s] = fields.slice(i, i + 6), o = nHeads * 4 + i / 6 * 4; lamps.set([x, z, 5, s], o); oval.set([-Math.sin(a), Math.cos(a), w, l], o); } lamps.set(more, lamps0.length); fillGlow(THREE, lamps, oval); const group = new THREE.Group(); group.name = 'hours street lights';
-  const U = { on: { value: hour.night }, pool: { value: byHeight([[1, .14], [-3, .48], [-6, .66], [-14, 1]], hour.el) * num('hpool', 1) }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
+  const U = { on: { value: hour.night }, pool: { value: byHeight(CIRCLES ? [[1, .14], [-3, .62], [-6, .92], [-14, 1.05]] : [[1, .14], [-3, .48], [-6, .66], [-14, 1]], hour.el) * num('hpool', 1) }, px: { value: 600 }, carFrom: { value: new THREE.Vector2(230, 330) } }, far = 9000;
   const COLOR = 'vec3 lampColor(float h) { return h < .16 ? vec3(1., .54, .14) : h < .72 ? vec3(1., .74, .46) : vec3(1., .87, .70); }';
   // the pools: they multiply the ground that is already in the picture (up to twice as bright, in its own sRGB steps), so asphalt, grass and paint stay themselves; the even
   // light between the lamps comes from hourGlow. Along a street they are longer than wide, as real street lamps throw their light
@@ -654,6 +657,9 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   mir.material.uniforms = MU; mir.material.depthWrite = true; mir.material.name = 'hours lamp heads, mirrored'; mir.userData.reflect = true; mir.frustumCulled = false; mir.layers.set(7); mir.renderOrder = 6;
   mir.material.vertexShader = mir.material.vertexShader.replace('gl_PointSize = clamp(s, 2., 9.);', 'k *= 1. - smoothstep(700., 2600., d); gl_PointSize = clamp(s, 2., 9.);');      // lamps far behind the banks pile up in one bright patch
   mir.material.fragmentShader = SPOT.replace('vec4(vC', `vec4(vC * ${(num('hmir', 11) / Math.max(1, hour.exposure)).toExponential(5)}`); group.add(mir);
+  // right under the lamp the light is strongest: the same picture once more, smaller, by the same program
+  if (CIRCLES) { const cg = new THREE.InstancedBufferGeometry(), small = Float32Array.from(oval, (v, i) => (i % 4 > 1 ? v * .58 : v)); cg.setAttribute('position', g.attributes.position); cg.setIndex(g.index); cg.setAttribute('lamp', g.attributes.lamp); cg.setAttribute('oval', new THREE.InstancedBufferAttribute(small, 4)); cg.instanceCount = nHeads;
+    const cm = pool.material.clone(); cm.uniforms = { ...U, pool: { value: byHeight([[1, .08], [-3, .55], [-6, .85], [-14, .8]], hour.el) * num('hcore', 1) } }; const core = pool.userData.core = new THREE.Mesh(cg, cm); core.name = 'hours pool cores'; core.frustumCulled = false; core.renderOrder = 1.21; group.add(core); }
   // where driving cars carry their own lamps (opus/cars.js), these standing lights begin only where those end
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
   const size = new THREE.Vector2(), prev = scene.onBeforeRender;
