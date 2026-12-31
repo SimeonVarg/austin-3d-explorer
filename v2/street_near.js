@@ -47,6 +47,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   const streetArt=surveyRoads && params.get('drag')==='1';
   const FADE = phone ? N.FADE_PHONE : surveyRoads ? [106, 174] : N.FADE;
   const stats = { ready: false }, ONE_PAVE = params.get('opus') === '1' && params.get('onetile') !== '0';   // (0 = as before)
+  if (ONGROUND) installStreetThings({ THREE, scene, camera, redraw });   // the phone's city: benches, bikes, planters, meters, poles and wires
   if (STREET && !phone) { installStreetBase({ THREE, scene, camera, redraw, hooks: [creekCut, pavementSky] }); installStreetThings({ THREE, scene, camera, redraw }); installStreetShops({ THREE, scene, camera, redraw }); installStreetCanopies({ THREE, scene, redraw }); }
   if (!phone || params.get('lite') === '1') installPlazas({ THREE, scene, redraw, hooks: [creekCut, pavementSky] });   // real floors of the plazas and malls
 

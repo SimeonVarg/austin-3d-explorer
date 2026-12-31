@@ -5,7 +5,7 @@
 // One InstancedMesh per type, filled with what stands near the camera only; everything shrinks away before its limit, so nothing pops.
 import { STREET } from './street-base.js';
 import { onDeck } from './on-deck.js';
-const DIR = new URL('./', import.meta.url).href;
+const DIR = new URL('./', import.meta.url).href, Q = new URLSearchParams(location.search), LITE = Q.get('lite') === '1' ? +(Q.get('thingsreach') || .6) : 0;   // the phone's city: the same things, seen from a shorter way off
 const rgb = (r, g, b) => [r, g, b];
 const C = { black: rgb(.018, .019, .021), iron: rgb(.055, .056, .058), steel: rgb(.30, .31, .32), galv: rgb(.24, .25, .255), grey: rgb(.13, .135, .14), wood: rgb(.135, .088, .052), pole: rgb(.115, .088, .065), concrete: rgb(.24, .225, .20), soil: rgb(.030, .022, .015), rubber: rgb(.012, .012, .013), white: rgb(.52, .52, .50), blue: rgb(.022, .060, .165), red: rgb(.26, .026, .020), glass: rgb(.03, .045, .055), leaf: rgb(.036, .062, .019), board: rgb(.150, .105, .068) };
 
@@ -121,7 +121,8 @@ function wireMaterial(THREE) {                                                  
 }
 
 export function installStreetThings({ THREE, scene, camera, redraw, file = 'street-things.bin' }) {
-  if (!STREET || new URLSearchParams(location.search).get('things') === '0') return null;
+  if (!(STREET || LITE) || Q.get('things') === '0') return null;
+  if (LITE) for (const m of Object.values(MODELS)) m.R *= LITE;
   const root = new THREE.Group(); root.name = 'opus street things'; root.matrixAutoUpdate = false; scene.add(root);
   const S = 64, sets = []; let wires = null, wireGeo = null, ready = false, last = '';
   const cellKey = (x, z) => Math.floor(x / S) * 4096 + Math.floor(z / S);
