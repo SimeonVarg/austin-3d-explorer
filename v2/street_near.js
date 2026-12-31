@@ -23,6 +23,7 @@ import { onDeck } from './opus/on-deck.js';   // signs on a raised road deck, ?o
 import { installStreetShops } from './opus/street-shops.js';   // ?opus=1 only
 import { installStreetCanopies } from './opus/street-canopies.js';   // ?opus=1 only
 import { installPlazas } from './opus/plazas.js';   // ?opus=1 only, off with &plazas=0
+import { installRails } from './opus/rails.js';   // ?opus=1 only, off with &rails=0
 import { clipCopies } from './opus/clip.js';   // the phone's city: only the signs near the camera are sent
 
 const params = new URLSearchParams(location.search);
@@ -52,6 +53,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
   if (ONGROUND) installStreetThings({ THREE, scene, camera, redraw });   // the phone's city: benches, bikes, planters, meters, poles and wires
   if (STREET && !phone) { installStreetBase({ THREE, scene, camera, redraw, hooks: [creekCut, pavementSky] }); installStreetThings({ THREE, scene, camera, redraw }); installStreetShops({ THREE, scene, camera, redraw }); installStreetCanopies({ THREE, scene, redraw }); }
   if (!phone || params.get('lite') === '1') installPlazas({ THREE, scene, redraw, hooks: [creekCut, pavementSky] });   // real floors of the plazas and malls
+  if (!phone) installRails({ THREE, scene, camera, redraw, hooks: [creekCut, pavementSky] });   // the train tracks
 
   // ── materials: alpha by distance from the camera; optional procedural grain / joints in world space ──
   function nearMaterial(color, { stripe = false, grain = 0, joints = false, jointM = N.JOINT_M, jointDark = N.JOINT_DARK, jointHalf = 0.012, jointFade = [0.08, 0.3], opaqueDepth = false, roughness = 0.95, permanent = false, shared = false, faceColor = null, facePx = [1.5, 4] } = {}) {
