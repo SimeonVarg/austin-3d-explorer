@@ -71,6 +71,8 @@
     if (at && at !== S.match(/moment=([^&]*)/)[1]) q.set('moment', at);
     new URLSearchParams(L).forEach(function (v, k) { if (!q.has(k)) q.set(k, v); });
     put(); guard();
+    /* ?speed=1: the city measures how long a picture takes and shows the numbers (opus/speedtest.js) */
+    if (q.has('speed') && document.currentScript) { var sp = document.createElement('script'); sp.type = 'module'; sp.src = document.currentScript.src.replace(/best\.js.*$/, 'speedtest.js'); (document.head || document.documentElement).appendChild(sp); }
     return;
   }
   /* A link copied from a phone carries the phone's switches: on a computer they go out again. The hour stays. ?look=lite = the phone's city on a computer. */
