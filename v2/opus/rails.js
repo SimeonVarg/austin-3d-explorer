@@ -71,7 +71,7 @@ export function installRails({ THREE, scene, camera, redraw = () => {}, hooks = 
       for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = px(b) - px(a), dz = pz(b) - pz(a), l = Math.hypot(dx, dz) || 1; N.push([-dz / l, dx / l]); }
       for (let i = 0; i + 1 < n; i++) {
         const L = Math.hypot(px(i + 1) - px(i), pz(i + 1) - pz(i)), k = K[i] !== '0' && K[i + 1] !== '0' ? 1 : 0, c = at(px(i), pz(i)), v = c.p.length / 3, U = k ? [-1.56, 1.56] : [-2.45, -1.55, 1.55, 2.45];
-        for (const e of [0, 1]) for (const u of U) { const j = i + e, out = !k && Math.abs(u) > 2, y = Y[j] + (k ? .015 : 0); c.p.push(px(j) + N[j][0] * u, out ? Math.min(y, .03) : y, pz(j) + N[j][1] * u); const t = k ? 0 : Math.abs(u) > 1 ? Math.sign(u) * .16 : 0; c.n.push(N[j][0] * t, .987, N[j][1] * t); c.a.push(u, s + e * L, k); }
+        for (const e of [0, 1]) for (const u of U) { const j = i + e, out = !k && Math.abs(u) > 2, y = Y[j] + (k ? .015 : 0); c.p.push(px(j) + N[j][0] * u, out ? (y > .4 ? y - .13 : Math.min(y, .03)) : y, pz(j) + N[j][1] * u); const t = k ? 0 : Math.abs(u) > 1 ? Math.sign(u) * .16 : 0; c.n.push(N[j][0] * t, .987, N[j][1] * t); c.a.push(u, s + e * L, k); }
         const w = U.length; for (let m = 0; m + 1 < w; m++) c.i.push(v + m, v + w + m, v + m + 1, v + m + 1, v + w + m, v + w + m + 1);
         // the steel: head and web of both rails, only near the eye
         for (const g of [-G, G]) { const b = c.sp.length / 3; for (const e of [0, 1]) { const j = i + e, h = K[j] === '0' ? .16 : .004, y = Y[j] + (K[j] === '0' ? 0 : .015); for (const [o, r, nn, tone] of [[-.036, h, -1, 0], [-.036, h, 0, 1], [.036, h, 0, 1], [.036, h, 1, 0], [-.036, 0, -1, 0], [.036, 0, 1, 0]]) {
