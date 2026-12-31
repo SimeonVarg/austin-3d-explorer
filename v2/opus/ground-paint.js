@@ -43,7 +43,7 @@ const BASE_FS = `
     vec2 p = rect.xy + vUv * rect.z; float tx = rect.w;
     float w[16]; float hard = 0.; gather((p - cell) * 2. + 4., w, hard);
     if (hard < .5) gather((p - cell) * 2. + 4. + (vec2(opN(p * .9), opN(p * .9 + 17.)) - .5) * 2.4 + (vec2(opN(p * 3.1), opN(p * 3.1 + 17.)) - .5) * 1.1, w, hard);      // planting meets planting on a loose line, a kerb on a true one
-    float hardK = w[2] + w[3], softK = w[0] + w[1] + w[6] + w[9] + w[10];
+    float hardK = w[2] + w[3], softK = w[0] + w[1] + w[6] + w[9] + w[10], wet = w[7];
     float kb = 0., pv = 0., asph = 0.;${EDGES ? `
     // how far this point lies outside the asphalt, in metres (the kernel climbs 1.164 a metre at an edge), and what that makes it: asphalt, kerb, paving, living ground
     float hP = w[4] + w[12] + w[13], out_ = max(1. - hardK, 1e-3), r = min(.9 * tx, .25), dA = (.5 - hardK) / 1.164; asph = 1. - smoothstep(-r, r, dA);
@@ -86,7 +86,7 @@ const BASE_FS = `
     if (w[5] > .004) col += w[5] * mix(vec3(.098, .078, .053), vec3(.132, .110, .080), clamp(mid * .6 + sm * .4, 0., 1.)) * (.86 + .16 * fine + .12 * grit);
     if (w[6] > .004) { float l = clamp(mid * .55 + sm * .45, 0., 1.); vec3 d = mix(vec3(.074, .058, .038), vec3(.112, .090, .061), l) * (.86 + .16 * fine + .12 * grit);       // bare soil, thin dry grass coming through
       col += w[6] * mix(d, mix(vec3(.086, .076, .038), vec3(.058, .061, .023), mid) * (.84 + .18 * fine + .14 * grit), smoothstep(.42, .66, big * .55 + opF2(opR * p / 7.9 + 3.) * .45) * .75); }
-    if (w[7] > .004) col += w[7] * vec3(.014, .026, .026);
+    if (w[7] > .004) col += w[7] * mix(vec3(.030, .027, .018) * (.75 + .5 * fine), mix(vec3(.0026, .0040, .0036), vec3(.0046, .0060, .0046), mid), smoothstep(.55, .97, wet));
     if (w[8] > .004) col += w[8] * mix(vec3(.021, .096, .112), vec3(.030, .118, .134), sm);
     if (w[12] > .004) { vec2 dp = opR * p; float pl = mix(.5, opH(vec2(floor(dp.x / .16), floor(dp.y / 3.6))), band(.5)); col += w[12] * mix(vec3(.052, .037, .026), vec3(.100, .076, .055), clamp(mid * .7 + pl * .3, 0., 1.)); }
     if (w[14] > .004) col += w[14] * mix(vec3(.046, .043, .040), vec3(.074, .069, .062), clamp(mid * .5 + sm * .5, 0., 1.)) * (.84 + .18 * fine + .14 * grit);
