@@ -23,7 +23,7 @@ const BASE_FS = `
   float crack(vec2 p, float wave, float width) { vec2 q = p + (vec2(opN(p / 2.3), opN(p / 2.3 + 31.)) - .5) * 2.2;                 // a wandering sealed crack
     float n = abs(opN(q / wave) - .5), g = .9 / wave; return (1. - smoothstep(0., max(width, rect.w * .6) * g, n)) * min(1., width / (rect.w * .6)); }
   // the classes around a point: every 0.5 m texel carries its class and, at an edge, how much of it belongs to the neighbour (sub-pixel, so kerbs run true)
-  vec3 group(int c) { return c == 2 || c == 3 ? vec3(1, 0, 0) : c == 4 || c == 12 || c == 13 ? vec3(0, 1, 0) : vec3(0, 0, 1); }      // asphalt, paving, all the rest
+  vec3 group(int c) { return c == 2 || c == 3 || c == 15 ? vec3(1, 0, 0) : c == 4 || c == 12 || c == 13 ? vec3(0, 1, 0) : vec3(0, 0, 1); }      // asphalt, paving, all the rest
   int at(ivec2 t) { return int(texelFetch(tCls, clamp(t, ivec2(0), ivec2(1031)), 0).r * 255. + .5) & 15; }
   int beside(ivec2 t, int c) {      // whom a texel shares with: the class, not its own, that most of its four neighbours carry (-1: none; the bake counts the same way, tools/clean_map.py)
     int a = at(t - ivec2(1, 0)), b = at(t + ivec2(1, 0)), d = at(t - ivec2(0, 1)), e = at(t + ivec2(0, 1));
@@ -43,7 +43,7 @@ const BASE_FS = `
     vec2 p = rect.xy + vUv * rect.z; float tx = rect.w;
     float w[16]; float hard = 0.; gather((p - cell) * 2. + 4., w, hard);
     if (hard < .5) gather((p - cell) * 2. + 4. + (vec2(opN(p * .9), opN(p * .9 + 17.)) - .5) * 2.4 + (vec2(opN(p * 3.1), opN(p * 3.1 + 17.)) - .5) * 1.1, w, hard);      // planting meets planting on a loose line, a kerb on a true one
-    float hardK = w[2] + w[3], softK = w[0] + w[1] + w[6] + w[9] + w[10], wet = w[7];
+    float hardK = w[2] + w[3] + w[15], softK = w[0] + w[1] + w[6] + w[9] + w[10], wet = w[7];
     float kb = 0., pv = 0., asph = 0.;${EDGES ? `
     // how far this point lies outside the asphalt, in metres (the kernel climbs 1.164 a metre at an edge), and what that makes it: asphalt, kerb, paving, living ground
     float hP = w[4] + w[12] + w[13], out_ = max(1. - hardK, 1e-3), r = min(.9 * tx, .25), dA = (.5 - hardK) / 1.164; asph = 1. - smoothstep(-r, r, dA);
@@ -69,13 +69,13 @@ const BASE_FS = `
     }
     if (w[1] > .004) { float l = clamp(mid * .5 + sm * .5 + (tone.g - .5) * .5, 0., 1.);                          // under trees and in the creeks: leaf litter, brush, shade
       col += w[1] * mix(vec3(.052, .043, .025), vec3(.029, .036, .013), smoothstep(.22, .72, l)) * (.70 + .34 * fine + .24 * grit); }
-    if (w[2] + w[3] > .004) {
+    if (w[2] + w[3] + w[15] > .004) {
       float age = tone.r + (big - .5) * .22 + (mid - .5) * .16;
       vec3 a = mix(vec3(.0252, .0252, .0257), vec3(.0571, .0560, .0538), clamp(age, 0., 1.));
       vec3 st = a * (.86 + .10 * sm + .05 * grit), lot = a * (.90 + .15 * sm + .06 * grit);
       float ck = band(.35) * max(crack(p, 13., .09), .8 * crack(p.yx + 71., 21., .11)); st *= 1. - .17 * ck; lot *= 1. - .27 * ck;
       float seal = smoothstep(.56, .60, opN(opR * p / 19. + 60.)) * band(3.); st *= 1. - .07 * seal; lot *= 1. - .12 * seal;                       // patches of newer seal coat
-      col += w[2] * st + w[3] * lot;
+      col += w[2] * st + w[3] * lot + w[15] * mix(vec3(.043, .0392, .0352), vec3(.066, .0602, .0538), clamp(.38 + tone.r * .8 + (mid - .5) * .5, 0., 1.)) * (.90 + .13 * sm + .06 * grit) * (1. - .16 * ck);
     }
     if (w[4] + w[13] > .004) {
       float slab = nz(opR * p + 40., 1.9), age = clamp(.5 + (tone.r - .5) * .6 + (mid - .5) * .4, 0., 1.);
@@ -96,7 +96,7 @@ const BASE_FS = `
     // tree cover: cool, soft shade and leaf litter on the ground below it
     float soft = w[0] + w[1] + w[9] + w[10] + w[6]; col = mix(col, col * vec3(.72, .74, .74), tone.b * (.55 + .35 * soft));
     // alpha says what the ground is, for the near ground's shader: 1 living, .8 paved, .6 asphalt
-    gl_FragColor = vec4(col, 1. - .4 * (w[2] + w[3]) - .2 * (w[4] + w[13] + w[12] + kb));
+    gl_FragColor = vec4(col, 1. - .4 * (w[2] + w[3]) - .2 * (w[4] + w[13] + w[12] + w[15] + kb));
   }`;
 
 const MARK_VS = `
