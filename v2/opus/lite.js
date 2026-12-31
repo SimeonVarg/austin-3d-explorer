@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 const Q = new URLSearchParams(location.search), BASE = new URL('./lite/', import.meta.url).href, FAR = (Q.get('liteat') || '150,380,1000,2200').split(',').map(Number), END = FAR.length, MOST = +(Q.get('litejobs') || 3)
 let list = null
+if (Q.has('speed')) import('./speedtest.js')   // ?speed=1: the city measures how long a picture takes and shows the numbers
 export async function liteList(manifest) {
   const r = await fetch(BASE + 'index.json', { cache: 'no-cache' }); if (!r.ok) throw new Error('lite ' + r.status); list = await r.json()
   const mine = new Set(list.cells.flatMap((c) => c.map)); manifest.tiles = []
