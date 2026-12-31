@@ -83,8 +83,8 @@ const BASE_FS = `
       vec3 br = mix(vec3(.088, .046, .032), vec3(.112, .062, .043), slab) * (.92 + .12 * fine);
       col += w[4] * c + w[13] * br;
     }
-    if (w[5] > .004) col += w[5] * mix(vec3(.098, .078, .053), vec3(.132, .110, .080), clamp(mid * .6 + sm * .4, 0., 1.)) * (.86 + .16 * fine + .12 * grit);
-    if (w[6] > .004) { float l = clamp(mid * .55 + sm * .45, 0., 1.); vec3 d = mix(vec3(.074, .058, .038), vec3(.112, .090, .061), l) * (.86 + .16 * fine + .12 * grit);       // bare soil, thin dry grass coming through
+    if (w[5] > .004) { float v = clamp(mid * .45 + sm * .3 + big * .25, 0., 1.), g = smoothstep(.56, .78, opF2(opR * p / 8.3 + 21.) * .6 + big * .4); col += w[5] * mix(mix(vec3(.060, .049, .039), vec3(.100, .082, .066), v), vec3(.056, .056, .030), g * .5) * (.84 + .18 * fine + .14 * grit); }
+    if (w[6] > .004) { float l = clamp(mid * .55 + sm * .45, 0., 1.); vec3 d = mix(vec3(.050, .039, .031), vec3(.082, .064, .050), l) * (.86 + .16 * fine + .12 * grit);       // bare soil, thin dry grass coming through
       col += w[6] * mix(d, mix(vec3(.086, .076, .038), vec3(.058, .061, .023), mid) * (.84 + .18 * fine + .14 * grit), smoothstep(.42, .66, big * .55 + opF2(opR * p / 7.9 + 3.) * .45) * .75); }
     if (w[7] > .004) col += w[7] * mix(vec3(.030, .027, .018) * (.75 + .5 * fine), mix(vec3(.0026, .0040, .0036), vec3(.0046, .0060, .0046), mid), smoothstep(.55, .97, wet));
     if (w[8] > .004) col += w[8] * mix(vec3(.021, .096, .112), vec3(.030, .118, .134), sm);
