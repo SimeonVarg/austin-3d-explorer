@@ -15,6 +15,7 @@ import { readFleet, bodyMaterial, packed, middleCars } from '../vehicles.js';
 import { readLanes, makeTraffic, mine } from './cars-traffic.js';
 import { makeSignals, SIGNALS } from './signals.js';
 import { busShape, BUS } from './cars-bus.js';
+import { TRAIN } from './train-way.js';
 import { boatMesh } from './cars-boats.js';
 import { cartShape, cartCell } from './cars-carts.js';
 import { dropBoxes } from './cars-old.js';
@@ -245,6 +246,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     return b.buffer;
   };
+  const train = TRAIN && NET ? import('./train.js').catch((e) => { console.warn('Opus train', e.message); return null; }) : null;      // the Red Line and its crossings
   Promise.all([packed('vehicles.bin.gz'), packed('vehicles.json'), fetchPacked('cars.bin.gz'), CARS.MOVE ? fetchPacked(NET ? 'cars-net.bin.gz' : 'cars-lanes.bin.gz').catch((e) => { if (!NET) throw e; console.warn('Opus traffic', e.message); return fetchPacked('cars-lanes.bin.gz'); }).catch((e) => { console.warn('Opus traffic', e.message); return null; }) : null]).then(async ([raw, meta, places, roads]) => {
     const geo = readFleet(THREE, raw, meta), paint = carry(bodyMaterial(THREE), 'paint');
     const more = CARS.GOOD ? await middleCars() : null;      // (asked for together with the 3.4 MB of places; if it is not here soon after them, this visit goes without)
@@ -276,6 +278,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       if (NET) moving.bus = new Batch(drv, busShape(), farPaint, 'Driving buses', 40);
       if (good) moving.good = set('good', (m) => more.good[m], CARS.GOOD_LIVE); moving.all = good ? [moving.near, moving.good, moving.mid, moving.far, moving.tiny] : [moving.near, moving.mid, moving.far, moving.tiny];
       moving.lamps = new Lamps(drv, 16000); if (SIGNALS && drive.net) { const l = new Lamps(drv, 1500); l.mesh.name = 'Traffic lights'; moving.signals = makeSignals({ camera, lanes: roads, net: drive.net, lamps: l }); state.signals = moving.signals?.state; } if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
+      if (train && drive.net) moving.train = await train.then((m) => m?.makeTrain({ root: drv, Batch, Lamps, paint: farPaint, camera, lanes: roads, night: NIGHT })).catch((e) => { console.warn('Opus train', e.message); return null; }); state.train = moving.train?.state;
     }
     ({ cells, cars: state.cars } = await readPlaces(places)); state.ready = true; redraw();
   }).catch((e) => { state.failed = true; console.warn('Opus cars', e.message); });
@@ -346,6 +349,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }
       if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, slows ? 0 : v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
+    if (moving.train) { moving.train.put(drive.now, night, ox, oz, innerHeight * Math.min(1.5, devicePixelRatio || 1), moving); drive.state.nearest = Math.min(drive.state.nearest, moving.train.state.nearest * .38); }      // (a train within 500 m keeps the resting picture alive)
     for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } { const tall = innerHeight * Math.min(1.5, devicePixelRatio || 1); moving.lamps.put(night * 1.6, tall); moving.signals?.put(drive.clock, night, ox, oz, tall); } drive.state.ms = performance.now() - t0; return true;
   }
   const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };

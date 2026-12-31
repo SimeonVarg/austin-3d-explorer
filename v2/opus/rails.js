@@ -3,6 +3,7 @@
 // (raised on its stones, level with the street at a crossing) and the outlines of the stones from the City's 2025 survey.
 // Ties and rails are painted with an exact box filter over the pixel, so from far away nothing shimmers. Close to the eye the rails also stand up as steel.
 import { NOISE } from './street-base.js';
+import { TRAIN } from './train-way.js';
 const DIR = new URL('./', import.meta.url).href, q = new URLSearchParams(location.search);
 export const RAILS = q.get('opus') === '1' && q.get('rails') !== '0';
 const FAR = [2600, 3600], NEAR = 170, CHUNK = 256, G = .7525;                   // the paint fades out; the steel is there this near; metres of a piece; middle of a rail from the middle of the track
@@ -40,7 +41,7 @@ const face = (P, N, I) => { for (let i = 0; i < I.length; i += 3) { const a = I[
     if ((uy * vz - uz * vy) * N[a] + (uz * vx - ux * vz) * N[a + 1] + (ux * vy - uy * vx) * N[a + 2] < 0) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } } return I; };
 function gateGeometry(THREE, rows) {
   const P = [], N = [], C = [], I = [];
-  for (const [x, z, ang, w, fwd] of rows) {
+  for (const [x, z, ang, w, fwd, moves] of rows) {
     const E = [Math.cos(ang), 0, Math.sin(ang)], D = [E[2], 0, -E[0]], Y = [0, 1, 0], mix = (a, b, u, v) => a.map((q, i) => q * u + b[i] * v);
     const put = (e, d, y) => [x + E[0] * e + D[0] * d, y, z + E[2] * e + D[2] * d];
     const box = (c, A, B, a, b, t, col) => { const T = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]; for (const [U, V, W, u, v, h] of [[A, B, T, a, b, t], [B, T, A, b, t, a], [T, A, B, t, a, b]]) for (const s of [1, -1]) { const o = P.length / 3;
@@ -51,7 +52,7 @@ function gateGeometry(THREE, rows) {
     for (const s of [1, -1]) box(put(0, -.09 - .012 * s, 3.62), mix(E, Y, .7071, .7071 * s), mix(E, Y, -.7071 * s, .7071), .62, .115, .010, WHITE);
     box(put(0, -.08, 2.62), E, Y, .52, .03, .03, ALU); for (const s of [1, -1]) { disc(put(.40 * s, -.17, 2.62), .30, BLACK); disc(put(.40 * s, -.185, 2.62), .105, [.20, .010, .008]); box(put(.40 * s, -.13, 2.62), E, Y, .13, .13, .03, BLACK); }
     box(put(0, .02, 1.12), E, Y, .20, .33, .24, ALU); const L = Math.max(3.4, w - .4), lean = .10, A = mix(Y, E, Math.cos(lean), -Math.sin(lean)), B = mix(E, Y, Math.cos(lean), Math.sin(lean)), q0 = put(-.02, -.30, 1.12);
-    box(q0.map((v, i) => v - A[i] * .62), A, B, .5, .07, .05, ALU); box(q0.map((v, i) => v - A[i] * 1.0), A, B, .16, .20, .07, BLACK); for (let a = 0, i = 0; a < L; a += .42, i++) { const h = Math.min(.42, L - a) / 2; box(q0.map((v, k) => v + A[k] * (a + h)), A, B, h, .055 - .02 * a / L, .018, i & 1 ? WHITE : RED); } }
+    if (!(TRAIN && moves)) { box(q0.map((v, i) => v - A[i] * .62), A, B, .5, .07, .05, ALU); box(q0.map((v, i) => v - A[i] * 1.0), A, B, .16, .20, .07, BLACK); for (let a = 0, i = 0; a < L; a += .42, i++) { const h = Math.min(.42, L - a) / 2; box(q0.map((v, k) => v + A[k] * (a + h)), A, B, h, .055 - .02 * a / L, .018, i & 1 ? WHITE : RED); } } }      // (where trains come the arm is drawn by train.js: it moves)
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(face(P, N, I)); g.computeBoundingSphere(); return g;
 }
 
