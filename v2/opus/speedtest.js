@@ -3,8 +3,9 @@
 const sleep = (n) => new Promise((r) => setTimeout(r, n)), beat = () => new Promise((r) => requestAnimationFrame(r)), f1 = (x) => (x < 10 ? x.toFixed(1) : x.toFixed(0))
 const PLACES = [['downtown', -250, 2300, 30, 900, 66, 20], ['campus', -113, 75, 3, 130, 60, 60], ['street', 200, 60, 0, 45, 70, 0]]
 let done; window.__speedDone = new Promise((r) => { done = r })
-const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#111;color:#fff;font:600 15px/1.35 system-ui,sans-serif;padding:12px 16px calc(12px + env(safe-area-inset-bottom));text-align:center'
-box.textContent = 'Speed test. The city loads. Please do not touch the screen.'; document.body.appendChild(box)
+const ON = new URLSearchParams(globalThis.location?.search || '').has('speed')   // loaded without the switch it does nothing
+const box = ON ? document.createElement('div') : {style: {}}; box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#111;color:#fff;font:600 15px/1.35 system-ui,sans-serif;padding:12px 16px calc(12px + env(safe-area-inset-bottom));text-align:center'
+box.textContent = 'Speed test. The city loads. Please do not touch the screen.'; if (ON) document.body.appendChild(box)
 async function run() {
   for (let k = 0; ; k++) { await sleep(500); const v = window.__v2, l = window.__lite; if (v && !document.getElementById('veil') && (!l || l.st.ready)) break; if (k > 240) throw Error('the city did not open') }
   await sleep(2500); const V = window.__v2, { renderer: R, scene, camera, THREE } = V, gl = R.getContext(), px = new Uint8Array(4), out = [], say = (t) => { out.push(t); console.log('[speed]', t) }
@@ -39,4 +40,4 @@ async function run() {
   return out }
 const show = (lines) => { box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;color:#000;font:500 11px/1.3 ui-monospace,Menlo,monospace;padding:calc(10px + env(safe-area-inset-top)) 12px 12px;overflow:auto;white-space:pre-wrap;word-break:break-word'; box.textContent = 'Done. Please make a screenshot of this page and send it to Claude.\n\n' + lines.join('\n\n')
   const b = document.createElement('button'); b.textContent = 'Copy the numbers'; b.style.cssText = 'display:block;margin:14px 0;padding:12px 18px;font:600 16px system-ui;border-radius:10px;border:0;background:#0b57d0;color:#fff'; b.onclick = async () => { try { await navigator.clipboard.writeText(lines.join('\n')); b.textContent = 'Copied' } catch { b.textContent = 'Copying did not work, please make a screenshot' } }; box.appendChild(b) }
-run().then((l) => { show(l); done(l.join('\n')) }, (e) => { show(['The test stopped: ' + e.message]); done('stopped: ' + e.message) })
+if (ON) run().then((l) => { show(l); done(l.join('\n')) }, (e) => { show(['The test stopped: ' + e.message]); done('stopped: ' + e.message) })
