@@ -5,7 +5,8 @@
 // 3. Leaves let light through: the side away from the sun gets a soft share of the sun.
 // 4. Cover: mid and far crowns are solid inside and soft only at the rim (no dots), and the hand-over between two copies of a tree
 //    never lets the ground show through.
-export const OPUS = new URLSearchParams(location.search).get('opus') === '1';
+import { TREES } from './lite-trees.js';
+export const OPUS = TREES.get('opus') === '1';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const LEAF = {
   GAIN: num('leafgain', 1), WRAP: num('leafwrap', .16), HUE: num('leafhue', 1), COVER: [num('leafc0', .10), num('leafc1', .50)],

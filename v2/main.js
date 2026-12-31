@@ -4,7 +4,9 @@ import {streetLens} from './street-lens.js';
 import './opus/pictures.js';
 import { FLOW, installFlow } from './opus/flow.js';
 import { installOver } from './opus/cars-over.js';
-import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE,LITE,gradeInline} from './opus/grade.js';
+import { shadowAsk, shadowSpare } from './opus/shadow-ask.js';
+import {OPUS as OPUS_LOOK,GRADE as OPUS_GRADE,GRADE_UNIFORMS as OPUS_NUMBERS,LITE,gradeInline} from './opus/grade.js';
+import {liteHaze} from './opus/lite-haze.js';
 import * as HR from './opus/hours.js';
 import {installCars} from './opus/cars.js';
 import {traffic} from './flow.js';
@@ -275,6 +277,7 @@ ${GROUND_LIT ? 'uniform sampler2D v2GroundLit;' : ''}
 // linear first. `linearToOutputTexel(0.5) > 0.6` is true exactly when the output is sRGB, i.e. when three.js encoded it.
 // ?hazeenc=0: the old double encoding (an A/B).
 const HAZE_DECODE = params.get('hazeenc') !== '0';
+const SHOW_ONCE = params.get('showonce') !== '0';
 THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
   float hazeK = ${LOOK.HAZE_MAX.toFixed(4)} * (1.0 - exp(-vFogDepth / ${LOOK.HAZE_DIST_M.toFixed(1)}));
@@ -363,7 +366,9 @@ try {
   { const gl = renderer.getContext(); if (LENS_LOOK && !STEADY_ON && QUALITY.MSAA && !gl.getContextAttributes().antialias) { const ask = gl.getContextAttributes.bind(gl); gl.getContextAttributes = () => ({ ...ask(), antialias: true }); } }
   // (24 Dec) The first corner of a triangle gives its flat values, not the last one (?corner=0 = the last one, as before). Direct3D and Metal work that way by themselves; for the
   // other rule the browser puts a step of its own between the corners and the dots of each such triangle: a whole picture took 67 ms with it and 50 without it, and looked the same.
-  if (params.get('opus') === '1' && params.get('corner') !== '0') { const x = renderer.getContext().getExtension('WEBGL_provoking_vertex'); if (x) x.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); }
+  // (30 Dec) A chip that cannot compare in a shadow picture gets a page that compares by itself (opus/shadow-ask.js): without it the whole city lies in shade.
+  { const say = params.get('shadowspare'); if (say === '1' || (LITE || /Apple/.test(navigator.vendor)) && say !== '0' && !shadowAsk()) { shadowSpare(renderer.getContext(), renderer.capabilities.reversedDepthBuffer); window.__shadowSpare = true; } window.__shadowSaid = shadowAsk.said; }
+  if ((LITE || params.get('opus') === '1') && params.get('corner') !== '0') { const x = renderer.getContext().getExtension('WEBGL_provoking_vertex'); if (x) x.provokingVertexWEBGL(x.FIRST_VERTEX_CONVENTION_WEBGL); }
 } catch (e) {
   status('This map needs WebGL 2, which this browser does not offer.');
   try { window.loaderWebglFailed?.(); } catch (x) {}   // (js/loader.js says so on the loading screen, which stayed for ever)
@@ -397,6 +402,7 @@ const lens = params.get('lens')==='1' && MOMENT && (MOMENT.el>9 || HR.hourLens()
 // 'standard': Blender's Standard view (exposure, then the sRGB curve) below LOOK.TONE_SHOULDER, and above it the highlight
 // roll-off of Khronos PBR Neutral, WITHOUT Neutral's dark offset (which subtracts the darkest channel from dark colours and turned
 // every shade navy). Shade and mid-tones are exactly the Blender renders'; a sunlit white roof rolls off instead of clipping flat.
+const WRITTEN = Object.fromEntries(Object.entries(OPUS_NUMBERS).map(([k, u]) => [k, +u.value]));   // the numbers that gradeInline writes into the text
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
 ${LITE && lens ? gradeInline() + '\nvec3 liteTone( vec3 color );\nvec3 CustomToneMapping( vec3 color ) { return pow( opusGrade( pow( max( liteTone( color ), 0. ), vec3( .4545 ) ) ), vec3( 2.2 ) ); }\nvec3 liteTone' : 'vec3 CustomToneMapping'}( vec3 color ) {
   const float S = ${(lens ? (OPUS_LOOK ? .52 : .39) : LOOK.TONE_SHOULDER).toFixed(4)};
@@ -416,7 +422,13 @@ ${LITE && lens ? gradeInline() + '\nvec3 liteTone( vec3 color );\nvec3 CustomTon
   color *= newPeak / peak;
   float g = 1. - 1. / ( Desaturation * ( peak - newPeak ) + 1. );
   return mix( color, vec3( newPeak ), g );
-}`);
+}${LITE && lens && SHOW_ONCE ? `
+// graded colour (2.2) straight to the screen's code (sRGB) with one short fraction (largest error .7 of 255) in place of six powers
+vec3 liteShow( vec3 color ) { vec3 c = opusGrade( pow( max( liteTone( color ), 0. ), vec3( .4545 ) ) ); return max( c * ( c * ( c * 2.24876509 + .50587169 ) - .01089611 ) / ( c * ( c * 2.34038804 + .37467138 ) + .02541023 ), 0. ); }` : ''}`);
+if (LITE && lens && SHOW_ONCE) {
+  THREE.ShaderChunk.tonemapping_fragment = '#if defined( TONE_MAPPING )\n\tgl_FragColor.rgb = liteShow( gl_FragColor.rgb );\n\t#define LITE_SHOWN\n#endif';
+  THREE.ShaderChunk.colorspace_fragment = '#ifndef LITE_SHOWN\n\tgl_FragColor = linearToOutputTexel( gl_FragColor );\n#endif';
+}
 renderer.toneMapping = { standard: THREE.CustomToneMapping, agx: THREE.AgXToneMapping, aces: THREE.ACESFilmicToneMapping, neutral: THREE.NeutralToneMapping, none: THREE.NoToneMapping }[LOOK.TONE_MAPPING] ?? THREE.AgXToneMapping;
 renderer.oneWayOut = params.get('oneform') !== '0' && params.get('opus') === '1' && renderer.toneMapping !== THREE.NoToneMapping;   // the river's mirror draws with the screen's own programs (vendor/three, tools/patch-oneout.mjs)
 renderer.toneMappingExposure = LOOK.EXPOSURE;
@@ -945,6 +957,7 @@ function applyMoment(spec) {
   });
   diffuseProbe.sh.copy(sh); if (lens && OPUS_LOOK) diffuseProbe.intensity = (1 + (OPUS_GRADE.SKY_FILL - 1) * THREE.MathUtils.smoothstep(M.el, 2, 14)) * HR.nightOpen(M.el);
   renderer.toneMappingExposure = LOOK.EXPOSURE * M.exposure * (lens ? .645 * (OPUS_LOOK ? OPUS_GRADE.EXPOSURE : 1.) : 1.);
+  if (LITE && lens && SHOW_ONCE && HR.HOURS && params.get('hazeonce') !== '0') liteHaze(THREE, HR.hour, HR.horizonAt, { exposure: renderer.toneMappingExposure, sat: M.sat ?? 1, shoulder: OPUS_LOOK ? .52 : .39, grade: WRITTEN });   // the haze's colour worked out once, not in every pixel
   sun.shadow.needsUpdate = true;   // (the caller redraws: at load the frame loop is not set up yet)
   return { az: M.az, el: M.el, haze: M.haze, sunRGB: M.sunRGB, groundE, groundEB, bounce: bounceM, fog, cover: M.C.COVER, exposure: M.exposure, nightK: M.nightK,
     real: R ? { name: R.name, calib: R.calib, k: R.k, fit: R.fit, photo: !!R.photo, photoScale: R.photo ? R.photo.scale : null, Esky, lightSat: sB * LOOK.MOMENT.REAL.LIGHT_SAT } : null };
@@ -1595,7 +1608,7 @@ const tilesReady = (async () => {
       console.warn('[v2 tiles] manifest origin differs from v2/geo.js; using the manifest origin is not supported after the city is built', man.origin);
     }
     tiles = t;
-    if (t.lite) t.lite.startLite({ scene, camera, renderer, hide: (ids) => setHidden(ids, true), night: () => momentNow, redraw: () => { dirty = true; sun.shadow.needsUpdate = true; } });
+    if (t.lite) t.lite.startLite({ scene, camera, renderer, sun, hide: (ids) => setHidden(ids, true), night: () => momentNow, redraw: () => { dirty = true; sun.shadow.needsUpdate = true; } });
     applyBlenderTops();
     return t.manifest;
   } catch (e) {

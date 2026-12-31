@@ -9,7 +9,7 @@ import { TREE_LOOK as T } from './street-look.js';
 import { FAST } from './look.js';
 import { bring } from './opus/again.js';   // (24 Dec: a part that did not arrive is asked for again. One lost file used to leave the whole city without trees)
 
-const params = new URLSearchParams(location.search);
+import { TREES as params } from './opus/lite-trees.js';
 const DATA = new URL('./data/trees/', import.meta.url).href;
 
 export function installTrees({ THREE, scene, redraw, renderer, phone = false }) {
@@ -174,20 +174,20 @@ float lfNoise(vec3 x) { vec3 i = floor(x), u = fract(x); u = u * u * (3.0 - 2.0 
   function cardDepthMaterial() {
     const mat = new THREE.MeshDepthMaterial();
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTcC; attribute vec2 aTcS;\nvarying vec2 vTcQ;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTcC; attribute vec2 aTcS;\nvarying vec2 vTcQ; varying vec2 vTcE;')
         .replace('#include <project_vertex>', `
   vec3 tcC = (modelMatrix * vec4(aTcC, 1.0)).xyz;
   vec3 tcS = aTcS.xyx;
   vec3 tcV = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);   // toward the light
   vec3 tcR = cross(vec3(0.0, 1.0, 0.0), tcV); float tcRl = length(tcR); tcR = tcRl > 1e-4 ? tcR / tcRl : vec3(1.0, 0.0, 0.0);
   vec3 tcT = cross(tcV, tcR);
-  vTcQ = position.xy;
+  vTcQ = position.xy;${LEAFY ? '\n  vTcE = tcC.xz * .37; tcC -= tcV * min(tcS.x, tcS.y) * .7;   // (behind the crown: a card in its middle laid a hard dark half on the crown itself)' : ''}
   vec4 mvPosition = viewMatrix * vec4(tcC + tcR * (position.x * tcS.x) + tcT * (position.y * length(tcT * tcS)), 1.0);
   gl_Position = projectionMatrix * mvPosition;`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vTcQ;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (dot(vTcQ, vTcQ) > 1.0) discard;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vTcQ; varying vec2 vTcE;\nfloat tcH(vec2 p) { p = fract(p * vec2(.1031, .1130) + .07); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }\nfloat tcF(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(tcH(i), tcH(i + vec2(1., 0.)), f.x), mix(tcH(i + vec2(0., 1.)), tcH(i + 1.), f.x), f.y); }')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (LEAFY ? '\n  { float r = length(vTcQ), a = tcF(vTcQ * 2.6 + vTcE), b = tcF(vTcQ * 6.3 + vTcE * 1.7); if (r > .62 + .52 * a + .22 * (b - .5) || a * .45 + b * .55 < .13 + .30 * r * r) discard; }   // leaf clumps: a ragged edge and spots of sun' : '\n  if (dot(vTcQ, vTcQ) > 1.0) discard;'));
     };
-    mat.customProgramCacheKey = () => 'v2-tree-card-depth';
+    mat.customProgramCacheKey = () => 'v2-tree-card-depth' + LEAFY;
     return mat;
   }
   // list: [x, y (crown middle), z, r, half height, THREE.Color] of every round crown; trunkAll as below; trunks: the full trunk mesh (kept, hidden)

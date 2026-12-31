@@ -6,9 +6,9 @@ export const LITE = new URLSearchParams(location.search).get('lite') === '1';   
 export const OPUS = LITE || new URLSearchParams(location.search).get('opus') === '1';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const GRADE = {
-  EXPOSURE: num('gexp', LITE ? 1.05 : 1.45),     // x the lens exposure (main.js applyMoment)
-  SKY_FILL: num('skyfill', LITE ? 1.4 : 1.8),     // x the soft light the sky gives to walls, by day (main.js applyMoment)
-  gLift: num('glift', LITE ? 1.2 : 1.5),        // gain on the finished picture (linear light)
+  EXPOSURE: num('gexp', 1.45),     // x the lens exposure (main.js applyMoment)
+  SKY_FILL: num('skyfill', 1.8),     // x the soft light the sky gives to walls, by day (main.js applyMoment)
+  gLift: num('glift', 1.5),        // gain on the finished picture (linear light)
   gContrast: num('gcon', .40),     // 0 = straight; the strength of the S curve round gPivot
   gOpen: num('gopen', 0),            // 1 = open shade (all dark parts light); 0 = the S curve also darkens the shade. Dec 22: 53 real air photos have their darkest 5 % at 23 of 255 (median); at 1 we had about 85, at .55 about 67, at 0 about 50. Walls in shade are still readable at 0
   gPivot: num('gpiv', .46),        // sRGB level the curve turns round
