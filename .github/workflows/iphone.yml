@@ -1,0 +1,36 @@
+# Opens the phone version of the city in Safari on an iPhone simulator and keeps pictures and numbers. Runs only for branches claude/phone-test-*.
+name: iphone
+on:
+  push:
+    branches: ['claude/phone-test-**']
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  safari:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            v2
+            data
+            js
+            api
+            vendor
+            phone-test
+          sparse-checkout-cone-mode: true
+      - run: python3 phone-test/iphone.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-${{ matrix.os }}
+          path: out
+          retention-days: 7
