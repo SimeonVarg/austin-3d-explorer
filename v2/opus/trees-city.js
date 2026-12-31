@@ -59,6 +59,7 @@ export function mender(fix, A, B, LIFT, liftOf, pit) {
   const at = (x, z) => { const i = Math.floor((x - x0) / c), j = Math.floor((z - z0) / c); return i < 0 || j < 0 || i >= w || j >= h ? 0 : d[j * w + i]; };
   return (k) => { mend(k); const x = X0 + (A[k] & 131071) * STEP, z = Z0 + (B[k] & 131071) * STEP; if (x < x0 - 9 || z < z0 - 9 || x > x0 + w * c + 9 || z > z0 + h * c + 9) return;
     const f = A[k] >>> 24 & 31, r = (A[k] >>> 17 & 127) * .12, m = f < HEDGE && FORMS[f].lobes.length > 2 ? Math.max(at(x, z), at(x - r, z), at(x + r, z), at(x, z - r), at(x, z + r)) : at(x, z);
+    if (pit.flat) { if (f === HEDGE && m > 6) { A[k] = (A[k] & 131071 | 2 << 17 | f << 24 | 7 << 29) >>> 0; B[k] = (B[k] & 131071 | 3 << 17) >>> 0; } return; }   // (31 Dec, the phone: flat water without a bed. Trees stay on the ground, a bush of the steep bank would swim on the water: away)
     const s = Math.min(6, f === HEDGE ? Math.round(m / 15) : Math.ceil((m - 1.5) / 15)); if (s > A[k] >>> 29) A[k] = (A[k] & 0x1fffffff | s << 29) >>> 0; };
 }
 function mendFix(fix, A, B, LIFT, liftOf) {
@@ -81,7 +82,7 @@ async function bin(url) {
   return b;
 }
 let fileP = null;
-const deep = () => (q.get('pits') === '0' ? null : bin(new URL('./trees-deep.bin', import.meta.url)).then((b) => { const v = new Int16Array(b.slice(0, 10).buffer); return { x0: v[0], z0: v[1], q: v[2], w: v[3], h: v[4], d: b.slice(10) }; }).catch(() => null));
+const deep = () => (q.get('pits') === '0' ? null : bin(new URL('./trees-deep.bin', import.meta.url)).then((b) => { const v = new Int16Array(b.slice(0, 10).buffer); return { x0: v[0], z0: v[1], q: v[2], w: v[3], h: v[4], d: b.slice(10), flat: q.get('lite') === '1' }; }).catch(() => null));
 // the packed file: 'TREE', squares, then per square ix iz count, then five byte planes: x lo, z lo, x/z hi, radius code, form
 const fixes = () => (FIX ? bin(new URL('./trees-fix.bin', import.meta.url)).then((b) => new Int32Array(b.slice(8).buffer)).catch(() => null) : null);
 // planted trees with more than a quarter of the crown over a carriageway, one bit a tree (tools: next/trees/tools/over.py): their lowest leaves hang 4.4 m up, or at half the height of a small tree. ?overroad=0: as before
