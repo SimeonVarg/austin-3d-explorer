@@ -229,6 +229,8 @@ const SHOP = { W: 6.4, DEEP: 48, OPEN: .80, TOP: 4.4, TALL_M2: 9, K: num('hshop'
 const shopHash = (q, k) => { let n = (Math.imul(q[0] + 4096, 1597334673) ^ Math.imul(q[1] + 4096, 3812015801) ^ Math.imul(q[2] + 4096, 2798796415)) + Math.imul(k, 2654435769); n ^= n >>> 15; n = Math.imul(n, 2246822519); n ^= n >>> 13; n = Math.imul(n, 3266489917); n ^= n >>> 16; return (n >>> 8) / 16777216; };
 // [light colour, share of the shops up to here]: bar with coloured light, warm bar or restaurant, shop, cool white shop
 const SHOP_KIND = [[.26, [1, .50, .30]], [.62, [1, .66, .34]], [.88, [1, .80, .55]], [1, [.92, .95, 1]]];
+// the same shops as one sees them through the glass: red light on red walls came out salmon pink on the screen, real lamps look yellow there
+const SHOP_SEEN = [[.26, [1, .64, .36]], [.62, [1, .75, .45]], [.88, [1, .85, .64]]];
 export function shopOf(x, z, nx, nz) {
   const X = Math.abs(nx) > Math.abs(nz), id = [Math.floor((X ? z : x) / SHOP.W), Math.floor((X ? x : z) / SHOP.DEEP), X ? (nx > 0 ? 1 : 0) : (nz > 0 ? 3 : 2)], h = (k) => shopHash(id, k);
   const open = h(0) < SHOP.OPEN, k = SHOP_KIND.findIndex((r) => h(1) < r[0]); return { id, key: id.join(), open, level: open ? .62 + .55 * h(3) : .045, color: SHOP_KIND[k < 0 ? 3 : k][1] };
@@ -240,23 +242,23 @@ const SHOP_GLSL = `
 uniform vec3 v2Kind;
 float v2sf(ivec3 q, uint k) { uvec3 u = uvec3(q + ivec3(4096)) * uvec3(1597334673u, 3812015801u, 2798796415u); uint n = (u.x ^ u.y ^ u.z) + k * 2654435769u; n ^= n >> 15; n *= 2246822519u; n ^= n >> 13; n *= 3266489917u; n ^= n >> 16; return float(n >> 8) / 16777216.; }
 ivec3 v2shopId(vec3 p, vec3 n) { bool X = abs(n.x) > abs(n.z); return ivec3(int(floor((X ? p.z : p.x) / ${f(SHOP.W)})), int(floor((X ? p.x : p.z) / ${f(SHOP.DEEP)})), X ? (n.x > 0. ? 1 : 0) : (n.z > 0. ? 3 : 2)); }
-vec4 v2shopLight(ivec3 id) { float k = v2sf(id, 1u); vec3 c = ${SHOP_KIND.slice(0, 3).map(([a, r]) => `k < ${f(a)} ? ${v3(r)} : `).join('')}${v3(SHOP_KIND[3][1])}; return vec4(c, v2sf(id, 0u) < ${f(SHOP.OPEN)} ? .62 + .55 * v2sf(id, 3u) : .045); }
+vec4 v2shopLight(ivec3 id) { float k = v2sf(id, 1u); vec3 c = ${SHOP_SEEN.map(([a, r]) => `k < ${f(a)} ? ${v3(r)} : `).join('')}${v3(SHOP_KIND[3][1])}; return vec4(c, v2sf(id, 0u) < ${f(SHOP.OPEN)} ? .62 + .55 * v2sf(id, 3u) : .045); }
 float v2sL(float x, float w, float h, float px) { float a = abs(fract(x / w + .5) - .5) * w; return (1. - smoothstep(h - px * .5, h + px * .5 + 1e-4, a)) * (1. - smoothstep(w * .3, w * .8, px)); }
 // p on the glass, n out of the wall, e from the eye to p, px = metres in a pixel, plain = a lobby or a living room without people and shelves
 vec3 v2shop(vec3 p, vec3 n, vec3 e, float px, float plain) {
   if (dot(n, e) > 0.) n = -n; ivec3 id = v2shopId(p, n); vec4 L = v2shopLight(id); float kd = v2sf(id, 1u), sd = v2sf(id, 5u);
-  if (plain > .5) { if (plain < 1.5 && v2sf(id, 0u) > .5) return vec3(.012, .011, .010); L.rgb = mix(L.rgb, vec3(1., .82, .60), .7); L.w *= .8; }
+  if (plain > .5) { if (plain < 1.5 && v2sf(id, 0u) > .5) return vec3(.012, .011, .010); L.rgb = mix(L.rgb, vec3(1., .84, .64), .7); L.w *= .8; }
   bool X = abs(n.x) > abs(n.z); float m = max(abs(X ? n.x : n.z), .5), W = ${f(SHOP.W)} / m, u = fract((X ? p.z : p.x) / ${f(SHOP.W)}) * W;
   vec3 tv = normalize(X ? vec3(-n.z, 0., n.x) * sign(n.x) : vec3(n.z, 0., -n.x) * sign(n.z)); float en = max(-dot(e, n), .16), kx = dot(e, tv) / en, ky = e.y / en;
   float H = max(3.5, p.y + .4), D = 5. + 4. * sd, dx = kx > 0. ? (W - u) / max(kx, 1e-4) : u / max(-kx, 1e-4), dy = ky > 0. ? (H - p.y) / max(ky, 1e-4) : max(p.y - .05, 0.) / max(-ky, 1e-4), d = min(D, min(dx, dy));
   vec3 q = vec3(u + kx * d, p.y + ky * d, d); float w = px * (1. + d * .3) / en, near = 1. - smoothstep(.05, .22, w); bool bar = kd < .62 && plain < .5;
-  vec3 wall = mix(vec3(.42, .30, .20), mix(vec3(.30, .15, .10), vec3(.50, .47, .42), step(.45, v2sf(id, 6u))), step(.3, v2sf(id, 7u))), neon = kd < .08 ? vec3(.85, .14, 1.) : kd < .15 ? vec3(.12, .42, 1.) : kd < .19 ? vec3(.16, .95, .55) : kd < .22 ? vec3(1., .10, .16) : vec3(1., .42, .10), c; float lamp = 0.;
+  vec3 wall = mix(vec3(.40, .33, .25), mix(vec3(.26, .175, .125), vec3(.50, .47, .42), step(.45, v2sf(id, 6u))), step(.3, v2sf(id, 7u))), neon = kd < .08 ? vec3(.85, .14, 1.) : kd < .15 ? vec3(.12, .42, 1.) : kd < .19 ? vec3(.16, .95, .55) : kd < .22 ? vec3(1., .10, .16) : vec3(1., .42, .10), c; float lamp = 0.;
   if (d >= D - .001) {                                                                      // the back wall: bottles over a counter, or shelves
     c = wall * (.45 + .5 * smoothstep(.2, 2.8, q.y));
     if (bar) { vec2 g = vec2(q.x / .11, (q.y - 1.25) / .42), i = floor(g); float r = v2sf(ivec3(int(i.x), int(i.y), id.x), 2u), b = step(abs(fract(g.x) - .5), .34) * step(fract(g.y), .45 + .35 * r) * step(.12, r);
       vec3 glow = mix(vec3(1., .55, .20), neon, kd < .26 ? .55 : 0.); c = mix(c, mix(glow * .62, vec3(.10 + .5 * r, .16 + .22 * fract(r * 7.), .05 + .2 * fract(r * 13.)), b * near), step(1.25, q.y) * step(q.y, 2.51) * step(.12, abs(fract(q.x / 2.6) - .5) * 1.4)); c = mix(c, vec3(.085, .045, .025), step(q.y, 1.08));
       float s = step(abs(q.x - W * (.3 + .4 * sd)), .55) * step(abs(q.y - 2.95), .32); c = mix(c, vec3(.25, .45, .80), s * (1. - step(.55, v2sf(id, 8u)))); }
-    else if (plain < .5) { vec2 g = vec2(q.x / .24, (q.y - .3) / .44), i = floor(g); float r = v2sf(ivec3(int(i.x), int(i.y), id.x), 2u); vec3 good = mix(vec3(.10 + .30 * fract(r * 5.9)), vec3(.04) + .50 * pow(vec3(r, fract(r * 7.3), fract(r * 17.1)), vec3(1.7)), .55); c = mix(c, good * step(fract(g.y), .5 + .4 * fract(r * 3.7)), near * .72 * step(q.y, 2.5) * step(.3, q.y)); } }
+    else if (plain < .5) { vec2 g = vec2(q.x / .24, (q.y - .3) / .44), i = floor(g); float r = v2sf(ivec3(int(i.x), int(i.y), id.x), 2u); vec3 good = mix(vec3(.10 + .30 * fract(r * 5.9)), vec3(.04) + .50 * pow(vec3(r, fract(r * 7.3), fract(r * 17.1)), vec3(1.7)), .55); c = mix(c, good * step(fract(g.y), .5 + .4 * fract(r * 3.7)), near * .72 * step(q.y, 2.5) * step(.3, q.y)); } else { float o = v2sf(id, 8u), s = q.x - W * (.2 + .15 * o); vec2 g = vec2(q.x - W * (.62 + .1 * sd), q.y - 1.72); c *= 1. - .45 * step(q.y, .12); c = mix(c, vec3(.085, .055, .036) * (1. + .5 * step(.40, abs(s))), step(abs(s), .47) * step(q.y, 2.12)); c = mix(c, mix(vec3(.05), mix(vec3(.10, .17, .22), vec3(.30, .20, .09), fract(o * 7.3)) * (.7 + .6 * step(.1, g.y + g.x * .3)), step(max(abs(g.x) - .62, abs(g.y) - .37), 0.)), step(max(abs(g.x) - .67, abs(g.y) - .42), 0.)); c = mix(c, vec3(.11, .072, .046) * (1. + 1.2 * step(1.0, q.y)), step(o, .5) * step(q.y, 1.06) * step(abs(q.x - W * .62), 1.3)); } }
   else if (d >= dy - .001 && ky > 0.) { c = wall * .30; vec2 g = (fract(vec2(q.x / 1.6, q.z / 1.9)) - .5) * vec2(1.6, 1.9); lamp = 1. - smoothstep(.10, .20 + w, length(g)); lamp = mix(lamp, .04, smoothstep(.3, .9, w)); }
   else if (d >= dy - .001) c = vec3(.16, .095, .055) * (.75 + .5 * exp(-q.z * .5));
   else c = wall * (.40 + .45 * smoothstep(.2, 2.8, q.y)) * (1. - .35 * step(abs(q.y - 1.7), .42) * step(abs(fract(q.z / 1.9) - .5), .24) * near);
@@ -271,7 +273,7 @@ vec3 v2shop(vec3 p, vec3 n, vec3 e, float px, float plain) {
     c = mix(c, who * L.rgb * (.45 + .7 * smoothstep(.3, 1.7, a.y)), max(max(body, head), arm) * here);
     if (k == 0) lamp += (1. - smoothstep(.10, .13 + pw, length(vec2((fract(a.x / 2.1) - .5) * 2.1, a.y - 2.35)))) * (1. - smoothstep(.12, .5, pw)); }
   c += lamp * step(.1, L.w) * mix(vec3(1.3), L.rgb * 1.5, .7);
-  return mix(c, wall * L.rgb * .62, smoothstep(.12, .5, px)) * L.w * ${f(1.15 * SHOP.K)};
+  return mix(c, wall * L.rgb * .62, smoothstep(.12, .5, px)) * L.w * ${f(.52 * SHOP.K)};
 }
 `;
 // The upright glass triangles of one building near the ground -> its shops. Only a building with real shop glass (tall panes that start
@@ -496,8 +498,8 @@ export async function liftPosts(scene, rows) { const S = await deckSheet(scene);
 function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
   const mine = new Float32Array(lamps), pos = [], lamp = [], heads = group.children[1].geometry.attributes.position; let lifted = 0;
   for (let i = 0; i < lamps.length; i += 4) { const h = lamps[i + 2] === 5 ? null : S.at(lamps[i], lamps[i + 1]); if (!h || h[2] < 1.2) continue; lifted++; mine[i + 2] = 2; const k = h[0] > 0 ? 1 + .6 / h[0] : 0, x = lamps[i] + (h[1] - lamps[i]) * k, z = lamps[i + 1] + (h[3] - lamps[i + 1]) * k; lamps[i] = x; lamps[i + 1] = z; heads.array[i / 4 * 3 + 1] = lamps[i + 2] === 2 ? h[2] - 9.5 : h[2]; const R = lamps[i + 2] === 3 ? 9 : 28;      // path lights stand every 10 m in two rows: small soft pools, or they add up to white
-    for (const t of S.near(x, z, R)) { const T = S.T, o = t * 9; if (Math.abs((T[o + 1] + T[o + 4] + T[o + 7]) / 3 - h[2]) > 2.6 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
-      for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .13, T[o + c + 2]); lamp.push(x, z, lamps[i + 2], lamps[i + 3]); } } }
+    for (const t of S.near(x, z, R)) { const T = S.T, o = t * 9; const low = [1, 4, 7].map((c) => { const k = clamp((Math.abs(T[o + c] - h[2]) - 1.2) / 4.8); return k * k * (3 - 2 * k); }); if (Math.min(...low) > .97 || Math.min(T[o], T[o + 3], T[o + 6]) > x + R || Math.max(T[o], T[o + 3], T[o + 6]) < x - R || Math.min(T[o + 2], T[o + 5], T[o + 8]) > z + R || Math.max(T[o + 2], T[o + 5], T[o + 8]) < z - R) continue;
+      for (let c = 0; c < 9; c += 3) { pos.push(T[o + c], T[o + c + 1] + .13, T[o + c + 2]); lamp.push(x, z, lamps[i + 2] + .9 * low[c / 3], lamps[i + 3]); } } }
   // the short road bridges over the creeks lie a hand above the water and hide the pool that lies on the ground there: they get a copy of it, the banks keep theirs (?lowdeck=0: without)
   if (S.low && q.get('lowdeck') !== '0') { const [t0, t1] = S.low, T = S.T, key = (x, z) => Math.floor(x / 48) * 4096 + Math.floor(z / 48), by = new Set(); for (let t = t0; t < t1; t++) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) by.add(key(T[t * 9] + i * 48, T[t * 9 + 2] + j * 48));
     for (let i = 0; i < lamps.length; i += 4) { const x = lamps[i], z = lamps[i + 1], R = lamps[i + 2] === 3 ? 9 : 28; if (mine[i + 2] === 2 || lamps[i + 2] === 5 || !by.has(key(x, z))) continue;
@@ -509,7 +511,7 @@ function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'hours deck pools', uniforms: U, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: `attribute vec4 lamp; varying vec2 vP; varying vec3 vC; varying float vF; uniform float on, pool; ${COLOR}
-      void main() { vF = 0.; float R = lamp.z == 3. ? 9. : 28., k = on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, distance(cameraPosition, position))) * (lamp.z == 3. ? .34 : .46);      // (added, not multiplied: hourGlow stops at roof height, a high deck would stay black)
+      void main() { vF = 0.; float kd = floor(lamp.z), R = kd == 3. ? 9. : 28., k = (1. - fract(lamp.z) / .9) * on * (1. - smoothstep(${f(far * .55)}, ${f(far)}, distance(cameraPosition, position))) * (kd == 3. ? .34 : .46);      // (lamp.z after the point: run out down the bank; added, not multiplied: hourGlow stops at roof height, a high deck would stay black)
         vP = (position.xz - lamp.xy) / R; vC = pow(lampColor(lamp.w), vec3(.72)) * k * pool; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
     fragmentShader: pool.material.fragmentShader }));
   m.name = 'hours deck pools'; m.renderOrder = 1.2; group.add(m); return { lifted, triangles: pos.length / 9 };
