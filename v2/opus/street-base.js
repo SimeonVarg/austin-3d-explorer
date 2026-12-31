@@ -31,7 +31,7 @@ export const surveyNear = (mix, decl) => !NEAR || !SURVEYED.test(decl) ? mix : m
           float sa = smoothstep(.34, .66, sv.r), shd = smoothstep(.34, .66, sv.g + sv.b) * (1. - sa), slv = max(0., 1. - sa - shd), bedK = wb / max(wb + wg + .15, 1e-3), pavK = step(.5, wp);
           wa = sa; wp = shd * pavK; wc = shd * (1. - pavK); wb = slv * bedK; wg = slv * (1. - bedK); wu = 0.; gnHard = 1.; } }
       // sharpen the coverage toward the mapped edge`)
-  .replace('if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy);', 'if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy) * mix(vec3(1.), vec3(1.30, 1.42, 1.72)' + (PAVE ? ' * mix(1., clamp(dot(aer, vec3(.333)) / .098, .75, 1.35), .8)' : '') + ', gnHard);')
+  .replace('if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy);', 'if (w5 > 0.0) g += w5 * gnSample(gnTex0, 0, xz, gdx, gdy) * mix(vec3(1.), vec3(1.30, 1.42, 1.72)' + (PAVE ? ' * mix(vec3(1.), clamp(aer / vec3(.1035, .0993, .0910), .4, 1.5), .85)' : '') + ', gnHard);')
   .replace('if (w4.y > 0.0) g += w4.y * gnSample(gnTex2, 2, xz, gdx, gdy);', LAWN ? 'if (w4.y > 0.0) g += w4.y * (gnHard > .5 ? sLawn(gnTex2, 2, .8, xz, gdx, gdy, aer) : gnSample(gnTex2, 2, xz, gdx, gdy));' : (s) => s)
   .replace('if (w4.z > 0.0) g += w4.z * gnSample(gnTex3, 3, xz, gdx, gdy);', LAWN ? 'if (w4.z > 0.0) g += w4.z * (gnHard > .5 ? sLawn(gnTex3, 3, .65, xz, gdx, gdy, aer) : gnSample(gnTex3, 3, xz, gdx, gdy));' : (s) => s)
   .replace('if (w4.w > 0.0) g += w4.w * gnSample(gnTex0, 4, xz + 37.0, gdx, gdy);', 'if (w4.w > 0.0) g += w4.w * (gnHard > .5 ? sAsphalt(xz, max(length(gdx), length(gdy))) : gnSample(gnTex0, 4, xz + 37.0, gdx, gdy));');
