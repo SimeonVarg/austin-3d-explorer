@@ -1,0 +1,56 @@
+# Opens the phone version of the city in Safari on iPhone simulators and keeps pictures and numbers. Runs only for branches claude/phone-test-*.
+# Every page of the test has its own Mac, all at the same time; the iPhone starts while the files still come; files that no phone asks for stay away.
+name: iphone
+on:
+  push:
+    branches: ['claude/phone-test-**']
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: phone-test
+      - id: p
+        run: echo "jobs=$(cat phone-test/jobs.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
+  safari:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.os }} ${{ matrix.pages }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: iPhone starts
+        run: |
+          U=$(xcrun simctl list -j devices available | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) if 'iOS' in r for n in ('iPhone 16 Pro', 'iPhone 17 Pro') for x in d[r] if x['name'] == n))"); echo $U; xcrun simctl boot $U || true
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /v2/
+            /data/
+            /js/
+            /api/
+            /vendor/
+            /phone-test/
+            !/v2/opus/shapes/*.gz
+            !/v2/opus/final/*.gz
+          sparse-checkout-cone-mode: false
+      - run: python3 phone-test/iphone.py
+        env:
+          ONLY: ${{ matrix.pages }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.os }}-${{ matrix.id }}
+          path: out
+          retention-days: 7
