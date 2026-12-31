@@ -255,7 +255,7 @@ ${ROAD ? `  if (vSK < .5) {                                                     
       float age = sH(slab + 3.), old = sH(floor(slab / vec2(4., 8.)) + 17.); near = mix(near, 1. - smoothstep(.02, .09, mpp), brick);
       tone = 1. + near * ((age - .5) * .16 + (old > .82 ? .13 : old < .16 ? -.12 : 0.));
       float ex = sLine(s, 6.096, .010); j1 = brick > .5 ? .62 * max(sLine(t, .1016, .0022), sLine(bs, .2032, .0022)) : max(max(sLine(s, 1.524, .0055), sLine(t, 1.524, .0055)), ex);
-      col = ${v(LOOK.WALK)} * dirt * tone; if (brick > .5) col = mix(vec3(.056, .040, .032), vec3(.080, .058, .047), clamp(.5 + (age - .5) * near + (mid - .5) * .5, 0., 1.)) * dirt;
+      col = ${v(LOOK.WALK)} * dirt * tone; if (brick > .5) col = mix(vSK > 1.35 ? vec3(.0505, .0415, .0365) : vec3(.056, .040, .032), vSK > 1.35 ? vec3(.0755, .0625, .0555) : vec3(.080, .058, .047), clamp(.5 + (age - .5) * near + (mid - .5) * .5, 0., 1.)) * dirt;
       float gum = (1. - smoothstep(.030, .045, length(fract(p * 1.7 + sH(floor(p * 1.7))) - .5) / 1.7)) * step(.72, sH(floor(p * 1.7) + 5.));
       col *= 1. - .22 * gum * (1. - smoothstep(.01, .04, mpp));
       float hair = abs(sN(p / 1.9 + 51.) - .5); col *= 1. - .30 * (1. - smoothstep(.0015, .0015 + max(fwidth(hair), .002), hair)) * step(.86, age) * (1. - smoothstep(.006, .03, mpp));
@@ -308,7 +308,7 @@ async function parse(THREE, buf, i, j) {      // in bites (opus/pace.js): a bloc
     for (const c of f) { const [a, b, e] = [all[c[0]], all[c[1]], all[c[2]]], cw = (b.x - a.x) * (e.y - a.y) - (b.y - a.y) * (e.x - a.x) > 0; B.x.push(v + c[0], v + (cw ? c[2] : c[1]), v + (cw ? c[1] : c[2])); } };
   for (let a = 0; a < nr; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true); o += 2; const r = []; for (let b = 0; b < n; b++) r.push(ring()); flat(road, r, -DROP, 0, [ox, oz, 0]); }
   for (let a = 0; a < nw; a++) { { const w = globalThis.__rest?.(); if (w) await w; } const n = dv.getUint16(o, true), t = dv.getFloat32(o + 2, true), ph = dv.getFloat32(o + 6, true); o += 10; const r = []; for (let b = 0; b < n; b++) r.push(ring());
-    const brick = t > 50, c = Math.cos(brick ? t - 100 : t), s = Math.sin(brick ? t - 100 : t); flat(stone, r, 0, brick ? 1.3 : 1, [c, s, ph + (-s * ox + c * oz)]); }
+    const brick = t > 50, u = t > 150 ? t - 200 : brick ? t - 100 : t, c = Math.cos(u), s = Math.sin(u); flat(stone, r, 0, t > 150 ? 1.4 : brick ? 1.3 : 1, [c, s, ph + (-s * ox + c * oz)]); }
   for (let a = 0; a < nk; a++) { { const w = globalThis.__rest?.(); if (w) await w; } 
     const n = dv.getUint16(o, true), flip = dv.getUint8(o + 2); o += 3; const X = [], Z = [], K = [], R = [], Y = [];
     qx = qy = 0; for (let b = 0; b < n; b++) { pt(); X.push(ox + qx * .02); Z.push(oz + qy * .02); }
