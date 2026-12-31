@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { OPUS } from './grade.js';
 import { readFleet, bodyMaterial, packed, middleCars } from '../vehicles.js';
 import { readLanes, makeTraffic, mine } from './cars-traffic.js';
+import { makeSignals, SIGNALS } from './signals.js';
 import { busShape, BUS } from './cars-bus.js';
 import { boatMesh } from './cars-boats.js';
 import { cartShape, cartCell } from './cars-carts.js';
@@ -216,11 +217,11 @@ class Lamps {
     this.g = new THREE.BufferGeometry(); this.at = new Float32Array(room * 4); this.side = new Float32Array(room); this.room = room; this.n = 0;
     this.g.setAttribute('lampAt', new THREE.BufferAttribute(this.at, 4).setUsage(THREE.DynamicDrawUsage)); this.g.setAttribute('position', this.g.attributes.lampAt); this.g.setAttribute('lampSide', new THREE.BufferAttribute(this.side, 1).setUsage(THREE.DynamicDrawUsage));
     this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { power: { value: 0 }, tall: { value: 800 } },
-      vertexShader: `attribute vec4 lampAt; attribute float lampSide; uniform float tall; varying vec3 ink;
+      vertexShader: `attribute vec4 lampAt; attribute float lampSide; uniform float tall; varying vec4 ink;
         void main() { vec4 w = modelMatrix * vec4(lampAt.xyz, 1.); vec3 d = cameraPosition - w.xyz; float l = length(d), f = dot(d / l, vec3(cos(lampAt.w), 0., sin(lampAt.w))) * sign(lampSide);
-          gl_Position = projectionMatrix * viewMatrix * w; float px = .62 * projectionMatrix[1][1] * tall * .5 / l; gl_PointSize = clamp(px, 2.2, 90.); vec4 q = projectionMatrix * viewMatrix * vec4(w.xyz + d / l * min(.5, l * .3), 1.); gl_Position.z = q.z / q.w * gl_Position.w;      // the lamp lies in front of the bodywork round it
-          float see = smoothstep(-.02, .5, f), wide = min(1., px / 2.2); ink = (lampSide > 0. ? vec3(1., .88, .70) * (.5 + 2. * pow(max(f, 0.), 6.)) : vec3(1., .028, .012) * (lampSide < -1.5 ? 1.5 : .62)) * see * mix(wide, 1., .25); }`,
-      fragmentShader: `uniform float power; varying vec3 ink; void main() { float r = length(gl_PointCoord - .5) * 2., g = (exp(-r * r * 34.) * 1.5 + exp(-r * r * 5.) * .42 * (1. - r)) * step(r, 1.); gl_FragColor = vec4(pow(min(ink * power * g, vec3(1.)), vec3(.62)), 1.); }` }); this.m.toneMapped = false;      // added to the finished picture: the picture's own curve lifts black, which showed as a square
+          gl_Position = projectionMatrix * viewMatrix * w; float px = (lampSide > 2.5 ? 1.3 : .62) * projectionMatrix[1][1] * tall * .5 / l; gl_PointSize = clamp(px, 2.2, 90.); vec4 q = projectionMatrix * viewMatrix * vec4(w.xyz + d / l * min(.5, l * .3), 1.); gl_Position.z = q.z / q.w * gl_Position.w;      // the lamp lies in front of the bodywork round it
+          float see = smoothstep(-.02, .5, f), wide = min(1., px / 2.2); ink = lampSide > 2.5 ? vec4((lampSide > 4.5 ? vec3(1., .03, .015) : lampSide > 3.5 ? vec3(1., .36, .015) : vec3(.02, .82, .34)) * smoothstep(.0, .3, f) * mix(wide, 1., .35), 1.) : vec4((lampSide > 0. ? vec3(1., .88, .70) * (.5 + 2. * pow(max(f, 0.), 6.)) : vec3(1., .028, .012) * (lampSide < -1.5 ? 1.5 : .62)) * see * mix(wide, 1., .25), 0.); }`,
+      fragmentShader: `uniform float power; varying vec4 ink; void main() { float r = length(gl_PointCoord - .5) * 2., g = (ink.w > .5 ? 1. - smoothstep(.2, .26, r) + (power - .9) * .6 * exp(-r * r * 5.) * (1. - r) : exp(-r * r * 34.) * 1.5 + exp(-r * r * 5.) * .42 * (1. - r)) * step(r, 1.); gl_FragColor = vec4(pow(min(ink.rgb * power * g, vec3(1.)), vec3(.62)), 1.); }` }); this.m.toneMapped = false;      // added to the finished picture: the picture's own curve lifts black, which showed as a square
     this.mesh = new THREE.Points(this.g, this.m); this.mesh.name = 'Driving lamps'; this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 6; this.mesh.raycast = () => {}; root.add(this.mesh);
   }
   car(x, y, z, a, m, v = 9) {      // v: a car that waits or crawls stands on its brake
@@ -274,7 +275,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       moving = { near: set('near', (m) => geo[2 * m + 1], CARS.NEAR_MAX), mid: set('mid', box, 60), far: set('far', (m) => farShape(m, false, !!more), 200), tiny: set('tiny', (m) => farShape(m, true, !!more), 400), contact: new Batch(drv, plane, contact.mesh.material, 'Driving contact', 400) };
       if (NET) moving.bus = new Batch(drv, busShape(), farPaint, 'Driving buses', 40);
       if (good) moving.good = set('good', (m) => more.good[m], CARS.GOOD_LIVE); moving.all = good ? [moving.near, moving.good, moving.mid, moving.far, moving.tiny] : [moving.near, moving.mid, moving.far, moving.tiny];
-      moving.lamps = new Lamps(drv, 16000); if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
+      moving.lamps = new Lamps(drv, 16000); if (SIGNALS && drive.net) { const l = new Lamps(drv, 1500); l.mesh.name = 'Traffic lights'; moving.signals = makeSignals({ camera, lanes: roads, net: drive.net, lamps: l }); state.signals = moving.signals?.state; } if (NIGHT) { moving.beam = new Batch(drv, plane, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; } moving.contact.mesh.renderOrder = 1.05; moving.contact.mesh.receiveShadow = false; moving.ink = INK.map((h) => { const c = new THREE.Color('#' + h).multiplyScalar(CARS.PAINT); return [dot(c.r), dot(c.g), dot(c.b)]; });
     }
     ({ cells, cars: state.cars } = await readPlaces(places)); state.ready = true; redraw();
   }).catch((e) => { state.failed = true; console.warn('Opus cars', e.message); });
@@ -345,7 +346,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       if (d < CARS.FAR_M) { size.ink[0] = HALF[m][0] / 8 * 255; size.ink[1] = HALF[m][1] / 8 * 255; moving.contact.one(size, 0, ox, oz); }
       if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, slows ? 0 : v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
-    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } moving.lamps.put(night * 1.6, innerHeight * Math.min(1.5, devicePixelRatio || 1)); drive.state.ms = performance.now() - t0; return true;
+    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } { const tall = innerHeight * Math.min(1.5, devicePixelRatio || 1); moving.lamps.put(night * 1.6, tall); moving.signals?.put(drive.clock, night, ox, oz, tall); } drive.state.ms = performance.now() - t0; return true;
   }
   const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };
   const api = {

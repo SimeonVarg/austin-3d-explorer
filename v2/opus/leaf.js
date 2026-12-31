@@ -24,7 +24,7 @@ export const LEAF = {
 const CLEAR = num('clearlift', 3.2);   // (read once: 300,000 trees ask for it)
 export const crownLift = (h, species) => (!OPUS || species === 'ashe_juniper' || h < 2.5) ? 0 : Math.min(.40, Math.max(0, (Math.min(CLEAR, .34 * h) / h - .08) / .92));
 export const leafColor = (sp) => (LEAF.COLOR[sp] || LEAF.COLOR.pecan).map((v) => v * LEAF.GAIN);
-const U = { opLeafWrap: { value: LEAF.WRAP }, opLeafHue: { value: LEAF.HUE }, opLeafGain: { value: 1 } };
+const U = { opLeafWrap: { value: LEAF.WRAP }, opLeafHue: { value: LEAF.HUE }, opLeafGain: { value: globalThis.__leafNight ?? 1 } };      // (after sunset more: hours.js)
 if (OPUS) window.__leafU = U;
 // sh: the shader after trees-real.js made its own changes. root: the GLSL for the tree's place on the ground (xz)
 // after: where in the vertex shader the tree's own colour is worked out. hue: only that colour (the sprays have their own light: sprays.js)

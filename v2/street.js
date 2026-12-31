@@ -9,6 +9,7 @@ import { loadSafeStreet } from './street-data.js';
 import { STREET, streetMarksNear, paintRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { hour, hourPaint } from './opus/hours.js';
 import { stops, PANES, signNames } from './opus/street-stops.js';
+import { headsAre } from './opus/signals.js';   // which lamp shines: opus/cars.js
 import { pavementSky } from './open-sky.js';
 
 const params = new URLSearchParams(location.search);
@@ -199,7 +200,7 @@ export function installStreet({ THREE, scene, redraw, phone = false, renderer = 
     if (HEADS) for (const [x0, y0, x1, y1] of [[-.31, .66, .31, .70], [-.31, -.70, .31, -.66], [-.31, -.66, -.27, .66], [.27, -.66, .31, .66]]) { const n = lensPos.length / 3; color.set('#b8860f'); for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) { lensPos.push(x, headY + y, -.0385); lensCol.push(color.r, color.g, color.b); } lensIndex.push(n, n + 1, n + 2, n, n + 2, n + 3); }   // yellow edge of the back plate
     const lensGeo=new THREE.BufferGeometry();lensGeo.setAttribute('position',new THREE.Float32BufferAttribute(lensPos,3));lensGeo.setAttribute('color',new THREE.Float32BufferAttribute(lensCol,3));lensGeo.setIndex(lensIndex);lensGeo.computeVertexNormals();
     const lensMat=uprightMaterial('#ffffff',.3,0);lensMat.vertexColors=true;
-    instanced('signal lenses',lensGeo,lensMat,heads,headBase);
+    instanced('signal lenses',lensGeo,lensMat,heads,headBase); if (HEADS) headsAre(heads, headY, S.SIGNAL_LENS_STEP_M);
     instanced('pedestrian heads', box(0.36, 0.36, 0.3, 0.2, 2.9, 0), uprightMaterial(S.SIGNAL_HEAD, 0.5, 0.1), poleRows);
 
     // glass of the bus shelters (their shape: opus/street-things.js). The program is the one of the lane paint: clear, fades with distance
