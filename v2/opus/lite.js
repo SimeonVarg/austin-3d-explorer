@@ -1,5 +1,6 @@
 // The city for phones (?lite=1; Claude Opus 5.6, 30 Dec). My buildings as light copies: squares of 250 m, five grades of detail each (opus-proof/phone/tools/pack.mjs), one material for all.
 // The coarsest grade of every square stays; a finer one comes when the camera is near and goes when it is far. A plain map box leaves when the model of its square stands.
+import { clip } from './clip.js';
 import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 const Q = new URLSearchParams(location.search), BASE = new URL('./lite/', import.meta.url).href, FAR = (Q.get('liteat') || '150,380,1000,2200').split(',').map(Number), END = FAR.length, MOST = +(Q.get('litejobs') || 3)
@@ -50,9 +51,20 @@ const CITY = `
 if (lGlass > .5) { vec3 R = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); float h = max(length(R.xz), .02); vec2 q = (vLw.xz + R.xz / h * 110.) / 34., i = floor(q); vec4 t = fract(vec4(dot(i, vec2(.1031, .3137)), dot(i, vec2(.2713, .0973)), dot(i, vec2(.3719, .1931)), 0.) * 7.13);
   float up = R.y / h, top = (mix(8., 70., t.x * t.x) - vLw.y) / 110., w = max(fwidth(up), .004) + .006, c = 1. - smoothstep(top - w, top + w, up); vec3 wall = mix(vec3(.52, .47, .41), vec3(.30, .34, .40), t.y) * (.55 + .6 * t.z);
   float F = pow(1. - saturate(dot(geometryNormal, geometryViewDir)), 4.), side = 1. - smoothstep(.5, .9, abs(inverseTransformDirection(geometryNormal, viewMatrix).y)); vec3 k = vLk > 1.5 ? vLc * uGlass.w : vec3(.20, .225, .25) + vLc * .9; k = mix(k, vec3(dot(k, vec3(.2126, .7152, .0722))), .35) * (1. + F * .8);
-  vec3 land = irradiance * RECIPROCAL_PI, seen = mix(land * vec3(.068, .067, .063), radiance * vec3(.50, .55, .61) * uGlass.y, smoothstep(-.20, .16, R.y)); seen = mix(seen, land * wall * uGlass.z, c * smoothstep(-.12, .02, R.y));
+  vec3 land = irradiance * RECIPROCAL_PI, lit = land;
+  #if NUM_DIR_LIGHTS > 0
+  lit += directionalLights[0].color * max(dot((viewMatrix * vec4(0., 1., 0., 0.)).xyz, directionalLights[0].direction), 0.) * RECIPROCAL_PI;
+  #endif
+  vec3 seen = radiance * vec3(.50, .55, .61) * uGlass.y; seen = mix(seen, land * wall * uGlass.z, c * smoothstep(-.12, .02, R.y));
+  // below the eye the glass shows the town at its feet: roofs in the sun, their shaded sides, streets and trees of a city grid, met by the mirrored ray 10 m above the ground (31 Dec: it was nearly black there, 'like dark concrete')
+  if (R.y < .1) { float dn = max(-R.y, .035), far = max(vLw.y - 10., 1.5) / dn; vec2 g = vLw.xz + R.xz * far; g = vec2(g.x * .957 - g.y * .29, g.x * .29 + g.y * .957); float px = (length(vViewPosition) + far) * .0011 / dn;
+    vec2 bl = g / vec2(100., 104.), lt = fract(bl) * vec2(5., 4.); vec4 h = fract(sin(vec4(dot(floor(bl) * 5. + floor(lt), vec2(12.99, 78.23)), dot(floor(bl) * 5. + floor(lt), vec2(39.35, 11.13)), dot(floor(g / 7.), vec2(26.65, 91.7)), 0.)) * 43758.55);
+    vec2 e = min(lt, vec2(5., 4.) - lt) * vec2(20., 26.), le = min(fract(lt), 1. - fract(lt)) * vec2(20., 26.); float st = 1. - smoothstep(9. - px, 11. + px, min(e.x, e.y)), sd = (1. - smoothstep(1., 5. + px, le.x)) * step(.35, h.y);
+    vec3 rf = mix(vec3(.24, .235, .23), vec3(.68, .68, .67), h.x * h.x) * mix(1., .30, sd), rd = mix(vec3(.17, .17, .18), vec3(.10, .125, .085), step(.62, h.z)); vec3 tn = mix(mix(rf, rd, st), vec3(.27, .275, .28), smoothstep(3., 15., px));
+    tn = mix(tn, vec3(.50, .60, .72), .8 * (1. - exp(-far / 2600.))); seen = mix(lit * tn * vec3(.90, 1., 1.12) * uTown, seen, smoothstep(-.10, .06, R.y)); }
   reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, seen * k, side); float body = mix(1., uGlass.x, side) * (vLk > 1.5 ? .15 : 1.); reflectedLight.directDiffuse *= body; reflectedLight.indirectDiffuse *= body; }`
 const DULL = Q.get('litepaint') === '0' ? '' : 'if (lGlass < .5) { reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }\n'
+const TOWN = { value: +(Q.get('litetown') || .32) }   // how bright the town stands in the glass below the eye
 const GLASS = { value: new THREE.Vector4(...(Q.get('liteglass') || '.15,1,.25,1.5').split(',').map(Number)) }   
 // The copies carry no normals, so three.js could not move the place where it asks for the shadow away from the wall (normalBias): every roof lay in its own shadow, a pattern of fine lines and dots. The normal comes from the picture here. ?liteshade=0 = before
 const BIAS = { value: 0 }, SHADE = (sh) => { if (Q.get('liteshade') === '0') return; sh.uniforms.uBias = BIAS
@@ -60,18 +72,18 @@ const BIAS = { value: 0 }, SHADE = (sh) => { if (Q.get('liteshade') === '0') ret
     .replace('#include <lights_fragment_begin>', '#ifdef USE_SHADOWMAP\nvec3 liteN = inverseTransformDirection( normal, viewMatrix ) * uBias;\n#endif\n' + THREE.ShaderChunk.lights_fragment_begin.replaceAll('vDirectionalShadowCoord[ i ]', '( vDirectionalShadowCoord[ i ] + directionalShadowMatrix[ i ] * vec4( liteN, 0. ) )')) }
 function material() {
   const m = new THREE.MeshStandardMaterial({ roughness: .86, metalness: 0, flatShading: true, side: Q.get('liteboth') ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide }); m.name = 'lite'
-  m.onBeforeCompile = (sh) => { SHADE(sh); sh.uniforms.uNight = N; sh.uniforms.uRoom = ROOM; sh.uniforms.uGlass = GLASS; if (SKINS) { sh.uniforms.uSkn = SKN; sh.uniforms.uThin = THIN }
+  m.onBeforeCompile = (sh) => { SHADE(sh); sh.uniforms.uNight = N; sh.uniforms.uRoom = ROOM; sh.uniforms.uGlass = GLASS; sh.uniforms.uTown = TOWN; if (SKINS) { sh.uniforms.uSkn = SKN; sh.uniforms.uThin = THIN }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; ' + (SKINS ? 'attribute float aSkin; flat varying float vSkn; uniform vec2 uThin; ' : '') + 'varying vec3 vLw; varying vec3 vLc; varying float vLa; flat varying float vLk;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLc = aCol.rgb * aCol.rgb; vLw = (modelMatrix * vec4(position, 1.)).xyz; { float w = floor(aCol.a * 255. + .5); vLk = floor(w / 64.); vLa = (w - vLk * 64.) / 63.; }' + (SKINS ? '\nvSkn = aSkin > 32767.5 ? 0. : aSkin / 256.;' : ''))
       // thin window bars and joints (tools/threads.mjs): only from near, farther away they are thinner than a pixel and flicker. The number holds the place of the whole bar, so all its corners decide the same
       .replace('#include <project_vertex>', '#include <project_vertex>' + (SKINS ? '\nif (aSkin > 32767.5) { float tq = aSkin - 32768.; vec3 ta = (vec3(floor(tq / 1024.), floor(mod(tq, 1024.) / 64.), floor(mod(tq, 64.) / 2.)) + .5) / vec3(32., 16., 32.); if (distance((modelMatrix * vec4(ta, 1.)).xyz, cameraPosition) > (mod(tq, 2.) > .5 ? uThin.y : uThin.x)) gl_Position = vec4(2., 2., 2., 1.); }' : ''))
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#define LITE_TILES ' + (Q.get('litetiles') !== '0') + (SKINS ? '\nflat varying float vSkn; uniform vec4 uSkn[76];' : '') + '\nvarying vec3 vLw; varying vec3 vLc; varying float vLa; flat varying float vLk; uniform float uNight, uRoom; uniform vec4 uGlass;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#define LITE_TILES ' + (Q.get('litetiles') !== '0') + (SKINS ? '\nflat varying float vSkn; uniform vec4 uSkn[76];' : '') + '\nvarying vec3 vLw; varying vec3 vLc; varying float vLa; flat varying float vLk; uniform float uNight, uRoom, uTown; uniform vec4 uGlass;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vLc; float lGlass = vLk > .5 && vLk < 2.5 ? 1. : 0.;' + PAINT + (SKINS ? (PAINT ? '' : 'vec3 lN = normalize(cross(dFdx(vLw), dFdy(vLw)));') + SKIN_F : ''))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .07, lGlass);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (lGlass > .5) { material.specularColor = vec3(vLk > 1.5 ? .42 : .24); material.specularColorBlended = material.specularColor; }')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + DULL + CITY + '\n{ float a = mix(1., vLa, .85); reflectedLight.indirectDiffuse *= a; reflectedLight.indirectSpecular *= mix(a, 1., .4); }')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vLk > 2.5) totalEmissiveRadiance += vLc * uNight;\nif (lGlass > .5 && uNight > .01) {   // rooms with the light on: one in three, a storey is 3.4 m, a room about 3 m\n  vec3 wn = abs(normalize(cross(dFdx(vLw), dFdy(vLw)))); if (wn.y < .5) { vec2 rm = floor(vec2((wn.x > wn.z ? vLw.z : vLw.x + 7.) / 3.1, vLw.y / 3.4)); vec2 h = fract(sin(vec2(dot(rm, vec2(127.1, 311.7)), dot(rm, vec2(269.5, 183.3)))) * 43758.55);\n    totalEmissiveRadiance += step(.7, h.x) * uNight * mix(vec3(1., .55, .22), vec3(1., .78, .5), h.y) * (.35 + .5 * h.y) * uRoom; } }') }
-  m.customProgramCacheKey = () => 'lite12' + SKINS + PAINT.length + CITY.length; return m
+  m.customProgramCacheKey = () => 'lite13' + SKINS + PAINT.length + CITY.length; return m
 }
 export function startLite({ scene, camera, renderer, sun, hide, night, redraw }) {
   const G = new THREE.Group(); G.name = 'lite'; scene.add(G); const mat = material(), cells = list.cells.map((c) => ({ c, box: new THREE.Box3(new THREE.Vector3(...c.lo), new THREE.Vector3(...c.hi)), g: Array(END + 1).fill(null), job: -1, tries: 0, late: Array(END + 1).fill(0), hid: false, d: 0, want: END })), st = { cells: cells.length, loaded: 0, bytes: 0, tris: 0, failed: 0, ready: false, near: false, reach: 1 }
@@ -84,7 +96,7 @@ export function startLite({ scene, camera, renderer, sun, hide, night, redraw })
       const col = new Uint8Array(nv * 4); for (let v = 0; v < nv; v++) col.set(V.subarray(v * 12 + 8, v * 12 + 12), v * 4); const pos = new Uint16Array(nv * 4), U = new Uint16Array(V.buffer); for (let v = 0; v < nv; v++) { pos[v * 4] = U[v * 6]; pos[v * 4 + 1] = U[v * 6 + 1]; pos[v * 4 + 2] = U[v * 6 + 2]; pos[v * 4 + 3] = U[v * 6 + 3] }
       { const B = new THREE.InterleavedBuffer(pos, 4).onUpload(free); g.setAttribute('position', new THREE.InterleavedBufferAttribute(B, 3, 0, true)); if (SKINS) g.setAttribute('aSkin', new THREE.InterleavedBufferAttribute(B, 1, 3, false)) } g.setAttribute('aCol', new THREE.BufferAttribute(col, 4, true).onUpload(free)); g.setIndex(new THREE.BufferAttribute(I, 1).onUpload(free))
       g.boundingBox = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(.5, .5, .5), .8661)
-      const o = new THREE.Mesh(g, mat), L = s.c.lo, H = s.c.hi; o.position.set(...L); o.scale.set(Math.max(1, H[0] - L[0]), Math.max(1, H[1] - L[1]), Math.max(1, H[2] - L[2])); o.castShadow = o.receiveShadow = true; o.onBeforeRender = () => { BIAS.value = sun ? sun.shadow.normalBias : 0; }; o.matrixAutoUpdate = false; o.updateMatrix(); o.name = s.c.id + '.' + k; o.visible = false; o.userData.tris = ni / 3; G.add(o); s.g[k] = o; st.loaded++; s.tries = 0
+      const o = new THREE.Mesh(g, mat), L = s.c.lo, H = s.c.hi; o.position.set(...L); o.scale.set(Math.max(1, H[0] - L[0]), Math.max(1, H[1] - L[1]), Math.max(1, H[2] - L[2])); o.castShadow = o.receiveShadow = true; o.onBeforeRender = () => { BIAS.value = sun ? sun.shadow.normalBias : 0; }; o.matrixAutoUpdate = false; o.updateMatrix(); o.name = s.c.id + '.' + k; o.visible = false; o.userData.tris = ni / 3; G.add(o); clip(o); s.g[k] = o; st.loaded++; s.tries = 0
       if (!s.hid) { s.hid = true; hide(s.c.map) } show(s)
     } catch (e) { s.tries++; st.failed++; console.warn('[lite]', s.c.id, k, e.message) } s.job = -1; plan() }
   const show = (s) => { let k = s.want; while (k <= END && !s.g[k]) k++; if (k > END) { k = s.want; while (k >= 0 && !s.g[k]) k-- } let ch = false; for (let q = 0; q <= END; q++) if (s.g[q] && s.g[q].visible !== (q === k)) { s.g[q].visible = q === k; ch = true } if (ch) redraw() }
@@ -97,7 +109,8 @@ export function startLite({ scene, camera, renderer, sun, hide, night, redraw })
     st.tris = tris; st.near = cells.every((s) => s.g[s.want] || s.tries > 2 || !fr.intersectsBox(s.box)); st.ready = cells.every((s) => s.g[END] || s.tries > 2); need.sort((a, b) => a[0] - b[0]); for (const [, s, k] of need) { if (jobs >= (st.ready && !document.getElementById('veil') ? MOST : 8)) break; jobs++; get(s, k) } }
   fetch(new URL('./shapes/hide.json', import.meta.url).href, { cache: 'no-cache' }).then((r) => r.json()).then((j) => hide(Object.values(j.buildings).flatMap((b) => b.map_ids || []))).catch(() => {})   // (torn down, still in the survey)
   // A phone that is slow draws the finer grades a little less far (one step only: with .34 the UT Tower fell to pieces). Measured on pictures that follow each other; a step that does not help is taken back (a phone that saves its battery shows 30 pictures a second whatever it draws).
-  let f0 = 0, t0 = 0, ms = [], was = 0, end = false; const slow = Q.get('litesteady') === '1' ? 0 : 23
+  let f0 = 0, t0 = 0, ms = [], was = 0, end = false; const slow = Q.get('litesteady') !== '0' ? 0 : 23   // (31 Dec: off. It tore the glass towers at 1 km on every slow phone; opus/clip.js makes the time good)
+ 
   function beat(t) { if (end) return; requestAnimationFrame(beat); const f = renderer.info.render.frame; if (st.ready && !document.getElementById('veil') && f > f0 && t0) { ms.push(t - t0); if (ms.length >= 70) { const m = ms.sort((a, b) => a - b)[35]; ms = []; st.ms = +m.toFixed(1)
         if (was) { if (m > was * .93) st.reach = 1; end = true } else if (m > slow) { was = m; st.reach = .75 } } } t0 = f > f0 ? t : 0; f0 = f }
   if (slow) requestAnimationFrame(beat)

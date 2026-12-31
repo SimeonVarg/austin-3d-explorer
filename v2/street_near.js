@@ -18,6 +18,7 @@ import { groundNearEnabled } from './ground-near.js';
 import { loadSafeStreet } from './street-data.js';
 import { installStreetBase, STREET, REPLACED, streetLanes, publishLanes, laneRange, stopGone } from './opus/street-base.js';   // ?opus=1 only
 import { installStreetThings } from './opus/street-things.js';   // ?opus=1 only
+import { clipCopies } from './opus/clip.js';   // the phone's city: only the signs near the camera are sent
 import { onDeck } from './opus/on-deck.js';   // signs on a raised road deck, ?opus=1 only
 import { installStreetShops } from './opus/street-shops.js';   // ?opus=1 only
 import { installStreetCanopies } from './opus/street-canopies.js';   // ?opus=1 only
@@ -464,7 +465,7 @@ export function installStreetNear({ THREE, scene, redraw, phone = false, rendere
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.receiveShadow = true; im.name = name;
       if (order != null) im.renderOrder = order;
       im.castShadow = shadow;
-      group.add(im); draws++;
+      group.add(im); draws++; if (ONGROUND && /^sign/.test(name)) clipCopies(im, scene, FADE[1]);
     }
     const arrowShape = (kind) => {
       // drawn pointing +x, about 2.4 m long, in the ground plane (shape y = left of travel); kinds: 0 through, 1 left, 2 right,
