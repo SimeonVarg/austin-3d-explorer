@@ -383,9 +383,9 @@ ROOM.on = () => windowsOn() && q.get('rooms') !== '0';      // (rooms.js: the pa
 const roomGain = () => byHeight(HOUR.WINDOW.LEVEL, hour.el) * num('hroom', 1) * 1.05 / Math.max(1, hour.exposure);
 export function hourWindows(THREE, S) {   // once, before any material is made
   if (!windowsOn()) return; windowSheet(THREE); nightKinds();
-  for (const id of ['standard', 'physical', 'lambert', 'phong']) if (S[id]) { S[id].uniforms.v2Rooms = { value: null }; S[id].uniforms.v2Glow = { value: null }; S[id].uniforms.v2GlowK = { value: new THREE.Vector2() }; }
+  for (const id of ['standard', 'physical', 'lambert', 'phong']) if (S[id]) { S[id].uniforms.v2Rooms = { value: null }; S[id].uniforms.v2Glow = { value: null }; S[id].uniforms.v2GlowK = { value: new THREE.Vector4() }; }
   THREE.ShaderChunk.lights_pars_begin += `
-uniform sampler2D v2Rooms, v2Glow; uniform vec2 v2GlowK;
+uniform sampler2D v2Rooms, v2Glow; uniform vec4 v2GlowK;
 #if defined(V2_MIRROR_RADIANCE)
 #define V2_ROOM_SEEN 3.   // a lit room is far brighter than the picture can show: the water keeps that
 #elif defined(TONE_MAPPING)
@@ -523,7 +523,7 @@ function deckPools({ THREE, S, lamps, pool, group, U, far, COLOR }) {
 // 12 m cells (orange lamps, white lamps), filled when the lamps have come; one read a pixel, after sunset only
 const GLOW = { N: 1280, CELL: 12, X: -300, Z: 900, R_M: 20, PATH_M: 15 }; let glow = null, glowKV = null;
 // how strong it is on level ground and on walls: read by every lit material, so it is a uniform and not a number in their text
-const glowK = (THREE) => (glowKV ||= new THREE.Vector2(CIRCLES ? .55 : 1, num('hwallglow', CIRCLES ? .56 : .62)).multiplyScalar(hour.night * byHeight([[-6, .5], [-14, .84]], hour.el) * num('hglow', 1) / Math.max(1, hour.exposure)));
+const glowK = (THREE) => (glowKV ||= new THREE.Vector4(CIRCLES ? .55 : 1, num('hwallglow', CIRCLES ? .56 : .62), 0, 0).multiplyScalar(hour.night * byHeight([[-6, .5], [-14, .84]], hour.el) * num('hglow', 1) / Math.max(1, hour.exposure)));
 function glowMap(THREE) {
   if (glow) return glow;
   glow = new THREE.DataTexture(new Uint8Array(GLOW.N * GLOW.N * 2), GLOW.N, GLOW.N, THREE.RGFormat); glow.minFilter = glow.magFilter = THREE.LinearFilter; glow.generateMipmaps = false; glow.colorSpace = THREE.NoColorSpace; glow.unpackAlignment = 1; glow.needsUpdate = true;
@@ -575,13 +575,26 @@ export function ownLight(m, id) {
   if (!OWN.glsl || id && !OWN.IDS.test(id) || m.userData.v2Own) return; m.userData.v2Own = true;
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m); m.onBeforeCompile = (sh, r) => { prev && prev.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', OWN.glsl + '#include <aomap_fragment>'); }; m.customProgramCacheKey = () => key() + '|own-light'; m.needsUpdate = true;
 }
+// The lights of the UT Tower (Jan 1, 2027; opus/hour-switch.js): 0 white (every night), 1 white with an orange top, 2 all orange, the three settings of tower.utexas.edu. The third and
+// fourth number of v2GlowK say how orange the shaft and the top are; the top begins over the cornice at TOP_Y.
+const ORANGE = [.82, .115, .009], TOP_Y = 73.6;
+// (the orange lamps stand at the foot of the shaft: bright and warm below, deep red-orange under the cornice, as on the photos)
+const SHAFT = ` * (flP.y > ${TOP_Y} ? 1. : mix(1.7, .5, smoothstep(26., 72., flP.y)))`;
+// (the four clocks have their own white light behind the glass, also when the stone is orange: 8.25 m from the middle, 77.4 m high, 1.75 m wide, turned 4.9 degrees)
+const DIALS = ' vec2 q = abs(vec2(d.x * .99635 + d.y * .08542, d.y * .99635 - d.x * .08542)); float qn = min(q.x, q.y); if (abs(max(q.x, q.y) - 8.3) < .12 && qn * qn + (flP.y - 77.4) * (flP.y - 77.4) < 3.04) flL = vec3(2.2, 1.6, 1.6);';
+let towerRun = 0;
+export function towerLight(mode, ms = 900, redraw = () => {}) {
+  const to = [mode > 1 ? 1 : 0, mode > 0 ? 1 : 0], run = ++towerRun, t0 = performance.now(); let from = null;
+  const step = () => { if (run !== towerRun) return; if (!glowKV) { setTimeout(step, 300); return; } from ||= [glowKV.z, glowKV.w]; const k = ms > 0 ? Math.min(1, (performance.now() - t0) / ms) : 1, e = k * k * (3 - 2 * k);
+    glowKV.z = from[0] + (to[0] - from[0]) * e; glowKV.w = from[1] + (to[1] - from[1]) * e; redraw(); if (k < 1) requestAnimationFrame(step); }; step();
+}
 export function hourFloods(THREE) {
   if (!HOURS || hour.night <= .01) return;
   hourGlow(THREE);
   const k = hour.night * deep(1.4) * num('hflood', 1) * 3.4 / Math.max(1, hour.exposure);
-  const row = ([x, z, r, a, b, R, G, B, low]) => `{ vec2 d = flP.xz - vec2(${f(x)}, ${f(z)}); float e = length(d);
+  const row = ([x, z, r, a, b, R, G, B, low], i) => `{ vec2 d = flP.xz - vec2(${f(x)}, ${f(z)}); float e = length(d);
       if (e < ${f(r)} && flP.y > ${f(a)} && flP.y < ${f(b + 6)}) { float up = clamp((flP.y - ${f(a)}) / ${f(b - a)}, 0., 1.), face = .35 + .65 * clamp(dot(flN.xz, d / max(e, .01)), 0., 1.);
-        flL += vec3(${f(R)}, ${f(G)}, ${f(B)}) * face * mix(${f(low)}, 1., up) * smoothstep(0., ${f(a < 30 ? 14 : 3)}, flP.y - ${f(a)}) * (1. - .55 * clamp(flN.y, 0., 1.)); } }`, rows = FLOODS.map(row).join('\n') + `\n{ vec4 tt = flP.x < -1060. ? vec4(-1122., 2033., 200., 10.) : flP.x < -850. ? vec4(-998., 2072., 158., 18.) : flP.x < -600. ? vec4(-709., 1823., 259., 3.) : vec4(-503.1, 2360.3, 190., 22.); vec2 d = flP.xz - tt.xy; float e = length(d), th = flP.y - tt.z;
+        flL += ${i || !windowsOn() ? `vec3(${f(R)}, ${f(G)}, ${f(B)})` : `mix(vec3(${f(R)}, ${f(G)}, ${f(B)}), vec3(${ORANGE.map(f).join(', ')})${SHAFT}, flP.y > ${f(TOP_Y)} ? v2GlowK.w : v2GlowK.z)`} * face * mix(${f(low)}, 1., up) * smoothstep(0., ${f(a < 30 ? 14 : 3)}, flP.y - ${f(a)}) * (1. - .55 * clamp(flN.y, 0., 1.));${i || !windowsOn() ? '' : DIALS} } }`, rows = FLOODS.map(row).join('\n') + `\n{ vec4 tt = flP.x < -1060. ? vec4(-1122., 2033., 200., 10.) : flP.x < -850. ? vec4(-998., 2072., 158., 18.) : flP.x < -600. ? vec4(-709., 1823., 259., 3.) : vec4(-503.1, 2360.3, 190., 22.); vec2 d = flP.xz - tt.xy; float e = length(d), th = flP.y - tt.z;
       if (e < 62. && th > 0. && th < tt.w + 6.) { float up = clamp(th / tt.w, 0., 1.), face = .35 + .65 * clamp(dot(flN.xz, d / max(e, .01)), 0., 1.);
         flL += (flP.x < -850. ? vec3(.93, .96, 1.) : flP.x < -600. ? vec3(.66, .80, .96) : vec3(.80, .90, 1.)) * face * mix(.2, 1., up) * smoothstep(0., 3., th) * (1. - .55 * clamp(flN.y, 0., 1.)); } }`;
   OWN.glsl = `
