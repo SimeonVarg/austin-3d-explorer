@@ -1,7 +1,7 @@
 // night-lens.js: after sunset the finished picture goes through a lens: every light glows, what no light reaches goes dark, and the colours of the night are deep.
 // One step at the end of each picture on the screen, so no building, no street and no program of theirs changes, and by day nothing runs. ?nightlens=0 = off
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && isFinite(+q.get(k)) ? +q.get(k) : d);
-export const LENS = { GLOW: num('nlglow', 1), WIDE: num('nlwide', 1), DARK: num('nldark', .42), FROM: num('nlfrom', .10), TO: num('nlto', .50), GREY: num('nlgrey', .60), GOLD: num('nlgold', .36), LEVELS: 6 };
+export const LENS = { GLOW: num('nlglow', 1), WIDE: num('nlwide', 1), DARK: num('nldark', .42), FROM: num('nlfrom', .10), TO: num('nlto', .50), GREY: num('nlgrey', .60), GOLD: num('nlgold', .36), LEVELS: 6, SPREAD: num('nlspread', .55) };
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const HEAD = 'precision highp float; varying vec2 vUv; uniform sampler2D t; uniform vec2 px;\n';
 
@@ -34,7 +34,7 @@ export function installNightLens({ THREE, renderer, night }) {
     end() { if (!drawn) return; drawn = false; const k = api.on ? Math.min(1, Math.max(0, night())) : 0; if (!(k > .02)) return; busy = true; const clear = renderer.autoClear, tm = renderer.toneMapping; try {
       fit(); renderer.setRenderTarget(null); renderer.copyFramebufferToTexture(copy); renderer.autoClear = false;
       draw(pick, copy, W, H, rts[0]); for (let i = 1; i < rts.length; i++) draw(down, rts[i - 1].texture, rts[i - 1].width, rts[i - 1].height, rts[i]);
-      for (let i = rts.length - 1; i > 1; i--) { up.uniforms.k.value = .85; draw(up, rts[i].texture, rts[i].width, rts[i].height, rts[i - 1]); }      // (level 0 stays sharp; level 1 holds all the wider ones)
+      for (let i = rts.length - 1; i > 1; i--) { up.uniforms.k.value = LENS.SPREAD; draw(up, rts[i].texture, rts[i].width, rts[i].height, rts[i - 1]); }      // (level 0 stays sharp; level 1 holds all the wider ones)
       const u = last.uniforms; u.near.value = rts[1].texture; u.far.value = rts[4].texture; u.set.value.set(.15 * LENS.GLOW * k, LENS.DARK, LENS.FROM, LENS.TO); u.set2.value.set(LENS.GREY * k, k, .20 * LENS.WIDE); draw(last, copy, W, H, null); api.passes++;
     } finally { renderer.autoClear = clear; busy = false; } } };
   return (window.__nightlens = api);
