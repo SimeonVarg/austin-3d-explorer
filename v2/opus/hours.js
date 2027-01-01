@@ -375,7 +375,7 @@ export function windowSheet(THREE) {
   sheet.generateMipmaps = true; sheet.anisotropy = 8; sheet.colorSpace = THREE.NoColorSpace; sheet.needsUpdate = true;
   return sheet;
 }
-const KINDS = { list: null, wait: [], job: null }, kindSet = (v, id) => { const k = KINDS.list[id]; if (!k) return; let s = 7; for (const c of id) s = (s * 31 + c.charCodeAt(0)) & 255; v.y = k[0] * 16 + k[1]; v.z = s + Math.min(.99, k[2]) + 256 * (k[3] || 0); }, kindFill = (v, id) => { if (!id) return; id = id.replace(/^shape_/, ''); if (KINDS.list) kindSet(v, id); else KINDS.wait.push([v, id]); };      // night-kinds.json: office, homes, hotel ... of every model, its storey height, and the red lights on the towers. ?hkind=0: all as homes
+const KINDS = { list: null, wait: [], job: null }, kindSet = (v, id) => { const k = KINDS.list[id]; if (!k) return; let s = 7; for (const c of id) s = (s * 31 + c.charCodeAt(0)) & 255; if (k[4]) s = k[4]; v.y = k[0] * 16 + k[1]; v.z = s + Math.min(.99, k[2]) + 256 * (k[3] || 0); }, kindFill = (v, id) => { if (!id) return; id = id.replace(/^shape_/, ''); if (KINDS.list) kindSet(v, id); else KINDS.wait.push([v, id]); };      // night-kinds.json: office, homes, hotel ... of every model, its storey height, and the red lights on the towers. ?hkind=0: all as homes
 export const nightKinds = () => (KINDS.job ||= !HOURS || q.get('hkind') === '0' ? Promise.resolve(null) : fetch(new URL('./night-kinds.json', import.meta.url)).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }).then((d) => { KINDS.list = d.kinds; for (const [v, id] of KINDS.wait) kindSet(v, id); KINDS.wait = []; return d; }).catch((e) => { console.warn('Night windows', e.message); return null; }));
 const windowsOn = () => HOURS && byHeight(HOUR.WINDOW.LEVEL, hour.el) > .001;
 ROOM.on = () => windowsOn() && q.get('rooms') !== '0';      // (rooms.js: the panes of one window get one room number together, only after sunset. ?rooms=0: each pane its own, as before)
@@ -677,7 +677,7 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
   // the same lamps for the water's mirror only (water.js draws layer 7 there, unexposed): long broken streaks on the lake
   const MU = { on: U.on, px: { value: 300 } }, heads = group.children[1], mir = new THREE.Points(heads.geometry, heads.material.clone());
   mir.material.uniforms = MU; mir.material.depthWrite = true; mir.material.name = 'hours lamp heads, mirrored'; mir.userData.reflect = true; mir.frustumCulled = false; mir.layers.set(7); mir.renderOrder = 6;
-  mir.material.vertexShader = mir.material.vertexShader.replace('gl_PointSize = clamp(s, 2., 9.);', 'k *= 1. - smoothstep(700., 2600., d); gl_PointSize = clamp(s, 2., 9.);');      // lamps far behind the banks pile up in one bright patch
+  mir.material.vertexShader = mir.material.vertexShader.replace('gl_PointSize = clamp(s, 2.,', 'k *= 1. - smoothstep(700., 2600., d); gl_PointSize = clamp(s, 2.,');      // lamps far behind the banks pile up in one bright patch
   mir.material.fragmentShader = SPOT.replace('vec4(vC', `vec4(vC * ${(num('hmir', 11) / Math.max(1, hour.exposure)).toExponential(5)}`); group.add(mir);
   // right under the lamp the light is strongest: the same picture once more, smaller, by the same program. (31 Dec) Not where many lamps stand close together (dense: South Lamar at the
   // railroad bridge, about 1 lamp in 20, opus-proof/night/dense.py): there the circles alone add up, and with this one the street was burnt white
