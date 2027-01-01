@@ -1,4 +1,5 @@
 import {poolsOf} from './pool-water.js'
+import {hour} from './hours.js'
 // Extra looks a photo-made shape may ask for (tools/build.mjs writes them; a shape without them is drawn as before):
 //   mesh "glow"  things that are lit themselves: light strips, neon, sign faces, lamps. Attribute _light = colour at night (rgb) and its share by day (a)
 //   mesh "pane"  glass you look THROUGH into a modelled room (the mesh "glass" stays the city's mirror glass)
@@ -221,16 +222,20 @@ export function dressShape(obj, THREE, id) {
       // blue sky, below the eye the darker city. Close up nothing changes. ?farglass=0 = off
       // ?glassd= the share of paint light (diffuse) that far glass keeps. ?glassm=0 = the look before Dec 22, 09:00. The far mirror is less blue and shows the lit city below the eye (the sky map is almost black there, so without it the pane shows only its paint light: pale candy blue)
       const gq = new URLSearchParams(location.search), gdq = parseFloat(gq.get('glassd')), gm = gq.get('glassm') !== '0', gd = gdq >= 0 && gdq <= 1 ? gdq : gm ? .15 : .38
-      if (gq.get('farglass') !== '0') chain(m, '|shape-farglass' + (ONE ? '1' : m.name === 'glass_mirror' ? 'm' : '') + (gm ? 'c' : '') + gd, (s) => {
+      // After sunset the sky that is mirrored here (scene.environment) is 10 to 50 times darker than the sky one sees, and the towers stood there like black concrete. In evening photographs
+      // their glass is a little darker than the sky behind it, and bluer at the top than near the street. ?nglass= its strength, 0 = off; by day nothing changes
+      const nk = (parseFloat(gq.get('nglass') ?? .18) || 0) * hour.night, nd = Math.min(1, Math.max(0, (hour.el + 14) / 8))   // nd: 1 = just after sunset (a softer sky), 0 = full night
+      const [nc, nz] = [[.13, .27, .84, .20, .30, .76], [.05, .20, .84, .11, .24, .76]].map((c) => [0, 1, 2].map((i) => (c[i] + (c[i + 3] - c[i]) * nd).toFixed(3)).join())   // the sky low over the land, the sky high up
+      if (gq.get('farglass') !== '0') chain(m, '|shape-farglass' + (ONE ? '1' : m.name === 'glass_mirror' ? 'm' : '') + (gm ? 'c' : '') + gd + (nk > .01 ? 'n' + nk.toFixed(3) + nc : ''), (s) => {
         const coat = ONE ? 'mix(vec3(.20,.225,.25)+diffuseColor.rgb*.9,diffuseColor.rgb*1.5,shCoat)' : m.name === 'glass_mirror' ? 'diffuseColor.rgb*1.5' : 'vec3(.20,.225,.25)+diffuseColor.rgb*.9'
         s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `${gm ? '#include <aomap_fragment>' : ''}
 #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
-  { vec3 fgV=(vec4(vViewPosition,0.)*viewMatrix).xyz; float fgFar=smoothstep(${gm ? '35.,150.' : '70.,260.'},length(fgV)); fgV=normalize(fgV);
+  { vec3 fgV=(vec4(vViewPosition,0.)*viewMatrix).xyz; float fgFar=smoothstep(${nk > .01 ? '4.,40.' : gm ? '35.,150.' : '70.,260.'},length(fgV)); fgV=normalize(fgV);
     vec3 fgN=normalize((vec4(normal,0.)*viewMatrix).xyz), fgR=reflect(-fgV,fgN); float fgUp=smoothstep(-.20,.16,fgR.y), fgF=pow(1.-saturate(dot(fgV,fgN)),4.);
     fgFar*=1.-smoothstep(.5,.9,abs(fgN.y)); vec3 fgK=${coat};
 ${gm ? `    fgK=mix(fgK,vec3(dot(fgK,vec3(.2126,.7152,.0722))),.35)*(1.+fgF*.8);
     vec3 fgS=mix(irradiance*RECIPROCAL_PI*vec3(.068,.067,.063),radiance*vec3(.50,.55,.61),fgUp)*fgK;` : `    vec3 fgS=radiance*fgK*mix(vec3(.20,.235,.27),vec3(.60,.75,.94),fgUp)*(1.+fgF*.8);`}
-    reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,fgS,fgFar);
+${nk > .01 ? `    { float nY=cameraPosition.y-fgV.y*length(vViewPosition); fgS+=mix(vec3(${nc}),vec3(${nz}),saturate(fgR.y*2.2))*(${nk.toFixed(3)}*mix(.28,1.,smoothstep(-.55,.15,fgR.y))*mix(.30,1.,smoothstep(8.,95.,nY))*(1.+fgF*.8))*v2NightRadiance; } ` : ''}    reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,fgS,fgFar);
     reflectedLight.directDiffuse*=1.-${(1 - gd).toFixed(3)}*fgFar; reflectedLight.indirectDiffuse*=1.-${(1 - gd).toFixed(3)}*fgFar; }
 #endif
 ${gm ? '' : '#include <aomap_fragment>'}`)
