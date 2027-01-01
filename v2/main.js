@@ -1418,6 +1418,10 @@ if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('camp
 }
 function setCampus(value){return campus?.set(value);}
 const lamps = installLamps({ scene, renderer, camera, phone: PHONE, redraw: () => { dirty = true; }, night: () => momentNow }).catch((e) => { console.warn('[v2 lamps]', e.message); return null; });
+// the famous lights on downtown's towers and the blue of the evening sky (opus/night-lights.js)
+// (their few small programs are in the start list: nothing of it is drawn before that list is ready, else the page would stand still behind the large ones)
+const nightReady = () => new Promise((done) => { const t = setInterval(() => { const w = globalThis.__warm; if (!waitless || !w || (w.first > 0 && w.ready >= w.first) || performance.now() > 9e4) { clearInterval(t); done(); } }, 120); });
+if (params.get('opus') === '1' && !LITE && MOMENT && HR.HOURS && HR.hour.night > .02) import('./opus/night-lights.js').then((m) => m.installNightLights({ THREE, scene, camera, renderer, night: () => HR.hour.night, exposure: () => HR.hour.exposure, redraw: () => { dirty = true; }, ready: nightReady() })).catch((e) => console.warn('[night lights]', e.message));
 HR.hourCity({ THREE, scene, camera, renderer, redraw: () => { dirty = true; } }).catch((e) => console.warn('[opus hours]', e.message));
 // the City's 2025 aerial on the ground, the street layers and the credits link (ground.js; it hooks scene.onBeforeRender itself)
 installGround({ THREE, scene, camera, renderer, city, redraw: () => { dirty = true; }, phone: PHONE,
@@ -2124,7 +2128,10 @@ let veilUp = true, waitingForOpening = false;
 const VEIL_MS = params.get('opus') === '1' && params.get('veilold') !== '1' ? +(params.get('veilms') || 2000) : 0; let veilLast = 0, veilFrom = 0;
 // ?cap=30: at most so many pictures a second while the camera moves (the laptop's power then lasts longer)
 const CAP_MS = +params.get('cap') > 0 ? 1000 / +params.get('cap') : 0; let shownAt = 0;
-function frame(now) {
+// after sunset the finished picture goes through the night lens: lights glow, dark walls stay dark (opus/night-lens.js; not on a phone, and by day it is not even fetched)
+let nightLens = null; if (params.get('opus') === '1' && !LITE && MOMENT && HR.HOURS && HR.hour.night > .02) import('./opus/night-lens.js').then((m) => { const L = m.installNightLens({ THREE, renderer, night: () => HR.hour.night }), on = L.on; L.on = false; nightLens = L; nightReady().then(() => { L.on = on; dirty = true; }); }).catch((e) => console.warn('[night lens]', e.message));
+function frame(now) { try { frameOne(now); } finally { nightLens?.end(); } }
+function frameOne(now) {
   // (31 Dec) The leaves' soft edges leave dots in the picture that are a little see-through: on an iPhone the page behind the canvas shone through them, white dots on all far land. After the picture
 // every dot is made solid. (?seal=0 = as before)
 function seal() { if (params.get('seal') === '0') return; const gl = renderer.getContext(), c = renderer.state.buffers.color; c.setMask(true); c.setClear(0, 0, 0, 1); gl.colorMask(false, false, false, true); gl.clear(gl.COLOR_BUFFER_BIT); gl.colorMask(true, true, true, true); }
