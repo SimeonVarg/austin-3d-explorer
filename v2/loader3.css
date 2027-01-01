@@ -45,3 +45,9 @@
   #open3 .o3-text { bottom: 118px; } #open3 h1 { font-size: 28px; } #open3 .o3-big { font-size: 38px; } #open3 .o3-low .o3-keys { display: none; } #open3 .o3-sub { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #open3 .o3-pic img[data-n], #open3 .o3-rail i { transition: none; } #open3 .o3-red { animation: none; } }
+/* the visitor changed the hour: his own last picture, and the new light comes over it in four steps */
+#open3 .o3-sky { position: absolute; inset: 0; opacity: 0; transition: opacity 2.4s ease; }
+#open3.stay[data-lit="1"] .s1, #open3.stay[data-lit="2"] :is(.s1, .s2), #open3.stay[data-lit="3"] :is(.s1, .s2, .s3), #open3.stay:is([data-lit="4"], [data-lit="5"], [data-lit="6"], [data-lit="7"]) .o3-sky, #open3.stay.all .o3-sky { opacity: 1; }
+#open3.to-night .o3-sky { background: linear-gradient(to bottom, rgba(8, 16, 52, .36), rgba(7, 10, 22, .34)); }
+#open3.to-dusk .o3-sky { background: linear-gradient(to bottom, rgba(74, 58, 128, .22), rgba(196, 104, 116, .2) 42%, rgba(20, 20, 38, .3)); }
+#open3.to-day .o3-sky { background: linear-gradient(to bottom, rgba(150, 190, 232, .2), rgba(255, 226, 184, .17)); }

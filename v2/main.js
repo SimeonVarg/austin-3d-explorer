@@ -324,13 +324,15 @@ const way3 = (() => {   // how much of the way lies behind the camera at a time,
 })();
 const fitted = (p) => ({ ...p, zoom: p.zoom + Math.log2(Math.max(200, canvas.clientHeight) / WAY3.HIGH) });
 const between = (a, b, k) => { const m = (x, y) => x + (y - x) * k; return { center: [m(a.center[0], b.center[0]), m(a.center[1], b.center[1])], zoom: m(a.zoom, b.zoom), pitch: m(a.pitch, b.pitch), bearing: m(a.bearing, b.bearing) }; };
+// The visitor changed the hour (opus/hour-switch.js): the page opens where he stood, without the flight. One time: loading the page again is a new visit
+const STAY = (() => { try { const s = JSON.parse(sessionStorage.getItem('v3-stay') || 'null'), p = s && s.pose; sessionStorage.removeItem('v3-stay'); return p && s.moment === params.get('moment') && Date.now() - s.t < 6e5 && [...p.center, p.zoom, p.pitch, p.bearing].every(Number.isFinite) ? p : null; } catch (e) { return null; } })();
 export const INTRO = {
   on: params.get('intro') !== '0',
-  get start() { return fitted(WAY3.start); },
-  get crest() { return fitted(between(WAY3.start, WAY3.end, way3.at(WAY3.LEG1))); },   // (a place on the way, no stop: the first part ends here, and a slow card may take the second part slower)
-  get end() { return fitted(WAY3.end); },
-  leg1Ms: WAY3.LEG1,
-  leg2Ms: WAY3.MS - WAY3.LEG1,
+  get start() { return STAY || fitted(WAY3.start); },
+  get crest() { return STAY || fitted(between(WAY3.start, WAY3.end, way3.at(WAY3.LEG1))); },   // (a place on the way, no stop: the first part ends here, and a slow card may take the second part slower)
+  get end() { return STAY || fitted(WAY3.end); },
+  leg1Ms: STAY ? 1 : WAY3.LEG1,
+  leg2Ms: STAY ? 1 : WAY3.MS - WAY3.LEG1,
   restWaitMs: 1500,  // the loading screen waits this much longer, at most, for the tiles that are wanted but not in view
   minVeilMs: 2500,   // the loading screen stays at least this long, so it is seen, not flashed (v2 loads in a few seconds)
   maxVeilMs: 30000,  // and lifts by this time whatever is still loading
@@ -508,7 +510,7 @@ const field = new CollisionField();
 const controls = new FlyControls(camera, canvas, {
   bounds: VIEW.BOUNDS, field,
   isEasing: () => !!(map && map.isEasing()) || !!flight,
-  home: (ms) => map.easeTo({ ...INTRO.end, duration: ms, essential: true }),
+  home: (ms) => map.easeTo({ ...fitted(WAY3.end), duration: ms, essential: true }),
   joystick: { zone: $('joystick-zone'), base: $('joystick-base'), knob: $('joystick-knob') },
 });
 
@@ -2333,7 +2335,7 @@ function glideFrom(from, A = (WAY3.HOLD + WAY3.UP - WAY3.LEG1) / INTRO.leg2Ms, B
   const fast = from >= top, w = (Math.PI - p0) / A, up = (t) => fast ? from * t + (top - from) * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)) : top * (t / 2 - (Math.sin(p0 + w * t) - Math.sin(p0)) / (2 * w)), sum = up(A) + top * (1 - A - B / 2);
   return (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < A ? up(t) : t < 1 - B ? up(A) + top * (t - A) : sum - top * ((1 - t) / 2 - B / (2 * Math.PI) * Math.sin(Math.PI * (1 - t) / B))) / sum;
 }
-const PART1 = way3.at(WAY3.LEG1), INTRO_EASE = [(t) => way3.at(t * WAY3.LEG1) / PART1, glideFrom(way3.speed(WAY3.LEG1) * INTRO.leg2Ms / (1 - PART1))];
+const PART1 = way3.at(WAY3.LEG1), INTRO_EASE = STAY ? [(t) => t, (t) => t] : [(t) => way3.at(t * WAY3.LEG1) / PART1, glideFrom(way3.speed(WAY3.LEG1) * INTRO.leg2Ms / (1 - PART1))];
 // where a flight of the page will be at that time (for the next drawn picture)
 if (flow !== null && params.get('flowahead') !== '0') {
   const target = new THREE.Vector3(), orient = new THREE.Matrix4()
@@ -2386,11 +2388,11 @@ function primeIntro() {
     if (Math.abs(p.zoom - want.zoom) > 1e-3) { F.state = 'cancelled'; F.cancelledBy = 'camera moved'; return; }
     if (F.leg === 1) leg(2); else F.state = 'done';
   });
-  return { fly: () => { if (F.state === 'primed') { F.state = 'flying'; F.from = performance.now(); leg(1); } }, cancel };
+  return { fly: () => { if (F.state === 'primed' && STAY) F.state = 'done'; if (F.state === 'primed') { F.state = 'flying'; F.from = performance.now(); leg(1); } }, cancel };
 }
 let intro = null;
 // The blocks that the opening flight will see, for the loader (tiles.js setWay). ?way=0 = as before, ?waypx= the smallest plain box that counts (at a window 900 high)
-const WAY = { ON: VEIL_MS > 0 && FAST && params.get('way') !== '0', PX: +(params.get('waypx') || 25), LEAD_MS: 1500, LAST_MS: +(params.get('waylast') || 1000), PER_S: +(params.get('wayrate') || (BAKE.on ? 16 : 12)), MAX_MS: +(params.get('waymax') || 45000), FIRST_MS: 4000, MORE_MS: 12000, TREES_MS: +(params.get('waytrees') || 12000), HOUSES_MS: +(params.get('wayhouses') || 45000) };
+const WAY = { ON: VEIL_MS > 0 && FAST && params.get('way') !== '0', PX: +(params.get('waypx') || 25), LEAD_MS: 1500, LAST_MS: +(params.get('waylast') || 1000), PROGS_MS: +(params.get('wayprogs') || 75000), PER_S: +(params.get('wayrate') || (BAKE.on ? 16 : 12)), MAX_MS: +(params.get('waymax') || 45000), FIRST_MS: 4000, MORE_MS: 12000, TREES_MS: +(params.get('waytrees') || 12000), HOUSES_MS: +(params.get('wayhouses') || 45000) };
 function askWay() {
   if (!WAY.ON || !tiles || introFlight.flight?.state !== 'primed') return;
   const t0 = performance.now(), poseAt = introPoseAt(), views = [], m = new THREE.Matrix4(), tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
@@ -2495,10 +2497,11 @@ function playFilm() {
     }, 100);
   });
 }
+if (params.get('hourswitch') !== '0') import('./opus/hour-switch.js').then((m) => m.installHours({ map, canvas })).catch((e) => console.warn('[v2 hours]', e));
 if (INTRO.on) {
   intro = primeIntro();
   tilesReady.then(() => { if (tiles) { tiles.wayEnough = () => wayClear(-(+params.get('wayspare') || 2000)); if (globalThis.__warm) Object.assign(globalThis.__warm, { go: true, free: tiles.wayEnough }); } try { askWay(); } catch (e) { console.warn('[v2 way]', e); } });
-  let filmOK = null, filmAsked = FILM.ON && FAST && filmFits();
+  let filmOK = null, filmAsked = FILM.ON && FAST && !STAY && filmFits();
   if (filmAsked) {
     map.jumpTo(filmPose(INTRO.end));                          // the live city loads for the END of the flight from the first moment
     filmPlan().then((have) => { if (!filmAsked) return; if (!have || !filmFits()) { filmOK = false; return; }   // (is there a film of THIS city?)
@@ -2508,7 +2511,7 @@ if (INTRO.on) {
   const t0 = performance.now();
   let inViewAt = 0, forced = -1;
   const gate = setInterval(() => {
-    const ms = performance.now() - t0; wayRate(ms);
+    const ms = performance.now() - t0; wayRate(ms); if (tiles && !tiles.slowWay && ms > 20000 && warmBusy() && params.get('bigfirst') !== '0') { tiles.slowWay = true; tiles.last = 0; }   // (a slow start: the largest blocks of the last view first, tiles.js setWay)
     if (!$('veil')) { clearInterval(gate); return; }
     if (waitless) mustShow();
     if (filmAsked) {
@@ -2526,7 +2529,7 @@ if (INTRO.on) {
     const rest = ((!tiles || tiles.active === 0) && (!g || (g.missing === 0 && g.loading === 0 && g.waitingUpload === 0))) || ms - inViewAt >= INTRO.restWaitMs;
     const enough = params.get('opus') === '1' && !warmBusy() && tiles && tiles.stats.loaded >= 150 && (!g || (g.missing === 0 && g.loading === 0)) && ms >= 8000;   // (a second visit: the programs are there after 14 s; the first visit shows about 110 blocks when the screen lifts)
     const way = !!(tiles && tiles.wayOn), clear = way && !warmBusy() && frames > 0 && ms >= 8000 && wayClear(BAKE.on && !veilLast ? WAY.LAST_MS : 0) && (!g || (g.missing === 0 && g.loading === 0)) && (!!window.__v2treesReal || ms >= INTRO.maxVeilMs);   // (the blocks of the flight and the real trees)
-    if (way ? clear || (ms >= WAY.MAX_MS && (firstStands() || ms >= WAY.MAX_MS + WAY.MORE_MS) && boxesIn(ms) && treesIn(ms)) : enough || (inView && rest && !warmBusy()) || ms >= (warmBusy() ? 45000 : INTRO.maxVeilMs)) {
+    if (way ? clear || (ms >= WAY.MAX_MS && (firstStands() || ms >= WAY.MAX_MS + WAY.MORE_MS) && boxesIn(ms) && treesIn(ms) && (!warmBusy() || ms >= WAY.MAX_MS + WAY.PROGS_MS)) : enough || (inView && rest && !warmBusy()) || ms >= (warmBusy() ? 45000 : INTRO.maxVeilMs)) {
       if (VEIL_MS && !veilLast) { cardDrop(); card.last.length = 0; veilLast = ms; veilFrom = frames; timings.last = Math.round(performance.now()); return; }   // (some whole pictures first: every program used once, every ground picture on the card)
       // (the ground and the houses must have been drawn, in five whole pictures, also when the longest time is over. After 20 s more, for the ground and the houses HOUSES_MS after the longest time, one picture waits for them: waitless.force)
       const seen = !VEIL_MS || !waitless || (groundIn() && housesIn()); if (!seen && !timings.unseen) timings.unseen = Math.round(performance.now());

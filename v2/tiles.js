@@ -93,6 +93,7 @@ const smooth = (k) => k * k * (3 - 2 * k);
 // (23 Dec, only with ?opus=1) How much haze the swap passes through. All of it made a pale blue cut-out of every near building for half a second, right where the opening flight ends.
 // A third is enough to soften the change from the plain block to the model. ?fadepeak=1 = as before.
 const PEAK = PQ.get('opus') === '1' ? +(PQ.get('fadepeak') ?? .3) : 1; if (PEAK < 1) { TILES.FADE.OUT_MS = 160; TILES.FADE.IN_MS = 420; }
+const SHOW_MOST = +(PQ.get('showmost') || 260), SHOW_END = +(PQ.get('showend') || 1.5);   // (the order of a slow start: sizes in pixels)
 const LEVELS = ['far', 'lod0'];
 const MORE_DECODES = +(PQ.get('latejobs') || 16), MORE_WAIT = 6, SMALL = 50;   // (28 Dec) after the loading screen: so many blocks at once, but no new one while so many steps wait for the page. SMALL: at rest a block under so many dots comes without a fade (each picture of a fade is the whole city again)
 
@@ -398,13 +399,13 @@ export class TileStreamer {
       const [x0, z0, x1, z1] = t.bounds, high = Math.max(0, ...(t.buildings || []).map((k) => Number(this.manifest.buildings?.[k]?.top) || 0));
       if (!s.mapIds.length && high < 6) continue;   // (a court or a wall without a plain box: comes by distance, as before)
       const size = Math.max(high, Math.min(x1 - x0, z1 - z0, (t.buildings || []).length > 1 ? 18 : 30)), reach = t.localRange || s.extra + TILES.LOAD_DISTANCE_M;
-      box.min.set(x0, 0, z0); box.max.set(x1, Math.max(high, 10), z1); let most = 0, first = -1, last = -1;
+      box.min.set(x0, 0, z0); box.max.set(x1, Math.max(high, 10), z1); let most = 0, first = -1, last = -1, show = 0;
       for (const v of views) {
         const flat = Math.hypot(Math.max(x0 - v.eye.x, 0, v.eye.x - x1), Math.max(z0 - v.eye.z, 0, v.eye.z - z1)); if (flat > reach) continue;
         const big = size * px / Math.max(20, Math.hypot(flat, Math.max(0, v.eye.y - high))); if (big < least || !v.seen.intersectsBox(box)) continue;
-        if (first < 0) first = v.ms; last = v.ms; most = Math.max(most, big);
+        if (first < 0) first = v.ms; last = v.ms; most = Math.max(most, big); show = Math.max(show, Math.min(SHOW_MOST, Math.hypot(x1 - x0, z1 - z0, 1.6 * high) * px / Math.max(20, Math.hypot(flat, Math.max(0, v.eye.y - high))) * (v === views[views.length - 1] ? SHOW_END : 1)));
       }
-      if (first >= 0) { s.way = { first, last, px: most }; way.push(s); }
+      if (first >= 0) { s.way = { first, last, px: most, show }; way.push(s); }
     }
     // Once the visible flight has its buildings, spend spare worker time
     // on the destination. Never hold the loading screen for this second set.
@@ -422,6 +423,9 @@ export class TileStreamer {
       }
     }
     way.sort((a, b) => a.way.first === b.way.first ? b.way.px - a.way.px : a.way.first - b.way.first); way.forEach((s, i) => { s.way.no = i; });
+    // (1 Jan) The order for a slow start (slowWay, main.js): what the flight sees in its first four seconds stays first, then the blocks by the largest size they ever have on the screen, the last view counts
+    // more because the visitor stays there. Before, the stadium and the UT Tower stood there as plain boxes for half a minute while small far houses came first. ?bigfirst=0: as before
+    [...way].sort((a, b) => { const p = a.way.first < 4000, q = b.way.first < 4000; return p !== q ? (p ? -1 : 1) : (p ? 0 : (b.way.show || 0) - (a.way.show || 0)) || a.way.no - b.way.no; }).forEach((s, i) => { s.way.slow = i; });
     this.way = way.length ? new Set(way) : null; this.wayOn = !!way.length; this.last = 0;
   }
   looks(s, d) { const [x0, z0, x1, z1] = s.def.bounds; return Math.max(s.top, Math.min(x1 - x0, z1 - z0, (s.def.buildings || []).length > 1 ? 18 : 30)) / Math.max(20, d) * 1000; }   // (28 Dec) how large a block looks from d metres
@@ -525,7 +529,7 @@ export class TileStreamer {
     const queue = [];
     for (const s of all) for (const level of LEVELS) if (this.wanted(s, level) && !(level === 'far' ? s.far : s.full) && !s.jobs[level] && ((s.failed || {})[level] || 0) < TILES.MAX_TRIES) queue.push({ s, level });
     const flightTime = performance.now() - this.wayFrom;
-    const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) && !this.wayPast(q.s, flightTime) ? q.s.way.no : Infinity;
+    const turn = (q) => this.wayOn && q.s.way && !(q.s.full || q.s.far) && !this.wayPast(q.s, flightTime) ? (this.slowWay ? q.s.way.slow : q.s.way.no) : Infinity;
     if (LATE) for (const q of queue) { q.big = this.looks(q.s, q.s.d); q.turn = turn(q); }   // (asked once for each, not in every comparison)
     const turnOf = LATE ? (q) => q.turn : turn;
     queue.sort((a, b) => (this.wayOn && turnOf(a) !== turnOf(b) ? turnOf(a) - turnOf(b) : 0) || (b.s.inView - a.s.inView) || (!!(a.s.full || a.s.far) - !!(b.s.full || b.s.far)) || ((a.level === 'far' ? 0 : 1) - (b.level === 'far' ? 0 : 1)) || (LATE ? b.big - a.big : a.s.d - b.s.d));
