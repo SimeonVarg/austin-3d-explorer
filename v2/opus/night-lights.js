@@ -2,7 +2,7 @@
 // of the evening sky. Lines and glowing surfaces lie on the edges of the city's own models (opus/night-lights.json); one mesh, one program, one draw. ?nightlights=0 = off
 import { deckSheet } from './hours.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && isFinite(+q.get(k)) ? +q.get(k) : d);
-const ON = q.get('nightlights') !== '0', LINE = num('nline', 1), SKIN = num('nskin', 1), SKY = num('nsky', 1), MIR = num('nmir', 1);
+const ON = q.get('nightlights') !== '0', LINE = num('nline', 1), SKIN = num('nskin', 1), SKY = num('nsky', 1), MIR = num('nmir', 1), STAR = num('nstar', 6.5);
 const lin = (v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
 
 function build(THREE, d) {
@@ -50,6 +50,8 @@ export async function installNightLights({ THREE, scene, camera, renderer, night
   api.mesh = make(false); api.mirror = make(true);
   // the floodlights of a crown: what is there gets brighter and keeps its own detail (the same program; only the card's blending is another)
   if (d.floods?.length) { const f = make(false, build(THREE, { lines: [], skins: d.floods })); f.name = 'flood lights'; f.material.blendEquation = THREE.AddEquation; f.material.blendSrc = THREE.DstColorFactor; f.renderOrder = 6.9; api.flood = f; }
+  // stars: lamps so strong that one sees them as a star from every distance (the moonlight towers). The same program; it only thinks the picture is smaller, so its least width of 2 points becomes STAR points
+  if (d.stars?.length) { const f = make(false, build(THREE, { lines: d.stars, skins: [] })), full = f.onBeforeRender, own = f.material.uniforms.px; f.name = 'star lamps'; f.renderOrder = 7.1; f.onBeforeRender = (...a) => { const was = own.value; full(...a); const t = a[0].getRenderTarget(), h = t ? t.height : a[0].getDrawingBufferSize(size).y; own.value *= Math.min(1, 2 / (STAR * h / 720)); if (own.value !== was) f.material.uniformsNeedUpdate = true; }; api.stars = f; }
   // the bridges: their light lies on the deck that is really drawn (hours.js reads the height from the deck itself)
   deckSheet(scene).then((S) => { if (!S) return; const P = g.attributes.position, T = g.attributes.to; let n = 0; for (let i = g.userData.deckFrom; i < P.count; i++) for (const A of [P, T]) { const h = S.at(A.getX(i), A.getZ(i), 3); if (h && h[2] > .2) { A.setY(i, h[2] + .3); n++; } } P.needsUpdate = T.needsUpdate = true; api.decks = n; redraw(); }).catch((e) => console.warn('[night lights] bridges', e.message));
   redraw(); return api;
