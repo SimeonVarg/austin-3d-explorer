@@ -161,3 +161,12 @@ html.two-ways .desktop-hint, html.two-ways.finger .mobile-hint { display: inline
 html.two-ways .mobile-hint, html.two-ways.finger .desktop-hint { display: none; }
 /* The open finder covers the left half of the hint in such a window: then no hint. */
 @media (max-width: 1210px) { body.fd-on #controls-hint { display: none; } }
+/* H (flycam.js): only the city and the map credits */
+body.only-city > *:not(#view):not(#credits):not(#only-note):not(#veil):not(canvas):not(script) { visibility: hidden !important; pointer-events: none !important; }
+body.only-city #credits { opacity: .55; }
+/* the opening flight: the city alone, the names come when it ends (main.js openingNow) */
+#labels, #controls-hint { transition: opacity .9s ease; }
+body.opening #labels, body.opening #controls-hint { opacity: 0; }
+body.opening .v2-label { pointer-events: none !important; }
+#only-note { position: fixed; left: 50%; bottom: calc(44px + var(--safe-bottom)); transform: translateX(-50%); z-index: 20; padding: 7px 14px; border-radius: 9px; background: var(--glass); color: #f6ecdc; font-size: 13px; pointer-events: none; animation: only-note 2.6s ease both; }
+@keyframes only-note { 0%, 70% { opacity: 1 } 100% { opacity: 0 } }

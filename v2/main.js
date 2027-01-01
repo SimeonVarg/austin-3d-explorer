@@ -310,15 +310,27 @@ export const VIEW = {
   FLY_MS: 1100,
 };
 
-// ── the opening: the old app's loading screen, then the old app's opening flight (js/app.js INTRO, same poses, same timings) ──
-// Poses are MapLibre's (centre, zoom, pitch, bearing); maplite.js turns them into v2's camera with the same framing at the centre.
+// ── the opening (v3, 31 Dec 2026): the loading screen (loader3.js) shows the first picture of this flight at night; then the flight itself, in one
+// straight, calm pull back from behind the Capitol dome over the campus, with downtown in the picture all the time. Each picture of the way was looked at (opus-proof/open).
+// Poses are MapLibre's (centre, zoom, pitch, bearing); maplite.js turns them into v2's camera. A zoom means metres per pixel, so the same zoom puts the camera
+// farther away in a taller window. These zooms are for a window HIGH points high; asked for here they fit this window: the camera stands at the same place in each.
+const WAY3 = { HIGH: 730, MS: 16000, HOLD: 900, UP: 6500, DOWN: 5200, LEG1: 4500,   // stands still while the screen fades, gathers speed, holds it, slows down
+  start: { center: [-97.742116, 30.269902], zoom: 16.5359, pitch: 79.5, bearing: 198 },
+  end: { center: [-97.736501, 30.289987], zoom: 16.4478, pitch: 74, bearing: 202 } };
+const way3 = (() => {   // how much of the way lies behind the camera at a time, and its speed there
+  const { MS, HOLD, UP, DOWN } = WAY3, run = MS - HOLD - UP - DOWN, all = UP / 2 + run + DOWN / 2, f = (u) => u / 2 - Math.sin(Math.PI * u) / (2 * Math.PI);
+  return { at: (ms) => { const t = Math.max(0, Math.min(MS, ms) - HOLD); return (t < UP ? UP * f(t / UP) : t < UP + run ? UP / 2 + t - UP : all - DOWN * f((MS - HOLD - t) / DOWN)) / all; },
+    speed: (ms) => { const t = ms - HOLD; return (t < 0 ? 0 : t < UP ? (1 - Math.cos(Math.PI * t / UP)) / 2 : t < UP + run ? 1 : (1 - Math.cos(Math.PI * (MS - ms) / DOWN)) / 2) / all; } };
+})();
+const fitted = (p) => ({ ...p, zoom: p.zoom + Math.log2(Math.max(200, canvas.clientHeight) / WAY3.HIGH) });
+const between = (a, b, k) => { const m = (x, y) => x + (y - x) * k; return { center: [m(a.center[0], b.center[0]), m(a.center[1], b.center[1])], zoom: m(a.zoom, b.zoom), pitch: m(a.pitch, b.pitch), bearing: m(a.bearing, b.bearing) }; };
 export const INTRO = {
   on: params.get('intro') !== '0',
-  start: { center: [-97.7420, 30.2680], zoom: 16.2,  pitch: 78, bearing: 5 },
-  crest: { center: [-97.7404, 30.2748], zoom: 15.45, pitch: 71, bearing: 3 },
-  end:   { center: [-97.7365, 30.2900], zoom: 16.45, pitch: 74, bearing: 202 },
-  leg1Ms: 6000,      // the rise out of downtown, decelerating into the crest
-  leg2Ms: 6600,      // the run north into campus, the bank, and the long settle
+  get start() { return fitted(WAY3.start); },
+  get crest() { return fitted(between(WAY3.start, WAY3.end, way3.at(WAY3.LEG1))); },   // (a place on the way, no stop: the first part ends here, and a slow card may take the second part slower)
+  get end() { return fitted(WAY3.end); },
+  leg1Ms: WAY3.LEG1,
+  leg2Ms: WAY3.MS - WAY3.LEG1,
   restWaitMs: 1500,  // the loading screen waits this much longer, at most, for the tiles that are wanted but not in view
   minVeilMs: 2500,   // the loading screen stays at least this long, so it is seen, not flashed (v2 loads in a few seconds)
   maxVeilMs: 30000,  // and lifts by this time whatever is still loading
@@ -1590,6 +1602,7 @@ const cityReady = new Promise((resolve) => {
 // ── Blender tiles ──────────────────────────────────────────────────────
 const manifestUrl = new URL(params.get('tiles') === 'test' ? './test-tiles/manifest.json' : (params.get('manifest') || './tiles/manifest.json'), import.meta.url).href;
 let tiles = null;
+let openingNow = false;
 const introFlight = window.__intro = { flight: null };   // (the opening flight, below: its state)
 const tilesReady = (async () => {
   try {
@@ -2148,6 +2161,7 @@ requestAnimationFrame(frame);
   if (tiles) {
     // behind the loading screen the tiles load many at once (tiles.js RUSH_DECODES). Fast mode only: a phone keeps its small peak of memory
     tiles.rush = FAST && !!introFlight.flight && introFlight.flight.state === 'primed';
+    { const on = /^(primed|flying)$/.test(introFlight.flight?.state); if (on !== openingNow) { openingNow = on; document.body.classList.toggle('opening', on); } }   // (v2.css: the opening flight shows the city without names; they come when it ends or when a hand takes the camera)
     { const F = introFlight.flight; if (F && F.state === 'flying' && !map.ease?.data?.introLeg) { F.state = 'cancelled'; F.cancelledBy = 'another flight'; } }   // (a place or a home chosen in the last half second of the first leg: the second leg began and was replaced at once, the state stayed 'flying' for ever, and the loader went on waiting for blocks of the flight)
     if (tiles.wayOn && !/^(primed|flying)$/.test(introFlight.flight?.state)) tiles.wayOn = false;   // (the opening flight is over or was cut short)
     if (inFlow) {} else if (!glide || !glide.drawing() || filmPlaying) tiles.update(now);   // (glide: a tile comes and goes between two key pictures, never inside one)
@@ -2282,7 +2296,7 @@ function orbitStep() {
   camera.position.copy(controls.target).add(off); camera.lookAt(controls.target);
 }
 
-// ── the loading screen (js/loader.js, the old app's, unchanged) and the opening flight ──────────────────────
+// ── the loading screen (loader3.js) and the opening flight ──────────────────────
 // The loading card reads "the map" through these few names (loader.js readings()): the streets and plain city are in, the
 // Blender buildings in view are standing (counted per building), the light is drawn. Every number is v2's own, measured.
 const inViewTiles = () => tiles ? [...tiles.candidates()].filter((s) => s.want && s.inView) : [];
@@ -2295,16 +2309,24 @@ window.slopesApartments = {
   count: { get names() { return { length: inViewTiles().reduce((n, s) => n + (s.have ? (s.def.buildings || []).length : 0), 0) }; } },
   readyToReveal: () => true,
 };
+// The v3 loading screen (loader3.js) asks these: the blocks the flight will see, the card's programs the screen waits for, the streets and the trees. Counted, not guessed.
+window.__opening = () => {
+  const w = globalThis.__warm, L = window.__lite?.st, all = tiles?.way?.size || 0;
+  return { city: cityDone || city.buildings.length > 0, blocks: all && tiles.wayOn ? [all - tiles.wayLeft().length, all] : L && L.all ? [L.have || 0, L.all] : null,
+    programs: w && w.first ? [Math.min(w.ready, w.first), w.first] : null, trees: !!window.__v2treesReal || params.get('trees') !== 'real' };
+};
 window.CityLighting = { get stats() { return { draws: frames > 0 && !warmBusy() ? 1 : 0, failures: [] }; } };
 
-const INTRO_EASE = [(t) => 0.5 - 0.5 * Math.cos(Math.PI * t), (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)];
-// (23 Dec, with opus/flow.js) The second leg turns the camera by 160 degrees around the city. The curve above flies it at 2.5 km a second in the middle: no computer draws that well,
-// the towers and the stadium tore apart. The same way with an even speed: it gathers speed for 30 % of the time, holds it, and slows down for 30 %.
-if (flow !== null && params.get('evenleg') !== '0') { const A = .27, V = 1 / (1 - A), up = (t) => V * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)); INTRO_EASE[1] = (t) => t < A ? up(t) : t > 1 - A ? 1 - up(1 - t) : V * (t - A / 2); 
-  // The bank travels over four kilometres. Give it the larger share
-  // of the original fifteen seconds. The loader uses the same schedule.
-  if (!FILM.ON && !params.has('leg2')) INTRO.leg1Ms = 4500;
-  INTRO.leg2Ms = +(params.get('leg2') || (15000 - INTRO.leg1Ms)); }
+// The second part as one curve: it begins with the speed of the first part (from: share of this part in the whole time of it), gathers speed for the share A, holds it, slows down for the share B.
+// (so the flight has no step in its speed, also where a slow card gets more time for the second part or a nearer goal)
+function glideFrom(from, A = (WAY3.HOLD + WAY3.UP - WAY3.LEG1) / INTRO.leg2Ms, B = WAY3.DOWN / INTRO.leg2Ms) {
+  let top = 1 / (1 - A / 2 - B / 2), p0 = 0;
+  const area = () => A / 2 + A * Math.sin(p0) / (2 * (Math.PI - p0));
+  for (let i = 0; i < 40; i++) { p0 = from < top ? Math.acos(1 - 2 * from / top) : Math.PI * .999; top = from < top ? 1 / (area() + 1 - A - B / 2) : Math.max(.2, (1 - A * from / 2) / (1 - A / 2 - B / 2)); }
+  const fast = from >= top, w = (Math.PI - p0) / A, up = (t) => fast ? from * t + (top - from) * (t / 2 - A / (2 * Math.PI) * Math.sin(Math.PI * t / A)) : top * (t / 2 - (Math.sin(p0 + w * t) - Math.sin(p0)) / (2 * w)), sum = up(A) + top * (1 - A - B / 2);
+  return (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < A ? up(t) : t < 1 - B ? up(A) + top * (t - A) : sum - top * ((1 - t) / 2 - B / (2 * Math.PI) * Math.sin(Math.PI * (1 - t) / B))) / sum;
+}
+const PART1 = way3.at(WAY3.LEG1), INTRO_EASE = [(t) => way3.at(t * WAY3.LEG1) / PART1, glideFrom(way3.speed(WAY3.LEG1) * INTRO.leg2Ms / (1 - PART1))];
 // where a flight of the page will be at that time (for the next drawn picture)
 if (flow !== null && params.get('flowahead') !== '0') {
   const target = new THREE.Vector3(), orient = new THREE.Matrix4()
@@ -2318,7 +2340,7 @@ if (flow !== null && params.get('flowahead') !== '0') {
   }
 }
 
-const bankRise = flow && !FILM.ON ? 16 : 0;
+const bankRise = 0;   // (the old way climbed in its turn)
 function introPoseAt() {
   const w = (d) => ((d % 360) + 540) % 360 - 180, ll = (c) => ({ lng: c[0], lat: c[1] }), keep = map.pose();
   map.setPose(INTRO.start); const f1 = map.pose();
@@ -2330,7 +2352,7 @@ function introPoseAt() {
   return (ms) => { let L = legs[0], k = ms / L.ms; if (ms > L.ms) { L = legs[1]; k = Math.min(1, (ms - legs[0].ms) / L.ms); }
     return easePose(L, L.ease(Math.max(0, k))); };
 }
-const SLOW_LEG = { FIRST_MS: 11000, FLIGHT_MS: 23000, LEAST_MS: 7000, QUICK: 1.5, GOALS: [1, .75, .54, .25] };   // the opening flight on a slow card: its first leg takes this long at most, the whole flight this long, the second leg at least this long, and it may go this much quicker than the card would like. GOALS: how far along the second leg it may come to rest, each one looked at: 1 = the old end; .75 = the stadium in front on the left, the campus in the middle, downtown behind; .54 = the stadium in front, the campus behind it; .25 = the campus in the middle, the highway on the right
+const SLOW_LEG = { FIRST_MS: 11000, FLIGHT_MS: 23000, LEAST_MS: 7000, QUICK: 1.5, GOALS: [1, .75, .54, .25] };   // the opening flight on a slow card: its first leg takes this long at most, the whole flight this long, the second leg at least this long, and it may go this much quicker than the card would like. GOALS: how far along the second leg it may come to rest: the new way shows the skyline over the campus at each place of it
 function primeIntro() {
   const F = introFlight.flight = { state: 'primed', leg: 0, cancelledBy: null };
   map.jumpTo(INTRO.start);
@@ -2338,7 +2360,7 @@ function primeIntro() {
   controls.addEventListener('start', () => cancel('input'));
   const leg = (n) => {
     F.leg = n;
-    if (n === 1) map.easeTo({ ...INTRO.crest, duration: INTRO.leg1Ms, essential: true, easing: INTRO_EASE[0] }, { introLeg: 1 });
+    if (n === 1) map.easeTo({ ...(F.crest = INTRO.crest), duration: INTRO.leg1Ms, essential: true, easing: INTRO_EASE[0] }, { introLeg: 1 });
     else {   // (a slow card, by its measured pictures: opus/flow.js way(). It gets more time for the way. Where the flight would take longer than FLIGHT_MS, its goal is nearer: the same way, but it comes to rest earlier on it. Never a jump: 24 Dec)
       const way = flow?.way?.() ?? 1; let to = INTRO.end, ms = INTRO.leg2Ms * way, part = 1;
       if (way > 1) {
@@ -2347,12 +2369,13 @@ function primeIntro() {
         if (part < 1) { const a = map.pose(), b = INTRO.end, m = (x, y) => x + (y - x) * part, turn = ((b.bearing - a.bearing) % 360 + 540) % 360 - 180; to = { center: [m(a.center.lng, b.center[0]), m(a.center.lat, b.center[1])], zoom: m(a.zoom, b.zoom), pitch: m(a.pitch, b.pitch), bearing: a.bearing + turn * part }; }
       }
       F.goal = to; F.part = part; F.legMs = ms; F.wayAt = way;
-      map.easeTo({ ...to, duration: ms, essential: true, easing: INTRO_EASE[1] }, { introLeg: 2, part, rise: bankRise * part });
+      const from = way3.speed(WAY3.LEG1) * INTRO.leg1Ms / (F.firstMs || INTRO.leg1Ms) * ms / ((1 - PART1) * part);   // (the speed it has now, in parts of this leg)
+      map.easeTo({ ...to, duration: ms, essential: true, easing: way > 1 ? glideFrom(from) : INTRO_EASE[1] }, { introLeg: 2, part, rise: bankRise * part });
     }
   };
   map.on('moveend', (e) => {
     if (F.state !== 'flying' || e.introLeg !== F.leg) return;
-    const p = map.pose(), want = F.leg === 1 ? INTRO.crest : F.goal;
+    const p = map.pose(), want = F.leg === 1 ? F.crest : F.goal;
     if (Math.abs(p.zoom - want.zoom) > 1e-3) { F.state = 'cancelled'; F.cancelledBy = 'camera moved'; return; }
     if (F.leg === 1) leg(2); else F.state = 'done';
   });
@@ -2570,12 +2593,17 @@ function showCard(it) {
   if (w) w.onclick = () => { labels.close(); window.finderOpen?.(); setTimeout(() => { if (window.finderState?.()?.mode === 'bus') document.querySelector('.fd-mode[data-mode="either"]')?.click(); window.finderSelect?.(it.home.id); }, 50); };
 }
 // a click (not a drag) on the city picks the building under it
-let downAt = null;
+let downAt = null, oneClick = 0, lastClick = 0, lastFree = false;
+// (a double click flies there, flycam.js. On a busy page its second click can come after the 240 ms: then the card that the first one opened closes again)
+canvas.addEventListener('dblclick', () => { if (params.get('newkeys') === '0') return; clearTimeout(oneClick); if (lastFree && !cardEl.hidden) labels.close(); });
 canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: e.timeStamp }; });   // (the time of the finger: on a busy page this line runs late)
 canvas.addEventListener('pointerup', (e) => {
   if (!downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y), ms = e.timeStamp - downAt.t; downAt = null;
-  if (moved < 6 && ms < 500) labels.pick(e.clientX, e.clientY, true);   // (true: without a stop of the page, opus/pick.js)
+  if (moved >= 6 || ms >= 500 || e.button === 2) return;
+  clearTimeout(oneClick); if (e.pointerType !== 'mouse' || params.get('newkeys') === '0') { labels.pick(e.clientX, e.clientY, true); return; }   // (true: without a stop of the page, opus/pick.js)
+  if (e.timeStamp - lastClick < 400) { lastClick = 0; return; } lastClick = e.timeStamp;   // (the second click of a double click)
+  lastFree = cardEl.hidden; oneClick = setTimeout(() => labels.pick(e.clientX, e.clientY, true), 240);
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !cardEl.hidden) labels.close(); });
 // (24 Dec) flycam.js takes the pointer for itself, so a click on the city left the last button (Bus in the finder) in use, and the finder kept W for itself: the city could not be flown any more

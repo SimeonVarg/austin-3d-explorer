@@ -49,7 +49,9 @@
   <!-- the old app's stylesheets, unchanged: the loading screen, the schedule importer, the finder, the Explore menu.
        v2.css comes last and holds v2's own chrome. -->
   <link rel="stylesheet" href="../style.css">
-  <link rel="stylesheet" href="./loader.css">
+  <link rel="preload" as="image" href="./opus/open/wide-dark.webp" media="(min-aspect-ratio: 9/10)" fetchpriority="high">
+  <link rel="preload" as="image" href="./opus/open/tall-dark.webp" media="(max-aspect-ratio: 899/1000)" fetchpriority="high">
+  <link rel="stylesheet" href="./loader3.css">
   <link rel="stylesheet" href="../finder.css">
   <link rel="stylesheet" href="../explore.css">
   <link rel="stylesheet" href="./v2.css">
@@ -61,13 +63,9 @@
   </script>
 </head>
 <body>
-  <!-- the first paint, until js/loader.js replaces it with the loading screen (the old app's, unchanged) -->
-  <div id="veil" aria-hidden="true">
-    <div id="veil-mark">
-      <svg viewBox="0 0 32 32" width="46" height="46" aria-hidden="true"><rect x="5" y="15" width="7" height="12" fill="#c9a06a"/><rect x="13" y="6" width="7" height="21" fill="#f5a623"/><rect x="21" y="12" width="6" height="15" fill="#b5522e"/></svg>
-      <div id="veil-title">Austin 3D Explorer</div>
-    </div>
-  </div>
+  <!-- the first paint: the dark night picture; loader3.js puts the loading screen on it -->
+  <div id="veil" aria-hidden="true"></div>
+  <script src="./loader3.js"></script>
   <canvas id="view"></canvas>
   <div id="markers" aria-hidden="false"></div>
 
@@ -96,7 +94,7 @@
   <!-- the old app's controls (v2/flycam.js): the hint, and on touch screens the joystick (BOOST is added by flycam.js).
        The look is the old app's own (../style.css #controls-hint, #joystick-zone). -->
   <div id="controls-hint">
-    <span class="desktop-hint">WASD move &nbsp;|&nbsp; drag to look &nbsp;|&nbsp; Q/E or wheel for altitude &nbsp;|&nbsp; Shift boost &nbsp;|&nbsp; R reset</span>
+    <span class="desktop-hint">WASD move &nbsp;|&nbsp; drag to look &nbsp;|&nbsp; double-click to fly there &nbsp;|&nbsp; right-drag to circle &nbsp;|&nbsp; Q/E or wheel for altitude &nbsp;|&nbsp; Shift boost &nbsp;|&nbsp; H hide buttons &nbsp;|&nbsp; R reset</span>
     <span class="mobile-hint">Joystick to move &nbsp;|&nbsp; BOOST to sprint &nbsp;|&nbsp; swipe to look &nbsp;|&nbsp; two fingers for altitude</span>
   </div>
   <div id="joystick-zone">
@@ -108,8 +106,6 @@
   <script>/* the copy on GitHub Pages has no /v1/ */ if (/\.github\.io$/.test(location.hostname)) document.getElementById("old-map").href = "../";</script>
   <noscript>This 3D map needs JavaScript and WebGL 2.</noscript>
 
-  <!-- the loading screen: the old app's own file, driven by v2's real load (main.js, "loading screen") -->
-  <script src="../js/loader.js"></script>
   <!-- the Explore menu (landmark arrivals): the old app's, through maplite.js -->
   <script src="../js/explore.js" defer></script>
   <!-- not run: js/finder.js finds the schedule importer's address from this tag, and loads it itself only when asked -->

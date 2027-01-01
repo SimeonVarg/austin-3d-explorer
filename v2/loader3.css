@@ -1,0 +1,47 @@
+/* The v3 loading screen (loader3.js). The picture is the first view of the flight: it is as high as the window, like the city behind it. */
+#veil { background: #0b1119; display: block; overflow: hidden; }
+#veil.v3 { pointer-events: auto; color: #f6ecdc; }
+#veil.v3.lift { pointer-events: none; }
+#veil > img, #open3 .o3-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; user-select: none; }
+#open3, #open3 .o3-pic, #open3 .o3-shade { position: absolute; inset: 0; }
+#open3 .o3-pic img[data-n] { opacity: 0; transition: opacity 2.4s ease; will-change: opacity; }
+#open3 .o3-pic img.on { opacity: 1; }
+#open3 .o3-red { animation: o3-red 3s step-end infinite; }   /* the red lamps on the towers. Steps: between them the card has nothing to draw */
+@keyframes o3-red { 0% { opacity: 1 } 50% { opacity: .7 } 53% { opacity: .35 } 56% { opacity: .1 } 90% { opacity: .35 } 93% { opacity: .7 } 97% { opacity: 1 } }
+#open3 .o3-shade { background: linear-gradient(to top, rgba(6, 9, 14, .92) 0, rgba(6, 9, 14, .68) 11%, rgba(6, 9, 14, .14) 22%, transparent 32%), radial-gradient(ellipse 50% 58% at 4% 74%, rgba(6, 9, 14, .84) 0, rgba(6, 9, 14, .6) 52%, transparent 100%); }   /* dark under the words only: the dome in the middle stays free */
+@media (max-aspect-ratio: 9/10) { #open3 .o3-shade { background: linear-gradient(to top, rgba(6, 9, 14, .94) 0, rgba(6, 9, 14, .78) 26%, rgba(6, 9, 14, .2) 50%, transparent 64%); } }
+#open3 { font-size: clamp(14px, 1.9vh, 18px); line-height: 1.45; text-shadow: 0 1px 10px rgba(0, 0, 0, .55); }
+#open3 p, #open3 h1, #open3 ul { margin: 0; padding: 0; }
+#open3 .o3-text { position: absolute; left: clamp(20px, 4.2vw, 76px); right: clamp(20px, 4.2vw, 76px); bottom: clamp(168px, 25vh, 250px); max-width: min(60rem, 88vw); }
+#open3 .o3-brand { font-size: .82em; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: #f5b04a; }
+#open3 h1 { margin: .22em 0 .3em; font-size: clamp(30px, 6.1vh, 62px); line-height: 1.06; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; }
+#open3 h1 span { display: inline-block; }
+#open3 .o3-sub { font-size: 1.08em; color: #e7dccb; max-width: 36em; }
+#open3 .o3-foot { position: absolute; left: clamp(20px, 4.2vw, 76px); right: clamp(20px, 4.2vw, 76px); bottom: calc(clamp(18px, 3.4vh, 34px) + env(safe-area-inset-bottom, 0px)); }
+#open3 .o3-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+#open3 .o3-left { display: flex; flex-wrap: wrap; gap: .1em 1em; padding-bottom: .5em; font-variant-numeric: tabular-nums; }
+#open3 #o3-stage { font-weight: 600; }
+#open3 #o3-joke { color: #cdbfa9; }
+#open3 .o3-big { font-size: clamp(44px, 8.6vh, 88px); line-height: .95; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#open3 .o3-big i { font-size: .42em; font-style: normal; font-weight: 500; letter-spacing: 0; margin-left: .12em; color: #f5b04a; vertical-align: .72em; }
+#open3 .o3-rail { height: 3px; margin-top: 10px; border-radius: 2px; background: rgba(246, 236, 220, .2); overflow: hidden; }
+#open3 .o3-rail i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(to right, #c96a14, #ffc46b); transform: scaleX(0); transform-origin: 0 50%; transition: transform .9s cubic-bezier(.2, .7, .2, 1); will-change: transform; }
+#open3 .o3-low { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 28px; margin-top: 13px; font-size: .84em; color: #cdbfa9; }
+#open3 .o3-keys { display: flex; flex-wrap: wrap; gap: .35em 1.25em; list-style: none; }
+#open3 .o3-keys li { white-space: nowrap; }
+#open3 kbd { font: inherit; font-weight: 600; color: #f6ecdc; }
+#open3 .o3-credit { white-space: nowrap; }
+/* the last step: the words go first, so that only the picture melts into the city */
+#open3 .o3-text, #open3 .o3-foot, #open3 .o3-shade { transition: opacity .45s ease; }
+#veil.lift #open3 .o3-text, #veil.lift #open3 .o3-foot, #veil.lift #open3 .o3-shade { opacity: 0; }
+#open3.failed .o3-row, #open3.failed .o3-rail, #open3.failed .o3-keys { display: none; }
+#open3 .o3-retry { margin-top: 18px; padding: .6em 1.3em; border: 0; border-radius: 8px; font: inherit; font-weight: 600; color: #1a1208; background: #f5b04a; cursor: pointer; }
+#open3 .o3-retry:focus-visible { outline: 3px solid #f6ecdc; outline-offset: 3px; }
+#open3.tall .o3-text { bottom: clamp(190px, 27vh, 260px); }
+#open3.tall h1 { font-size: clamp(30px, 9.6vw, 46px); }
+#open3.tall .o3-low { flex-direction: column; }
+#open3.tall .o3-joke { flex-basis: 100%; }
+@media (max-height: 460px) {   /* a phone on its side */
+  #open3 .o3-text { bottom: 118px; } #open3 h1 { font-size: 28px; } #open3 .o3-big { font-size: 38px; } #open3 .o3-low .o3-keys { display: none; } #open3 .o3-sub { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #open3 .o3-pic img[data-n], #open3 .o3-rail i { transition: none; } #open3 .o3-red { animation: none; } }
