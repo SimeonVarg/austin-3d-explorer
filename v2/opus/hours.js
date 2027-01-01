@@ -559,14 +559,15 @@ export function hourGlow(THREE) {
 // top. [x, z, radius, from height, to height, light r g b, how far down the light still reaches (share)]. Middles measured on the new models (lead, Dec 22 19:59)
 export const FLOODS = [
   [-4.5, -26.8, 17, 23, 100, 1.00, .87, .66, .50],
-  [-98.6, 1262, 24, 34, 95, 1.00, .84, .62, .55],
+  [-98.6, 1262, 24, 34, 95, 1.46, 1.85, 2.24, 1.25],
   [-337.2, 2184.3, 39, 118, 162, .92, .95, 1.00, .25],
 ];
+// The Capitol is lit bright white in every night photograph, the ring of columns under the dome strongest. Its stone is pink, so the light here has more blue than red (Jan 1; it was 1.00 .84 .62 and came out orange)
 // Walls lit from the ground: the stone of the Capitol glows from the lawn to the cornice, the roofs stay dark (night photographs of 2009-2025 on Wikimedia Commons).
 // x, z, turn of the building in degrees, half length, half width, from height, to height, colour
 export const WALLS = [
-  [-98.6, 1260.5, 18, 89, 31, 1.2, 33, 1.00, .84, .62],
-  [-98.6, 1260.5, 18, 27, 54, 1.2, 40, 1.00, .84, .62],
+  [-98.6, 1260.5, 18, 89, 31, 1.2, 33, 1.12, 1.42, 1.72],
+  [-98.6, 1260.5, 18, 27, 54, 1.2, 40, 1.12, 1.42, 1.72],
 ];
 // The stadium on a game night: a light of its own, only in the programs of this model (ownLight; ?hstadium=0)
 const OWN = { glsl: '', IDS: /^(shape_)?dkr-memorial-stadium$/ };
