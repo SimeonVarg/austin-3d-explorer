@@ -2,7 +2,7 @@
 // of the evening sky. Lines and glowing surfaces lie on the edges of the city's own models (opus/night-lights.json); one mesh, one program, one draw. ?nightlights=0 = off
 import { deckSheet } from './hours.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && isFinite(+q.get(k)) ? +q.get(k) : d);
-const ON = q.get('nightlights') !== '0', LINE = num('nline', 1), SKIN = num('nskin', 1), SKY = num('nsky', 1), MIR = num('nmir', 1), STAR = num('nstar', 6.5);
+const ON = q.get('nightlights') !== '0', LINE = num('nline', 1), SKIN = num('nskin', 1), SKY = num('nsky', 1), MIR = num('nmir', 1), STAR = num('nstar', 3.5);
 const lin = (v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
 
 function build(THREE, d) {
