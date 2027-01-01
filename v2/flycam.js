@@ -5,6 +5,7 @@
 //   Desktop  WASD / arrow keys move along the ground (relative to where you look), Shift = boost x2.5,
 //            drag (any mouse button) = look (turn and tilt the camera about the eye, not about a target),
 //            the wheel, Q / E (or Page Up / Page Down) = altitude (multiplicative), R = back to the home view.
+//            (v3) double click = fly there, right button or Ctrl + drag = circle round that place, H = only the city.
 //   Phone    the joystick (bottom left) moves, BOOST (bottom right) latches the x2.5 boost, one finger looks,
 //            two fingers pinch (spread = down) or drag up / down for altitude, double-tap-and-drag = altitude with one thumb.
 //   Both     (a laptop with a touch screen) it is a computer: the joystick and BOOST come with the first finger on the screen, and go
@@ -24,6 +25,10 @@
 //     courts and the DKR bowl surface of v1 have no v2 data yet, so the stadium is a solid to the camera.
 // Every value is in FLY (rule 11: one line to overrule).
 import * as THREE from 'three';
+// Added for v3 (31 Dec 2026), nothing of v1 taken away: a double click flies to that place; the right mouse button (or Ctrl) and a drag
+// circle round the place under the cursor; a turn of the mouse runs out softly; a boost that is held gets faster; H hides everything on
+// the screen but the city. ?newkeys=0 = without them.
+const MORE = typeof location === 'undefined' || !/[?&]newkeys=0/.test(location.search);
 
 export const FLY = {
   // ── limits (controls.js 119, 142-143) ──
@@ -65,6 +70,11 @@ export const FLY = {
   // last touch; a pause longer than the second number starts the count again (one bump of the mouse does not take them away)
   FINGER_GONE_MS: 2500, FINGER_PAUSE_MS: 5000,
   HOME_MS: 900,                         // R eases home over this
+  // ── v3 (MORE): double click = there, at GO_NEAR..GO_FAR m from the place or GO_SHARE of the way; circle; the glide of a turn; a long boost
+  GO_SHARE: 0.34, GO_NEAR: 45, GO_FAR: 620, GO_MS: [900, 2200], GO_PITCH: [48, 80], GO_LOOK_MS: 260,
+  ORBIT_YAW: 0.28, ORBIT_PITCH: 0.16, ORBIT_MAX_M: 1500,
+  GLIDE_TAU: 0.15, GLIDE_MAX: 160, GLIDE_END: 1.2, GLIDE_FRESH_MS: 60,
+  SPRINT_LONG: 4.2, SPRINT_WAIT: 1.0, SPRINT_RAMP: 2.5, SPRINT_ALT: [40, 120],
   // the near plane follows the eye down (v2: a 1.7 m eye 1 m from a wall must not clip it): alt x NEAR_PER_M, within NEAR_M
   NEAR_PER_M: 0.25, NEAR_M: [0.25, 1.5],
   // the point the shadow box and the map's "centre" use is on the ground along the view, but no further than this pitch's lead
@@ -267,6 +277,7 @@ export class FlyControls extends THREE.EventDispatcher {
     this.eye = { x: 0, z: 0 }; this.alt = 0; this.altUser = 0; this.altFloor = 0;
     this.vel = { e: 0, n: 0 }; this.bearing = 0; this.pitch = 60;
     this.pendingYaw = 0; this.pendingPitch = 0; this.wheelLogAcc = 0; this.touchLogAcc = 0;
+    this.glideYaw = this.glidePitch = this.orbYaw = this.orbPitch = this.turnYaw = this.turnPitch = this.fastFor = 0; this.orbit = this.trip = null;
     this.lastTs = null; this.wasDriving = false; this.simTime = 0; this.inputLatch = false;
     this.keys = Object.create(null); this.sprintHeld = false; this.ctrlHeld = false; this.boostOn = false;
     this.downAt = Object.create(null); this.heldMs = Object.create(null); this.lastRaw = 0;   // how long each key was down since the last picture
@@ -383,21 +394,24 @@ export class FlyControls extends THREE.EventDispatcher {
     // a key is down or not; in a long picture it counts for the share of the time it was down (a tap between two pictures is not lost)
     const long = dtRaw > FLY.DT_STEP;
     const k = (c) => long ? clamp(((this.heldMs[c] || 0) + (this.keys[c] ? ts - this.downAt[c] : 0)) / (dtRaw * 1000), 0, 1) : this.keys[c] ? 1 : 0;
-    const sprint = (this.sprintHeld || this.boostOn) ? FLY.SPRINT : 1;
     let fwd = 0, strafe = 0;
     fwd += Math.max(k('KeyW'), k('ArrowUp')) - Math.max(k('KeyS'), k('ArrowDown'));
     strafe += Math.max(k('KeyD'), k('ArrowRight')) - Math.max(k('KeyA'), k('ArrowLeft'));
     fwd += this.joyFwd; strafe += this.joyStrafe;
     const vertKey = Math.max(k('KeyQ'), k('PageUp')) - Math.max(k('KeyE'), k('PageDown'));
     for (const c of MOVE_CODES) { this.heldMs[c] = 0; if (this.keys[c]) this.downAt[c] = ts; }
+    // (v3: who holds the boost and flies on, high above the streets, gets faster: 2.5x, and after a second it climbs to 4.2x)
+    const fast = this.sprintHeld || this.boostOn;
+    this.fastFor = fast && (fwd || strafe) ? (this.fastFor || 0) + dtAll : 0;
+    const sprint = !fast ? 1 : !MORE ? FLY.SPRINT : FLY.SPRINT + (FLY.SPRINT_LONG - FLY.SPRINT) * clamp((this.fastFor - FLY.SPRINT_WAIT) / FLY.SPRINT_RAMP, 0, 1) * clamp((this.alt - FLY.SPRINT_ALT[0]) / (FLY.SPRINT_ALT[1] - FLY.SPRINT_ALT[0]), 0, 1);
 
     // arbitration: while nobody flies, write nothing and read the camera (controls.js 1578-1639)
     const latched = this.inputLatch; this.inputLatch = false;
     const inputActive = latched || fwd !== 0 || strafe !== 0 || vertKey !== 0 || this.joyId !== null ||
       this.lookId !== null || this.tapDragId !== null || this.pointers.size >= 2 ||
-      this.pendingYaw !== 0 || this.pendingPitch !== 0 || this.wheelLogAcc !== 0 || this.touchLogAcc !== 0;
+      this.pendingYaw !== 0 || this.pendingPitch !== 0 || this.wheelLogAcc !== 0 || this.touchLogAcc !== 0 || this.orbYaw !== 0 || this.orbPitch !== 0;
     const resolvedAlt = clamp(Math.max(this.altUser, this.altFloor), FLY.ALT_MIN, FLY.ALT_MAX);
-    const realDrive = inputActive || Math.hypot(this.vel.e, this.vel.n) > FLY.V_EPS || (this.wasDriving && Math.abs(this.alt - resolvedAlt) > 0.05);
+    const realDrive = inputActive || !!this.trip || this.glideYaw !== 0 || this.glidePitch !== 0 || Math.hypot(this.vel.e, this.vel.n) > FLY.V_EPS || (this.wasDriving && Math.abs(this.alt - resolvedAlt) > 0.05);
     const driving = realDrive || this.fxLive;
     const easing = this.opts.isEasing ? this.opts.isEasing() : false;
     if (!driving) {
@@ -413,10 +427,17 @@ export class FlyControls extends THREE.EventDispatcher {
       // only decaying effects held the camera and something else started moving it: let go at once
       this.resetEffectsHard(); this.wasDriving = false; this.dispatchEvent({ type: 'end' }); return false;
     }
-    if (inputActive) this.lastRealInputT = this.simTime;
+    if (inputActive) { this.lastRealInputT = this.simTime; this.trip = null; }
+    if (this.trip) { this.tripStep(dtAll); this.write(); return true; }
 
     // ── look
     let appliedYaw = 0;
+    if (this.glideYaw || this.glidePitch) {                      // (a turn of the mouse that was let go: it runs out)
+      const g = Math.exp(-dtAll / FLY.GLIDE_TAU), way = FLY.GLIDE_TAU * (1 - g);
+      this.pendingYaw += this.glideYaw * way; this.pendingPitch += this.glidePitch * way; this.glideYaw *= g; this.glidePitch *= g;
+      if (Math.hypot(this.glideYaw, this.glidePitch) < FLY.GLIDE_END) this.glideYaw = this.glidePitch = 0;
+    }
+    if (this.orbYaw || this.orbPitch) this.circle();
     if (this.pendingYaw) { appliedYaw = -this.pendingYaw; this.bearing = wrap360(this.bearing - this.pendingYaw); this.pendingYaw = 0; }
     if (this.pendingPitch) { this.pitch = clamp(this.pitch + this.pendingPitch, FLY.PITCH_MIN, FLY.PITCH_MAX); this.lastPitchInputT = this.simTime; this.pendingPitch = 0; }
 
@@ -535,6 +556,67 @@ export class FlyControls extends THREE.EventDispatcher {
     return true;
   }
 
+  // ── v3: the place under the cursor, the circle round it, the flight to it ──
+  // where the line of sight through that point of the page meets a roof, a wall or the ground: { x, y, z, far, top } (top = the roof there, 0 = ground), or null = sky
+  hitAt(cx, cy) {
+    const box = this.canvas.getBoundingClientRect(), R = this.caster ||= new THREE.Raycaster();
+    R.setFromCamera(new THREE.Vector2((cx - box.left) / box.width * 2 - 1, 1 - (cy - box.top) / box.height * 2), this.camera);
+    const o = R.ray.origin, d = R.ray.direction, end = d.y < -1e-3 ? Math.min(o.y / -d.y, 8000) : d.y < .3 ? 3000 : 0;
+    const roofAt = (t) => this.field.ready ? this.field.heightIn(o.x + d.x * t, o.z + d.z * t, .6) : 0;
+    for (let t = 3, last = 0; t < end; last = t, t += clamp(t * .015, 2.5, 22)) {
+      const h = roofAt(t);
+      if (!h || o.y + d.y * t > h) continue;
+      let a = last, b = t; for (let i = 0; i < 6; i++) { const m = (a + b) / 2, k = roofAt(m); if (k && o.y + d.y * m <= k) b = m; else a = m; }
+      return { x: o.x + d.x * b, y: o.y + d.y * b, z: o.z + d.z * b, far: b, top: h };
+    }
+    return d.y < -1e-3 && end < 8000 ? { x: o.x + d.x * end, y: 0, z: o.z + d.z * end, far: end, top: 0 } : null;
+  }
+  // the eye and the view turn together round this.orbit: that place keeps its point of the screen
+  circle() {
+    const P = this.orbit, yaw = this.orbYaw, tilt = this.orbPitch; this.orbYaw = this.orbPitch = 0;
+    if (!P) return;
+    const pitch = clamp(this.pitch + tilt, FLY.PITCH_MIN, FLY.PITCH_MAX), t = (pitch - this.pitch) * D2R, b0 = this.bearing * D2R;
+    let x = this.eye.x - P.x, y = this.alt - P.y, z = this.eye.z - P.z;
+    // the tilt: about the camera's own right-hand axis (cos b, 0, sin b). More pitch = the view rises and the eye goes down
+    const rx = Math.cos(b0), rz = Math.sin(b0), side = x * rx + z * rz, fx = Math.sin(b0), fz = -Math.cos(b0), deep = x * fx + z * fz;
+    const c = Math.cos(t), s = Math.sin(t), deep1 = deep * c - y * s, y1 = y * c + deep * s;
+    x = rx * side + fx * deep1; z = rz * side + fz * deep1; y = y1;
+    const a = -yaw * D2R, ca = Math.cos(a), sa = Math.sin(a), x1 = x * ca - z * sa, z1 = x * sa + z * ca;   // (+a = clockwise seen from above, like the bearing)
+    const ex = P.x + x1, ez = P.z + z1, alt = Math.max(P.y + y, FLY.ALT_MIN), roof = this.heightIn(ex, ez);
+    if (alt > FLY.ALT_MAX || (roof > 0 && roof + FLY.SKIN > alt)) return;   // (a house is in the way: the circle waits there)
+    this.eye.x = ex; this.eye.z = ez; this.alt = this.altUser = alt; this.pitch = pitch; this.bearing = wrap360(this.bearing - yaw);
+    this.lastPitchInputT = this.simTime;
+  }
+  // a double click: fly to that place, looking the same way, and stop in front of it (again = closer). Any touch of the keys or the mouse ends the trip
+  goThere(cx, cy) {
+    const P = this.hitAt(cx, cy); if (!P) return false;
+    const far = clamp(P.far * FLY.GO_SHARE, Math.max(FLY.GO_NEAR, P.top * .9), Math.max(FLY.GO_FAR, P.top * .9)), pitch = clamp(this.pitch, FLY.GO_PITCH[0], FLY.GO_PITCH[1]), p = pitch * D2R, b = this.bearing * D2R;
+    const mid = P.top ? Math.min(P.y, P.top * .7) : 0, x = P.x - Math.sin(b) * Math.sin(p) * far, z = P.z + Math.cos(b) * Math.sin(p) * far, end = { x, z, alt: mid + Math.cos(p) * far, pitch }, roof = this.heightIn(x, z, FLY.R_CAM);
+    if (roof) end.alt = Math.max(end.alt, roof + FLY.SKIN_V + 6);
+    end.alt = clamp(end.alt, FLY.ALT_MIN + 2, FLY.ALT_MAX);
+    const from = { x: this.eye.x, z: this.eye.z, alt: this.alt, pitch: this.pitch }; let hump = 0;
+    for (let i = 1; i < 24; i++) {   // (houses on the way: the path goes over them in one arc)
+      const u = i / 24, h = this.heightIn(lerp(from.x, x, u), lerp(from.z, z, u)), need = h + FLY.SKIN_V - lerp(from.alt, end.alt, u);
+      if (h > 0 && need > 0) hump = Math.max(hump, need / (4 * u * (1 - u)));
+    }
+    this.clearInputs();
+    this.trip = { from, end, hump: Math.min(hump, 160), t: 0, ms: clamp(500 + Math.hypot(x - from.x, z - from.z) * 1.6, FLY.GO_MS[0], FLY.GO_MS[1]) };
+    return true;
+  }
+  // H: everything on the screen goes but the city and the map credits (v2.css body.only-city)
+  onlyCity(on) {
+    if (on === document.body.classList.contains('only-city')) return;
+    document.body.classList.toggle('only-city', on); document.getElementById('only-note')?.remove();
+    if (on) { const n = document.createElement('div'); n.id = 'only-note'; n.textContent = 'Press H to bring the buttons back'; document.body.append(n); setTimeout(() => n.remove(), 2600); }
+  }
+  tripStep(dt) {
+    const q = this.trip, a = q.from, b = q.end; q.t += dt * 1000;
+    const k = Math.min(1, q.t / q.ms), u = k * k * (3 - 2 * k);
+    this.eye.x = lerp(a.x, b.x, u); this.eye.z = lerp(a.z, b.z, u); this.pitch = lerp(a.pitch, b.pitch, u);
+    this.alt = this.altUser = lerp(a.alt, b.alt, u) + q.hump * 4 * u * (1 - u); this.altFloor = 0; this.vel.e = this.vel.n = 0;
+    if (k >= 1) this.trip = null;
+  }
+
   // ── input ──
   markFlying() {
     const now = performance.now();
@@ -557,6 +639,7 @@ export class FlyControls extends THREE.EventDispatcher {
     if (this.opts.joystick?.knob) this.opts.joystick.knob.style.transform = '';
     this.pointers.clear(); this.lookId = null; this.tapDragId = null; this.pinchDist = null;
     this.pendingYaw = this.pendingPitch = this.wheelLogAcc = this.touchLogAcc = 0;
+    this.glideYaw = this.glidePitch = this.orbYaw = this.orbPitch = this.turnYaw = this.turnPitch = 0; this.orbit = null; this.trip = null;
     this.inputLatch = false; this.vel.e = 0; this.vel.n = 0; this.lastTs = null;
     this.resetEffectsHard(); this.syncInputActive();
     this.canvas.style.cursor = 'crosshair';
@@ -589,6 +672,8 @@ export class FlyControls extends THREE.EventDispatcher {
       const now = performance.now();
       if (touchy(e) && now - this.lastTapAt < FLY.TAP_MS && Math.hypot(e.clientX - this.lastTapX, e.clientY - this.lastTapY) < FLY.TAP_PX) { this.tapDragId = e.pointerId; this.lookId = null; }
       else this.lookId = e.pointerId;
+      this.glideYaw = this.glidePitch = this.turnYaw = this.turnPitch = 0; this.orbit = null;
+      if (MORE && !touchy(e) && (e.button === 2 || e.ctrlKey)) { const P = this.hitAt(e.clientX, e.clientY); if (P && P.far < FLY.ORBIT_MAX_M) this.orbit = P; }
       this.lastTapAt = now; this.lastTapX = e.clientX; this.lastTapY = e.clientY;
       cv.style.cursor = 'grabbing';
       this.markFlying();
@@ -605,16 +690,25 @@ export class FlyControls extends THREE.EventDispatcher {
       if (e.pointerId === this.tapDragId) { this.touchLogAcc += -dy * FLY.TAPDRAG_GAIN; this.markFlying(); return; }
       if (e.pointerId !== this.lookId) return;
       const touch = touchy(e);
+      if (this.orbit) { this.orbYaw += (e.movementX ?? dx) * FLY.ORBIT_YAW; this.orbPitch += -(e.movementY ?? dy) * FLY.ORBIT_PITCH; this.markFlying(); return; }
       const mx = (!touch && e.movementX != null) ? e.movementX : dx, my = (!touch && e.movementY != null) ? e.movementY : dy;
       if (Math.abs(mx) >= FLY.LOOK_DEADZONE) this.pendingYaw += mx * (touch ? FLY.SENS_YAW_TOUCH : FLY.SENS_YAW_MOUSE) * this.lookScale;
       if (Math.abs(my) >= FLY.LOOK_DEADZONE) this.pendingPitch += my * (touch ? FLY.SENS_PITCH_TOUCH : FLY.SENS_PITCH_MOUSE) * this.lookScale;
+      if (MORE && !touch) {                                      // (how fast the hand turns, over the last ~60 ms, for the glide)
+        const at = this.timeOf(e), ds = clamp((at - (this.turnAt || 0)) / 1000, .004, .1), q = 1 - Math.exp(-ds / .05); this.turnAt = at;
+        this.turnYaw += (mx * FLY.SENS_YAW_MOUSE * this.lookScale / ds - this.turnYaw) * q; this.turnPitch += (my * FLY.SENS_PITCH_MOUSE * this.lookScale / ds - this.turnPitch) * q;
+      }
       this.markFlying();
     });
     const release = (e) => {
       this.pointers.delete(e.pointerId); this.syncInputActive();
       try { cv.releasePointerCapture(e.pointerId); } catch (err) {}
       if (e.pointerId === this.tapDragId) this.tapDragId = null;
-      if (e.pointerId === this.lookId) this.lookId = null;
+      if (e.pointerId === this.lookId) {
+        this.lookId = null;
+        if (MORE && e.type === 'pointerup' && !touchy(e) && !this.orbit && this.timeOf(e) - (this.turnAt || 0) < clamp(2 * this.lastRaw * 1000, FLY.GLIDE_FRESH_MS, 150)) { this.glideYaw = clamp(this.turnYaw, -FLY.GLIDE_MAX, FLY.GLIDE_MAX); this.glidePitch = clamp(this.turnPitch, -FLY.GLIDE_MAX / 2, FLY.GLIDE_MAX / 2); }
+        this.turnYaw = this.turnPitch = 0;
+      }
       if (this.pointers.size === 1) { this.lookId = [...this.pointers.keys()][0]; this.tapDragId = null; this.pinchDist = null; }
       else if (this.pointers.size >= 2) this.rebasePinch();
       else { this.pinchDist = null; this.lookId = null; this.tapDragId = null; cv.style.cursor = 'crosshair'; }
@@ -674,6 +768,7 @@ export class FlyControls extends THREE.EventDispatcher {
       if (pinch) { pinch = 0; pinchEnd = this.timeOf(e); }
     }, { passive: false });
     L(cv, 'contextmenu', (e) => e.preventDefault());
+    L(cv, 'dblclick', (e) => { if (MORE && this.enabled && e.button === 0 && !HANDHELD()) { e.preventDefault(); this.goThere(e.clientX, e.clientY); } });
     L(window, 'keydown', (e) => {
       this.sprintHeld = e.shiftKey; this.ctrlHeld = e.ctrlKey;
       if (e.metaKey) letGo(e);
@@ -681,6 +776,8 @@ export class FlyControls extends THREE.EventDispatcher {
       if (textTarget(e.target)) return;
       if (stepTarget(e.target) && STEP_CODES.includes(e.code)) return;
       if (e.code === 'KeyR') { this.goHome(); e.preventDefault(); return; }
+      if (MORE && e.code === 'KeyH' && !e.repeat) { this.onlyCity(!document.body.classList.contains('only-city')); e.preventDefault(); return; }
+      if (MORE && e.code === 'Escape') this.onlyCity(false);
       if (!MOVE_CODES.includes(e.code)) return;
       if (!this.keys[e.code]) this.downAt[e.code] = this.timeOf(e);
       this.keys[e.code] = true; this.inputLatch = true;

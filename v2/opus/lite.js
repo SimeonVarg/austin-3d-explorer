@@ -87,7 +87,7 @@ function material() {
   m.customProgramCacheKey = () => 'lite13' + SKINS + PAINT.length + CITY.length; return m
 }
 export function startLite({ scene, camera, renderer, sun, hide, night, redraw }) {
-  const G = new THREE.Group(); G.name = 'lite'; scene.add(G); const mat = material(), cells = list.cells.map((c) => ({ c, box: new THREE.Box3(new THREE.Vector3(...c.lo), new THREE.Vector3(...c.hi)), g: Array(END + 1).fill(null), job: -1, tries: 0, late: Array(END + 1).fill(0), hid: false, d: 0, want: END })), st = { cells: cells.length, loaded: 0, bytes: 0, tris: 0, failed: 0, ready: false, near: false, reach: 1 }
+  const G = new THREE.Group(); G.name = 'lite'; scene.add(G); const mat = material(); globalThis.__hours?.ownLight?.(mat); const cells = list.cells.map((c) => ({ c, box: new THREE.Box3(new THREE.Vector3(...c.lo), new THREE.Vector3(...c.hi)), g: Array(END + 1).fill(null), job: -1, tries: 0, late: Array(END + 1).fill(0), hid: false, d: 0, want: END })), st = { cells: cells.length, loaded: 0, bytes: 0, tris: 0, failed: 0, ready: false, near: false, reach: 1 }
   const free = function () { this.array = null }
   async function get(s, k) {
     s.job = k; try { const [nv, ni, a, , tag] = s.c.lv[k], r = await fetch(BASE + s.c.id + '.' + k + '.gz?v=' + tag); if (!r.ok) throw new Error(r.status)
@@ -107,7 +107,7 @@ export function startLite({ scene, camera, renderer, sun, hide, night, redraw })
       for (let q = 0; q < END; q++) if (s.g[q] && q !== w && !s.g[q].visible) { if (!s.late[q]) s.late[q] = now; else if (now - s.late[q] > 6000) { const o = s.g[q]; G.remove(o); o.geometry.dispose(); s.g[q] = null; s.late[q] = 0 } } else s.late[q] = 0
       for (const o of s.g) if (o?.visible) tris += o.userData.tris
       if (s.job < 0 && s.tries < 3) { const seen = fr.intersectsBox(s.box); if (!s.g[END]) need.push([(seen ? 0 : 1e5) + s.d, s, END]); else if (!s.g[w]) need.push([(seen ? 3000 : 2e5) + s.d, s, w]) } }
-    st.tris = tris; st.near = cells.every((s) => s.g[s.want] || s.tries > 2 || !fr.intersectsBox(s.box)); st.ready = cells.every((s) => s.g[END] || s.tries > 2); need.sort((a, b) => a[0] - b[0]); for (const [, s, k] of need) { if (jobs >= (st.ready && !document.getElementById('veil') ? MOST : 8)) break; jobs++; get(s, k) } }
+    st.tris = tris; st.near = cells.every((s) => s.g[s.want] || s.tries > 2 || !fr.intersectsBox(s.box)); st.ready = cells.every((s) => s.g[END] || s.tries > 2); st.all = cells.length; st.have = cells.reduce((n, s) => n + (s.g[END] || s.tries > 2 ? 1 : 0), 0); need.sort((a, b) => a[0] - b[0]); for (const [, s, k] of need) { if (jobs >= (st.ready && !document.getElementById('veil') ? MOST : 8)) break; jobs++; get(s, k) } }
   fetch(new URL('./shapes/hide.json', import.meta.url).href, { cache: 'no-cache' }).then((r) => r.json()).then((j) => hide(Object.values(j.buildings).flatMap((b) => b.map_ids || []))).catch(() => {})   // (torn down, still in the survey)
   // A phone that is slow draws the finer grades a little less far (one step only: with .34 the UT Tower fell to pieces). Measured on pictures that follow each other; a step that does not help is taken back (a phone that saves its battery shows 30 pictures a second whatever it draws).
   let f0 = 0, t0 = 0, ms = [], was = 0, end = false; const slow = Q.get('litesteady') !== '0' ? 0 : 23   // (31 Dec: off. It tore the glass towers at 1 km on every slow phone; opus/clip.js makes the time good)
