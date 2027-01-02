@@ -63,7 +63,7 @@ export function sprays(THREE, { leaf, wood, c, r, shape, seed, field }, go = [])
 
 const f = (v) => { const s = String(+(+v).toFixed(6)); return /[.e]/.test(s) ? s : s + '.'; };
 export const U = { uSprayCover: { value: { x: .14, y: .62, z: .15, w: .45 } },   // close by: alpha where a dot begins and is full, how much the leaves are thickened (far: LEAF.COVER and 1, as ever), how much larger the sprays are from FAR on: a full, closed crown there
-  uSprayLight: { value: { x: 1.8, y: .15, z: .6, w: .82 } } };   // gain of the sun, light deep in the crown, how fast leaves take the light away, share of the light that comes through a leaf
+  uSprayLight: { value: { x: 1.15, y: .62, z: .45, w: .9 } } };   // gain of the sun, light of the sky (also in the shade of other trees), how fast leaves take the light away, share of the light that comes through a leaf
 // lift: GLSL of the tree's lifted low leaves (0-1). own: { uCrown: (size of a spray in a tree of 1 m / METRES) squared, radius of the crown; uNear: 1 near copy, 0 middle copy }
 export function sprayShader(sh, lift, own, cover) {
   Object.assign(sh.uniforms, U, own); const S = SPRAY;
@@ -91,7 +91,7 @@ export function sprayShader(sh, lift, own, cover) {
         vec3 sun = directionalLights[0].direction, W = (vec4(sun, 0.) * viewMatrix).xyz, L = normalize(vec3(dot(I[0], W), dot(I[1], W), dot(I[2], W)) / aa);
         float nl = dot(normalize(transformedNormal), sun), ms = dot(m, W), gain = uSprayLight.x * (1. - .3 * away), front = .30 + .40 * max(0., ms) + .30 * max(0., nl), back = uSprayLight.w * (.12 + .55 * max(0., -ms));
         vLit = vec4(gain * front * (1. - late), gain * back * (1. - late), exp(-uSprayLight.z * ${f(S.TAU)} * max(0., aTau.w + dot(aTau.xyz, L))), aFace.w);
-        vLate = vec3(late, mix(uSprayLight.y, .16 * (.35 + .65 * smoothstep(-1., .6, nl)), late), late * max(0., nl));
+        vLate = vec3(late, mix(uSprayLight.y * (.35 + 1.65 * exp(-uSprayLight.z * ${f(S.TAU)} * max(0., aTau.w + aTau.y))), .24 * (.35 + .65 * smoothstep(-1., .6, nl)), late), late * max(0., nl));
         // the crown's own shade is in the numbers above, so the shadow map is asked in front of the tree's own shadow card
         sprayShade = mix(C + W * max(0., dot(vec3(0., .5 * b, 0.) - C, W) + .12 * uCrown.y * a + .4), sprayShade, late);
       #endif
@@ -120,5 +120,5 @@ export function sprayShader(sh, lift, own, cover) {
     #define RE_Direct sprayDirect
     void sprayDirect(const in IncidentLight sun, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 c, const in PhysicalMaterial material, inout ReflectedLight r) {
       float s = mix(.10, .34, spraySoft), lit = smoothstep(-s, s, vLit.z - .5 * (vLit.w + 1. - sprayRank));
-      r.directDiffuse += BRDF_Lambert(material.diffuseContribution) * (sun.color * (lit * (vLit.x + vLit.y * vec3(1.14, 1.08, .54)) + vLate.z + (1. - vLate.x) * vLate.y * vec3(1.12, 1.06, .56)) + directionalLights[0].color * vLate.x * vLate.y * vec3(1.12, 1.06, .62)); }`);
+      r.directDiffuse += BRDF_Lambert(material.diffuseContribution) * (sun.color * (lit * (vLit.x + vLit.y * vec3(1.14, 1.08, .54)) + vLate.z) + directionalLights[0].color * vLate.y * mix(vec3(.92, 1.03, .76), vec3(1.12, 1.06, .62), vLate.x)); }`);
 }
