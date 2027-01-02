@@ -1,7 +1,7 @@
 // night-lens.js: after sunset the finished picture goes through a lens: every light glows, what no light reaches goes dark, and the colours of the night are deep.
 // One step at the end of each picture on the screen, so no building, no street and no program of theirs changes, and by day nothing runs. ?nightlens=0 = off
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) && isFinite(+q.get(k)) ? +q.get(k) : d);
-export const LENS = { GLOW: num('nlglow', 1), WIDE: num('nlwide', 1), DARK: num('nldark', .42), FROM: num('nlfrom', .10), TO: num('nlto', .50), GREY: num('nlgrey', .60), GOLD: num('nlgold', .36), LEVELS: 6, SPREAD: num('nlspread', .55) };
+export const LENS = { GLOW: num('nlglow', .92), WIDE: num('nlwide', 1), DARK: num('nldark', .42), FROM: num('nlfrom', .10), TO: num('nlto', .50), GREY: num('nlgrey', .60), GOLD: num('nlgold', .36), LEVELS: 6, SPREAD: num('nlspread', .34) };
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const HEAD = 'precision highp float; varying vec2 vUv; uniform sampler2D t; uniform vec2 px;\n';
 
