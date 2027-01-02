@@ -9,7 +9,7 @@ import { TREES } from './lite-trees.js';
 export const OPUS = TREES.get('opus') === '1';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const LEAF = {
-  GAIN: num('leafgain', 1), WRAP: num('leafwrap', .16), HUE: num('leafhue', .75), COVER: [num('leafc0', .10), num('leafc1', .50)],
+  GAIN: num('leafgain', 1), WRAP: num('leafwrap', .24), HUE: num('leafhue', .75), COVER: [num('leafc0', .10), num('leafc1', .50)],
   COLOR: {   // linear albedo
     live_oak:     [.0275, .0362, .0142],
     cedar_elm:    [.0335, .0475, .0158],
