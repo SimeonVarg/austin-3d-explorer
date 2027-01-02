@@ -21,7 +21,7 @@ const COMMON = `
 
 const COMPOSE = COMMON + `
   uniform vec4 uLow; uniform sampler2D tImg, tAO, tSpot, tLampN, tLampF, tFacts; uniform usampler2D tMap; uniform vec4 uBoxN, uBoxF, uMap;
-  uniform vec3 uUp, uSide; uniform float uLit, uRoom, uLamp, uGrid, uEmit, uShow, uBare;
+  uniform vec3 uUp, uSide; uniform float uBack, uLit, uRoom, uLamp, uGrid, uEmit, uShow, uBare;
   vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
   // the screen's tone curve backwards (main.js CustomToneMapping), so that the picture is light again
   vec3 undo(vec3 c, out float peak) {
@@ -91,7 +91,7 @@ const COMPOSE = COMMON + `
       near_ = col * b * 1.15;
       if (!office && kind != 4 && !ground) { float k = fract(r3 * 7.13), e = min(cu, 1. - cu), fold = .78 + .22 * sin(X * 38. + r1 * 9.); vec3 cloth = T * b * .46 * fold; if (k < .26) near_ = cloth; else if (k < .62) near_ = mix(near_, cloth * .8, smoothstep(.30, .285, e)); else if (k < .72) near_ = mix(near_, cloth * .6, step(1. - fract(r3 * 31.) * .8, fy)); }
       else if (office && fract(r3 * 7.13) < .30) near_ = mix(near_, T * b * (.30 + .10 * step(.5, fract(y * 9.))), step(1. - fract(r3 * 31.) * .7, fy));
-    } else if (on < .5) { near_ = far = vec3(.0035, .0036, .0042) + T * .006 * r2; on = 1.; mean = 0.; if (true) return near_ * uRoom; }
+    } else if (on < .5) { near_ = far = vec3(.0007, .0008, .0011) + T * .0022 * r2 * r2; on = 1.; mean = 0.; if (true) return near_ * uRoom; }
     // a room smaller than a pixel: the mean of its wall
     vec3 c0 = mix(far * (.45 + 1.1 * smoothstep(.25, .85, fy) * smoothstep(1., .9, fy)), near_, close); return mix(c0 * on, T * b * .5 * mean, smoothstep(.55, 1.6, px / W)) * uRoom;
   }
@@ -103,14 +103,16 @@ const COMPOSE = COMMON + `
     vec3 n = normalize(mat3(uCam) * cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(d.z) ? c : d)); if (dot(n, v) > 0.) n = -n;
     float px = dist * uInv[1][1] * 2. / uSize.y, ao = uBare > 0. ? 1. : texelFetch(tAO, p / 2, 0).a;
     // the key colours: glass is r = b, water is g = b
-    float glass = clamp((min(x.r, x.b) - x.g * 1.02) / ${KEY.toFixed(3)}, 0., 1.), lake = clamp((min(x.g, x.b) - x.r * 1.02) / ${KEY.toFixed(3)}, 0., 1.); glass = glass < .06 ? 0. : glass; x = max(x - ${KEY.toFixed(3)} * lake * vec3(0., 1., 1.), 0.); lake = lake < .6 ? 0. : lake;
+    float glass = clamp((min(x.r, x.b) - x.g * 1.02) / ${KEY.toFixed(3)}, 0., 1.), lake = clamp((min(x.g, x.b) - x.r * 1.02) / ${KEY.toFixed(3)}, 0., 1.); glass = glass < .06 ? 0. : glass; bool pool = x.b > .70 && x.r < .20 * x.b && x.g > .70 * x.b && x.g < .95 * x.b; x = max(x - ${KEY.toFixed(3)} * lake * vec3(0., 1., 1.), 0.); lake = lake < .6 || pool ? 0. : lake;
     x = max(x - ${KEY.toFixed(3)} * glass * vec3(1., 0., 1.), 0.); float hot = smoothstep(.56, .80, max(x.r, max(x.g, x.b))); vec3 E = x * hot, paint = min(x * (1. - hot) / ${PAINT.toFixed(3)}, .92);
     if (uShow > 0.) { gl_FragColor = vec4(uShow < 1.5 ? x : uShow < 2.5 ? vec3(glass, lake, hot) : uShow < 3.5 ? n * .5 + .5 : uShow < 4.5 ? lampAt(w.xz) * .3 : vec3(ao), 0.); return; }
     bool flat_ = n.y > .6; vec3 amb = mix(uSide, uUp, clamp(n.y * .5 + .5, 0., 1.)) * mix(.55, 1., smoothstep(0., 60., w.y)), L = vec3(0.); uint id = house(w, n); L = lampAt(w.xz + n.xz * 2.2) * uLamp * (flat_ && id == 0u ? 1. : reach(w.y) * (flat_ ? 1. : .62)) + floods(w, n, paint) + stadium(w, n, paint) + texelFetch(tSpot, p, 0).rgb;
     if (uLow.w > 0.) {      // the last low sun: it reaches only what stands above the roofs around it
       float up = w.y - uLow.y * 260. - 14. * (vn(w.xz * .02) - .5), on = smoothstep(0., 16., up) * max(dot(n, normalize(vec3(uSun.x, .07, uSun.y))), 0.); L += vec3(1.55, .78, .30) * uLow.w * on; }
+    { vec2 q = (w.xz + n.xz * 14. - uBoxF.xy) / uBoxF.z; if (all(greaterThan(q, vec2(.01))) && all(lessThan(q, vec2(.99)))) amb += textureLod(tLampF, q, 3.3).rgb * vec3(1., .90, .74) * uLamp * uBack * (exp(-max(w.y, 0.) / 22.) + .055) * (flat_ ? .20 : 1.); }
+    if (pool) E = vec3(.012, .100, .135) * (.70 + .55 * vn(w.xz * 1.1 + uTime * .25) + .35 * vn(w.zx * 2.7 - uTime * .4));      // a swimming pool with its lamps on
     vec3 col = paint * (amb * mix(ao * ao, ao, .5) + L * sqrt(ao)) + E * uEmit;
-    if (glass > 0.) { float gold = uLow.w > 0. ? smoothstep(0., 16., w.y - uLow.y * 260.) * uLow.w : 0.; float f = .035 + .75 * pow(1. - max(-dot(v, n), 0.), 5.); vec3 r = reflect(v, n), env = r.y > 0. ? sky(r) : uGlow * .8 * exp(r.y * 3.) + lampAt(w.xz + r.xz * min(w.y / max(-r.y, .05), 120.)) * .05 * uLamp; vec3 G = env * f * 1.6 + vec3(.0012, .0016, .0022) + gold * vec3(1.5, .72, .26) * pow(max(dot(r, normalize(vec3(uSun.x, .07, uSun.y))), 0.), 24.) * (.25 + f);
+    if (glass > 0.) { float gold = uLow.w > 0. ? smoothstep(0., 16., w.y - uLow.y * 260.) * uLow.w : 0.; float f = .035 + .75 * pow(1. - max(-dot(v, n), 0.), 5.); vec3 r = reflect(v, n), env = r.y > 0. ? sky(r) * 1.5 : uGlow * .5 * exp(r.y * 5.) + lampAt(w.xz + r.xz * min(w.y / max(-r.y, .05), 120.)) * .011 * uLamp; vec3 G = env * f * 1.6 + vec3(.0012, .0016, .0022) + gold * vec3(1.5, .72, .26) * pow(max(dot(r, normalize(vec3(uSun.x, .07, uSun.y))), 0.), 24.) * (.25 + f);
       if (abs(n.y) < .75) G += rooms(id, w, n, v, px) * (1. - f) * .8; col = mix(col, G, glass); }
     if (lake > .5) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
     float k = 1. - exp(-dist * uHaze); col = mix(col, uHor * mix(.7, 1.1, smoothstep(2500., 9000., dist)) + uGlow * .9, k); gl_FragColor = vec4(min(col, 40.), 0.);
@@ -127,14 +129,15 @@ const GLUE = COMPOSE.slice(0, COMPOSE.lastIndexOf('void main()')) + `uniform mat
 const FINAL = COMMON + `
   uniform sampler2D tHdr, tB0, tB1, tB2, tB3, tB4; uniform float uExp, uBloom, uWave;
   // the lake: the mirrored city of water.js with the same night light on it. Waves tilt the mirror most along the view, so a lamp becomes a long broken streak; far water is calmer and softer
-  uniform sampler2D tM0, tM1, tM2, tM3; uniform mat4 uMir; uniform float uMirOn;
+  uniform sampler2D tM0, tM1, tM2, tM3; uniform mat4 uMir; uniform float uMirOn, uLake;
+  vec3 city(vec3 c, vec3 s) { const vec3 Y = vec3(.2126, .7152, .0722); float yc = dot(c, Y), ys = dot(s, Y) * 1.2; vec3 e = mix(c, c * vec3(1.06, .99, .80), .5) * max(1. - ys / max(yc, 1e-5), 0.); return min(c, s * 1.15) * .68 + max(mix(vec3(dot(e, Y)), e, 1.25), 0.) * uLake; }
   vec3 wet(ivec2 p) {
     vec3 P = viewAt(p), w = (uCam * vec4(P, 1.)).xyz, v = normalize(w - uEye); float dist = length(P), calm = 1. / (1. + dist * .0016), j = fract(52.9829189 * fract(dot(vec2(p), vec2(.06711056, .00583715)))) - .5;
     vec2 s = (vec2(vn(w.xz * .45 + uTime * .35), vn(w.zx * .52 - uTime * .28)) - .5) + .6 * (vec2(vn(w.xz * 1.6 - uTime * .6), vn(w.zx * 1.8 + uTime * .5)) - .5) + .35 * calm * (vec2(vn(w.xz * 5. - uTime), vn(w.zx * 5.6 + uTime)) - .5);
     vec3 r = reflect(v, vec3(0., 1., 0.)), sum = vec3(0.); vec4 m = uMir * vec4(w, 1.); vec2 uv = m.xy / m.w; float all = 0.;
     for (int k = 0; k < 7; k++) { float o = (float(k) + j - 3.) / 3., g = exp(-o * o * 1.1); vec2 q = uv + vec2(s.x * .012, s.y * .055 + o * .052 * uWave) * (.35 + .65 * calm);
       vec3 c = q.y > 1. || q.y < 0. || uMirOn < .5 ? sky(r) : mix(textureLod(tM0, q, 0.).rgb, mix(textureLod(tM1, q, 0.).rgb, textureLod(tM2, q, 0.).rgb, abs(o)), .35 + .65 * abs(o)); sum += min(c, 5.) * g; all += g; }
-    float f = .02 + .98 * pow(1. - clamp(-v.y, 0., 1.), 5.); vec3 c = vec3(.0007, .0012, .0016) + mix(sum / all, sky(r), smoothstep(1600., 3600., dist)) * mix(f, .8, .5); return mix(c, uHor * 1.1 + uGlow * .9, 1. - exp(-dist * uHaze)); }
+    float f = .02 + .98 * pow(1. - clamp(-v.y, 0., 1.), 5.); vec3 c = vec3(.0007, .0012, .0016) + mix(city(sum / all, sky(r)), sky(r), smoothstep(1600., 3600., dist)) * mix(f, .8, .5); return mix(c, uHor * 1.1 + uGlow * .9, 1. - exp(-dist * uHaze)); }
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy); vec2 uv = gl_FragCoord.xy / uSize; vec4 h = texelFetch(tHdr, p, 0); vec3 c = h.rgb; if (h.a > .5) c += wet(p);
     vec3 b = textureLod(tB0, uv, 0.).rgb * .30 + textureLod(tB1, uv, 0.).rgb * .26 + textureLod(tB2, uv, 0.).rgb * .20 + textureLod(tB3, uv, 0.).rgb * .14 + textureLod(tB4, uv, 0.).rgb * .10;
@@ -164,7 +167,7 @@ export async function installNight2({ renderer, scene, camera, lamps, redraw = (
   // the lamps as light on the ground, seen from above: a small sharp map round the camera and a wide one of the whole city
   const L = await lamps(), LN = own(1024, 1024), LF = own(2048, 2048, { minFilter: T.LinearMipmapLinearFilter, generateMipmaps: true }), boxN = new T.Vector4(0, 0, 400, 0), boxF = new T.Vector4(-5120, -5120, 10240, 0);
   const lg = new T.InstancedBufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); lg.setIndex([0, 1, 2, 0, 2, 3]);
-  const A = [], B = [], Y = [], ran = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); }, WHITE = [1, .90, .76], WARM = [1, .74, .45], GOLD = [1, .60, .27];
+  const A = [], B = [], Y = [], ran = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); }, WHITE = [1, .875, .69], WARM = [1, .74, .45], GOLD = [1, .60, .27];
   const lamp = (x, z, h, R, c, s, y = 0) => { A.push(x, z, h, R); B.push(...c, s); Y.push(y); };
   for (let i = 0; i < L.n; i++) { const k = L.lamps[i * 4 + 2]; if (k === 2) continue; const s = ran(i, 1) < .03 ? 0 : (.75 + .5 * ran(i, 2)) * (k === 1 ? 1.25 : k > 2 ? .8 : 1) * (.35 + .65 * L.lamps[i * 4 + 3]); lamp(L.lamps[i * 4], L.lamps[i * 4 + 1], k > 2 ? 4.6 : 8.7, k > 2 ? 17 : k === 1 ? 36 : 30, ran(i, 3) < .78 ? WHITE : ran(i, 4) < .7 ? WARM : GOLD, s); }
   // the lamps along the walks, of the campus, and the small ones beside front doors
@@ -196,8 +199,8 @@ export async function installNight2({ renderer, scene, camera, lamps, redraw = (
   const { own: famous, spots } = await build(shared), spotScene = new T.Scene(); spotScene.matrixWorldAutoUpdate = false; spotScene.add(spots); for (const x of famous) over.add(x);
   // lamps on bridges stand on the deck, not on the ground below it
   { let tries = 0; const lift = () => { const y = deckHeights(scene); if (!y) { if (++tries < 200) setTimeout(lift, 1200); return; } let k = 0; for (let i = 0; i < m; i++) { const h = y(at[i * 4], at[i * 4 + 1]); if (h > 1.2) { pp[i * 3 + 1] = h + at[i * 4 + 2] - .1; k++; } } pg.attributes.position.needsUpdate = true; api.stats.onDecks = k; redraw(); }; setTimeout(lift, 0); }
-  const C = pass({ ...shared, tImg: U(null), tAO: U(null), tSpot: U(null), tLampN: U(LN.texture), tLampF: U(LF.texture), tFacts: U(facts), tMap: U(map), uBoxN: U(boxN), uBoxF: U(boxF), uMap: U(new T.Vector4(x0, z0, M, N)), uUp: U(new T.Vector3(.032, .034, .043)), uSide: U(new T.Vector3(.052, .045, .043)), uRoom: U(num('n2room', 1.9)), uLamp: U(num('n2lamp', 1.15)), uGrid: U(.3037), uEmit: U(1.5), uLit: U(1), uShow: U(0), uBare: U(0), uLow: U(new T.Vector4()), uTower: U(new T.Vector2()) }, COMPOSE, 'night2 light');
-  const F = pass({ ...shared, tHdr: U(null), tB0: U(null), tB1: U(null), tB2: U(null), tB3: U(null), tB4: U(null), uExp: U(num('n2exp', 1.6)), uBloom: U(num('n2bloom', .085)), uWave: U(1), tM0: U(null), tM1: U(null), tM2: U(null), tM3: U(null), uMir: U(new T.Matrix4()), uMirOn: U(0) }, FINAL, 'night2 picture');
+  const C = pass({ ...shared, tImg: U(null), tAO: U(null), tSpot: U(null), tLampN: U(LN.texture), tLampF: U(LF.texture), tFacts: U(facts), tMap: U(map), uBoxN: U(boxN), uBoxF: U(boxF), uMap: U(new T.Vector4(x0, z0, M, N)), uUp: U(new T.Vector3(.032, .034, .043)), uSide: U(new T.Vector3(.052, .045, .043)), uRoom: U(num('n2room', 1.9)), uLamp: U(num('n2lamp', 1.15)), uGrid: U(.3037), uEmit: U(1.5), uBack: U(num('n2back', .55)), uLit: U(1), uShow: U(0), uBare: U(0), uLow: U(new T.Vector4()), uTower: U(new T.Vector2()) }, COMPOSE, 'night2 light');
+  const F = pass({ ...shared, tHdr: U(null), tB0: U(null), tB1: U(null), tB2: U(null), tB3: U(null), tB4: U(null), uExp: U(num('n2exp', 1.6)), uBloom: U(num('n2bloom', .12)), uWave: U(2.6), uLake: U(num('n2lake', 4)), tM0: U(null), tM1: U(null), tM2: U(null), tM3: U(null), uMir: U(new T.Matrix4()), uMirOn: U(0) }, FINAL, 'night2 picture');
   const DM = pass({ t: U(null), px: U(new T.Vector2()), first: U(0) }, DOWN, 'night2 glow down'), UM = pass({ t: U(null), u: U(null), px: U(new T.Vector2()) }, UPP, 'night2 glow up');
   const put = (mat, to) => { mat.uniformsNeedUpdate = true; quad.material = mat; r.setRenderTarget(to); r.render(layer, eyeCam); };
   const sets = new Map();      // one set of targets for each size that is drawn (the screen's picture and the one of the smooth flight)
@@ -211,6 +214,7 @@ export async function installNight2({ renderer, scene, camera, lamps, redraw = (
     const k = KEY / r.toneMappingExposure; keyWater.color.setRGB(0, k, k);
     scene.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (marked.has(m)) continue;
       if (isGlass.test(m.name || '') && m.emissive) { marked.set(m, [m.emissive.getHex(T.LinearSRGBColorSpace), m.emissiveIntensity, m.color.clone()]); m.emissive.setRGB(k, 0, k, T.LinearSRGBColorSpace); m.emissiveIntensity = 1; }
+      else if (m.name === 'pool water' && m.emissive) { marked.set(m, [m.emissive.getHex(T.LinearSRGBColorSpace), m.emissiveIntensity, m.color.clone()]); const e = .98 / r.toneMappingExposure; m.color.setRGB(0, 0, 0); m.emissive.setRGB(0, .84 * e, e, T.LinearSRGBColorSpace); m.emissiveIntensity = 1; }
       else if (m.name === 'v2-water' && !waters.has(o)) { waters.set(o, m); o.material = keyWater; } } });
   }
   function flat() {
@@ -223,8 +227,8 @@ export async function installNight2({ renderer, scene, camera, lamps, redraw = (
   }
   // what the sky gives at each height of the sun (degrees): zenith, horizon, glow of the city, sunset, light from above, light from the side, lamps, rooms, famous lights, exposure
   const SKY = [
-    [-28, [.0032, .0042, .0084], [.0112, .0100, .0122], [.0265, .0160, .0086], [0, 0, 0], [.062, .068, .089], [.095, .086, .086], 3.10, 1.52, .88, 2.45],
-    [-12, [.0052, .0082, .0214], [.0176, .0182, .0280], [.0250, .0160, .0104], [.012, .006, .004], [.078, .088, .133], [.100, .094, .108], 2.95, 1.55, .88, 2.20],
+    [-28, [.0019, .0038, .0118], [.0074, .0087, .0165], [.0340, .0190, .0088], [0, 0, 0], [.0170, .0215, .0360], [.0230, .0225, .0290], 3.10, 1.80, .92, 2.60],
+    [-12, [.0038, .0076, .0262], [.0145, .0178, .0340], [.0300, .0172, .0096], [.012, .006, .004], [.0320, .0420, .0780], [.0380, .0410, .0620], 2.95, 1.78, .92, 2.30],
     [-8, [.0130, .0260, .0780], [.0520, .0630, .1100], [.0180, .0130, .0092], [.130, .055, .022], [.118, .146, .250], [.118, .126, .172], 2.15, 1.70, .92, 1.62],
     [-5.9, [.0280, .0580, .1650], [.1250, .1450, .2150], [.0130, .0096, .0074], [.420, .170, .055], [.222, .274, .445], [.208, .228, .320], 1.65, 1.82, .96, 1.25],
     [-3, [.0700, .1400, .3600], [.3300, .3500, .4500], [.0080, .0060, .0050], [1.00, .430, .130], [.330, .400, .640], [.280, .300, .400], .95, 1.7, .9, .98],
