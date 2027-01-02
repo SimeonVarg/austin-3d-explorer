@@ -9,20 +9,22 @@ import { TREES } from './lite-trees.js';
 export const OPUS = TREES.get('opus') === '1';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d);
 export const LEAF = {
-  GAIN: num('leafgain', 1), WRAP: num('leafwrap', .16), HUE: num('leafhue', 1), COVER: [num('leafc0', .10), num('leafc1', .50)],
+  GAIN: num('leafgain', 1), WRAP: num('leafwrap', .16), HUE: num('leafhue', .75), COVER: [num('leafc0', .10), num('leafc1', .50)],
   COLOR: {   // linear albedo
-    live_oak:     [.0395, .0530, .0190],
-    cedar_elm:    [.0440, .0640, .0200],
-    pecan:        [.0520, .0730, .0215],
-    crape_myrtle: [.0480, .0700, .0240],
-    bald_cypress: [.0500, .0690, .0235],
-    ashe_juniper: [.0370, .0490, .0235],
+    live_oak:     [.0275, .0362, .0142],
+    cedar_elm:    [.0335, .0475, .0158],
+    pecan:        [.0395, .0550, .0170],
+    crape_myrtle: [.0380, .0540, .0190],
+    bald_cypress: [.0410, .0560, .0195],
+    ashe_juniper: [.0300, .0385, .0190],
   },
 };
 // Clear trunk: the leaves of a planted tree start about 3 m up, as on every pruned Austin street, so doors, porches and shops show
 // (a share of the tree's height, 0 = leaves as low as the model; junipers keep their low branches). ?clearlift=0 = as before
+const LOW = { live_oak: .33, cedar_elm: .29, pecan: .25, crape_myrtle: .38, bald_cypress: .10 };   // where the leaves of the grown trees begin (Jan 2)
+export const lowLeaf = (species) => LOW[species] ?? .28;
 const CLEAR = num('clearlift', 3.2);   // (read once: 300,000 trees ask for it)
-export const crownLift = (h, species) => (!OPUS || species === 'ashe_juniper' || h < 2.5) ? 0 : Math.min(.40, Math.max(0, (Math.min(CLEAR, .34 * h) / h - .08) / .92));
+export const crownLift = (h, species) => (!OPUS || species === 'ashe_juniper' || h < 2.5) ? 0 : Math.min(.40, Math.max(0, (Math.min(CLEAR, .34 * h) / h - lowLeaf(species)) / (1 - lowLeaf(species))));
 export const leafColor = (sp) => (LEAF.COLOR[sp] || LEAF.COLOR.pecan).map((v) => v * LEAF.GAIN);
 const U = { opLeafWrap: { value: LEAF.WRAP }, opLeafHue: { value: LEAF.HUE }, opLeafGain: { value: globalThis.__leafNight ?? 1 } };      // (after sunset more: hours.js)
 if (OPUS) window.__leafU = U;
