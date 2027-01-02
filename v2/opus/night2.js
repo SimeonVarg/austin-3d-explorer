@@ -223,16 +223,16 @@ export async function installNight2({ renderer, scene, camera, lamps, redraw = (
   }
   // what the sky gives at each height of the sun (degrees): zenith, horizon, glow of the city, sunset, light from above, light from the side, lamps, rooms, famous lights, exposure
   const SKY = [
-    [-28, [.0030, .0040, .0080], [.0098, .0090, .0115], [.0190, .0115, .0062], [0, 0, 0], [.042, .046, .060], [.064, .058, .058], 1.30, 1.9, 1, 1.75],
-    [-12, [.0050, .0080, .0210], [.0160, .0170, .0270], [.0180, .0115, .0075], [.012, .006, .004], [.055, .062, .094], [.070, .066, .076], 1.28, 1.9, 1, 1.62],
-    [-8, [.0130, .0260, .0780], [.0520, .0630, .1100], [.0150, .0110, .0080], [.130, .055, .022], [.105, .130, .225], [.105, .112, .155], 1.10, 1.9, 1, 1.35],
-    [-5.9, [.0280, .0580, .1650], [.1250, .1450, .2150], [.0120, .0090, .0070], [.420, .170, .055], [.215, .265, .430], [.200, .220, .310], 1.00, 1.9, 1, 1.15],
-    [-3, [.0700, .1400, .3600], [.3300, .3500, .4500], [.0080, .0060, .0050], [1.00, .430, .130], [.330, .400, .640], [.280, .300, .400], .70, 1.7, .9, .95],
-    [0, [.1500, .2700, .5600], [.6600, .6200, .6600], [0, 0, 0], [1.70, .800, .280], [.600, .680, .940], [.430, .445, .540], .30, 1.4, .6, 1.12],
+    [-28, [.0032, .0042, .0084], [.0112, .0100, .0122], [.0265, .0160, .0086], [0, 0, 0], [.062, .068, .089], [.095, .086, .086], 3.10, 1.52, .88, 2.45],
+    [-12, [.0052, .0082, .0214], [.0176, .0182, .0280], [.0250, .0160, .0104], [.012, .006, .004], [.078, .088, .133], [.100, .094, .108], 2.95, 1.55, .88, 2.20],
+    [-8, [.0130, .0260, .0780], [.0520, .0630, .1100], [.0180, .0130, .0092], [.130, .055, .022], [.118, .146, .250], [.118, .126, .172], 2.15, 1.70, .92, 1.62],
+    [-5.9, [.0280, .0580, .1650], [.1250, .1450, .2150], [.0130, .0096, .0074], [.420, .170, .055], [.222, .274, .445], [.208, .228, .320], 1.65, 1.82, .96, 1.25],
+    [-3, [.0700, .1400, .3600], [.3300, .3500, .4500], [.0080, .0060, .0050], [1.00, .430, .130], [.330, .400, .640], [.280, .300, .400], .95, 1.7, .9, .98],
+    [0, [.1500, .2700, .5600], [.6600, .6200, .6600], [0, 0, 0], [1.70, .800, .280], [.600, .680, .940], [.430, .445, .540], .36, 1.4, .6, 1.12],
     [6, [.2000, .3600, .7000], [.9500, .8600, .8200], [0, 0, 0], [2.10, 1.15, .480], [.860, .930, 1.16], [.580, .590, .680], .02, .70, .22, 1.18]], V = (u, a, b, k) => u.value.set(...a.map((x, i) => Math.exp(Math.log(x + 1e-4) * (1 - k) + Math.log(b[i] + 1e-4) * k) - 1e-4));
   const mix01 = (x, a, b, u, v) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return u + (v - u) * k; };
   function hour(el, az) { let i = 0; while (i < SKY.length - 2 && el > SKY[i + 1][0]) i++; const a = SKY[i], b = SKY[i + 1], k = Math.min(1, Math.max(0, (el - a[0]) / (b[0] - a[0]))), m = (j) => a[j] + (b[j] - a[j]) * k, c = C.uniforms; V(shared.uZen, a[1], b[1], k); V(shared.uHor, a[2], b[2], k); V(shared.uGlow, a[3], b[3], k); V(shared.uSet, a[4], b[4], k); V(c.uUp, a[5], b[5], k); V(c.uSide, a[6], b[6], k);
-    c.uLamp.value = m(7) * num('n2lamp', 1); c.uRoom.value = m(8) * num('n2room', 1); points.material.uniforms.uPt.value = Math.min(1, m(7) * 1.2); shared.uFame.value = m(9); for (const P of water()?.planes || []) P.litAt = null; F.uniforms.uExp.value = base = m(10) * num('n2exp', 1); c.uLow.value.set(0, mix01(el, 6, 0, .03, .22), 0, Math.max(0, Math.min(1, (el + 1.2) / 3.2)) * 1.25); api.el = el; if (az != null) { const t = az * Math.PI / 180; shared.uSun.value.set(Math.sin(t), -Math.cos(t)); } }
+    c.uLamp.value = m(7) * num('n2lamp', 1); c.uRoom.value = m(8) * num('n2room', 1); points.material.uniforms.uPt.value = Math.min(1.75, m(7) * .9); shared.uFame.value = m(9); for (const P of water()?.planes || []) P.litAt = null; F.uniforms.uExp.value = base = m(10) * num('n2exp', 1); c.uLow.value.set(0, mix01(el, 6, 0, .03, .22), 0, Math.max(0, Math.min(1, (el + 1.2) / 3.2)) * 1.25); api.el = el; if (az != null) { const t = az * Math.PI / 180; shared.uSun.value.set(Math.sin(t), -Math.cos(t)); } }
   const G = pass({ ...C.uniforms, tImg: U(null), gInv: U(new T.Matrix4()), gCam: U(new T.Matrix4()), uExp: F.uniforms.uExp }, GLUE, 'night2 cars'); Object.assign(G, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor });
   let farDone = false, base = 1.6; const look = new T.Vector3(), look2 = new T.Vector3();
   const api = { on: false, el: -28, moment: (M) => ({ ...M, el: api.el }), U: { ...shared, ...C.uniforms, ...F.uniforms, uPt: points.material.uniforms.uPt }, stats: { lamps: m, draws: 0 },
