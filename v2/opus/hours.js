@@ -702,6 +702,15 @@ export async function hourCity({ THREE, scene, camera, renderer, redraw }) {
     const pg = new THREE.InstancedBufferGeometry(); pg.setAttribute('position', g.attributes.position); pg.setIndex(g.index); pg.setAttribute('lamp', new THREE.InstancedBufferAttribute(at, 4)); pg.setAttribute('oval', new THREE.InstancedBufferAttribute(ov, 4)); pg.instanceCount = m;
     const pm = pool.material.clone(); pm.uniforms = { ...U, pool: { value: byHeight([[1, .1], [-3, .6], [-6, .95], [-14, 1]], hour.el) * num('hporch', 2.6) } }; const pp = new THREE.Mesh(pg, pm); pp.name = 'hours porch pools'; pp.frustumCulled = false; pp.renderOrder = 1.22; group.add(pp);
     const bulbs = Float32Array.from(at, (v, i) => (i % 4 === 0 ? porch[i] : i % 4 === 1 ? porch[i] : v)), h = points(bulbs, { ...heads0, uniforms: { ...U, on: { value: hour.night * num('porchbulb', 1.3) } } }); h.name = 'hours porch lamps'; const y = h.geometry.attributes.position; for (let i = 0; i < m; i++) y.setY(i, (porch[i * 4 + 3] < .47 ? -60 : 2.2) - 8.72); }      // (weaker than .47: a lantern of a building model, which has its own bulb)
+  // the circles multiply what is there, and two or three of them on bright concrete burnt it to plain white. So last of all a limit: lit ground gets no brighter than the color of its lamp (the darker
+  // of the two stays), full at the lamp, none at the rim of its circle; near the camera only. ?hcap=0: without
+  const CAP = num('hcap', .86); if (CIRCLES && CAP > 0) for (const geo of [g, group.children.find((o) => o.name === 'hours porch pools')?.geometry]) { if (!geo) continue; const m = pool.material.clone(); m.name = 'hours light limit'; m.uniforms = U; m.blendEquation = THREE.MinEquation; m.blendEquationAlpha = THREE.AddEquation;
+    m.vertexShader = `attribute vec4 lamp, oval; varying vec2 vP; varying vec3 vC; uniform float on; ${COLOR}
+      void main() { float d = distance(cameraPosition, vec3(lamp.x, 0., lamp.y)), k = on * (1. - smoothstep(900., 2200., d)); vP = position.xz; vC = mix(vec3(1.), ${f(CAP)} * pow(lampColor(lamp.w), vec3(${f(num('hcapc', .3))})), k); vec2 q = position.xz * oval.zw, u = oval.xy;
+        vec3 p = vec3(lamp.x + u.x * q.x - u.y * q.y, .1, lamp.y + u.y * q.x + u.x * q.y); if (k < .01 || lamp.z == 2. || lamp.z == 5.) p = vec3(0., -50., 0.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`;
+    m.fragmentShader = `varying vec2 vP; varying vec3 vC; void main() { float r = dot(vP, vP); gl_FragColor = vec4(mix(vec3(1.), min(vC * (.9 + .2 * exp(-5. * r)), 1.), smoothstep(0., .5, 1. - r)), 1.); }`;
+    const lid = new THREE.Mesh(geo, m); lid.name = 'hours light limit'; lid.frustumCulled = false; lid.renderOrder = 1.23; group.add(lid); }
   // where driving cars carry their own lamps (opus/cars.js), these standing lights begin only where those end
   let look = 0; const handOver = () => { if (++look % 60 === 1 && look < 4000 && scene.getObjectByName('Driving lamps')) { U.carFrom.value.set(1350, 1700); look = 4000; } };
   const size = new THREE.Vector2(), prev = scene.onBeforeRender;
