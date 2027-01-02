@@ -225,7 +225,7 @@ export function dressShape(obj, THREE, id) {
       // After sunset the sky that is mirrored here (scene.environment) is 10 to 50 times darker than the sky one sees, and the towers stood there like black concrete. In evening photographs
       // their glass is a little darker than the sky behind it, and bluer at the top than near the street. ?nglass= its strength, 0 = off; by day nothing changes
       const nk = (parseFloat(gq.get('nglass') ?? .18) || 0) * hour.night, nd = Math.min(1, Math.max(0, (hour.el + 14) / 8))   // nd: 1 = just after sunset (a softer sky), 0 = full night
-      const [nc, nz] = [[.13, .27, .84, .20, .30, .76], [.05, .20, .84, .11, .24, .76]].map((c) => [0, 1, 2].map((i) => (c[i] + (c[i + 3] - c[i]) * nd).toFixed(3)).join())   // the sky low over the land, the sky high up
+      const [nc, nz] = [[.035, .19, .80, .07, .26, .76], [.012, .15, .80, .04, .21, .76]].map((c) => [0, 1, 2].map((i) => (c[i] + (c[i + 3] - c[i]) * nd).toFixed(3)).join())   // the sky low over the land, the sky high up
       if (gq.get('farglass') !== '0') chain(m, '|shape-farglass' + (ONE ? '1' : m.name === 'glass_mirror' ? 'm' : '') + (gm ? 'c' : '') + gd + (nk > .01 ? 'n' + nk.toFixed(3) + nc : ''), (s) => {
         const coat = ONE ? 'mix(vec3(.20,.225,.25)+diffuseColor.rgb*.9,diffuseColor.rgb*1.5,shCoat)' : m.name === 'glass_mirror' ? 'diffuseColor.rgb*1.5' : 'vec3(.20,.225,.25)+diffuseColor.rgb*.9'
         s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `${gm ? '#include <aomap_fragment>' : ''}
