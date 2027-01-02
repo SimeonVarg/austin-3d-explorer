@@ -11,7 +11,7 @@ import { numbers } from './letgo.js';
 //        One texture holds all trees (8 bytes each); a tree is 6 vertices made in the shader. Trees lie in 1 km squares, large ones
 //        first, so a far square draws only the trees that are still bigger than a pixel.
 // SHADE: a tree's shadow is its own picture seen from the sun: leafy, with light coming through.
-const { OPUS, LEAF, leafColor, leafShader, crownLift } = await bring(() => import('./leaf.js'), './opus/leaf.js');
+const { OPUS, LEAF, leafColor, leafShader, crownLift, lowLeaf } = await bring(() => import('./leaf.js'), './opus/leaf.js');
 
 import { TREES as LT, CITY_TREES, SKY } from './lite-trees.js';
 const LIGHT = CITY_TREES ? +(LT.get('treelight') ?? 5) : 0;
@@ -45,7 +45,7 @@ export const FORMS = [
   /*14*/ { name: 'cedar brake', lobes: [['ashe_juniper', 0, -.52, .10, .94, 1.15, .4, 1.04], ['ashe_juniper', 1, .44, .32, 1, 1.1, 3.5, .95], ['live_oak', 1, .10, -.50, .92, .9, 1.2, 1], ['ashe_juniper', 0, -.12, .66, .8, 1.2, 5, 1.06], ['ashe_juniper', 1, .76, -.30, .82, 1.1, 2.4, .9]] },
   /*15*/ { name: 'mixed wood', lobes: [['live_oak', 0, -.46, .08, .9, .92, .4, 1.03], ['cedar_elm', 0, .38, .32, 1, 1.2, 3.5, .97], ['live_oak', 1, .16, -.48, .84, .95, 1.2, .95], ['ashe_juniper', 0, -.14, .62, .7, 1.1, 5, .95], ['pecan', 1, .68, -.22, .95, 1, 2.4, 1.05]] },
   /*16*/ { name: 'cypress', lobes: L1('bald_cypress', 0, 1.15) },
-  /*17*/ { name: 'shrub', shrub: true, lobes: [['live_oak', 2, 0, 0, 1.36, .82, 0, 1.1, -.22]] },   // (-.30 put 4.4 % of its leaves below the ground, which writes no depth: the contact shadow drew them as a dark ghost in front of the bush)
+  /*17*/ { name: 'shrub', shrub: true, lobes: [['live_oak', 2, 0, 0, 1.52, .64, 0, 1.1, -.57]] },   // (-.30 put 4.4 % of its leaves below the ground, which writes no depth: the contact shadow drew them as a dark ghost in front of the bush)
 ];
 const HEDGE = 17;
 // A grove has up to five trunks and only its middle was kept off the roads, so its side trunks stood on carriageways; and cedars stood along the streets of the middle
@@ -55,7 +55,11 @@ const FIX = q.get('treefix') !== '0', LOW = q.get('cedarlift') !== '1';      // 
 // A tree over a cut in the ground (Waller Creek; ?pits=0: none) stands on the bed: opus/trees-deep.bin (lanes/creek/make.py) = depth in dm on a grid. A record has 3 bits for it, steps of 1.5 m:
 // a trunk goes a little into the bed, never over it (a grove looks under all its trunks); a bush takes the nearest step.
 export function mender(fix, A, B, LIFT, liftOf, pit) {
-  const mend = mendFix(fix, A, B, LIFT, liftOf); if (!pit) return mend; const { x0, z0, q: c, w, h, d } = pit;
+  const mend0 = mendFix(fix, A, B, LIFT, liftOf);
+  // the last word on its kind: a cedar or a cypress with a crown as wide as a road is an oak or a pecan (whatever list it came from)
+  const mend = (k) => { mend0(k); const f = A[k] >>> 24 & 31, r = (A[k] >>> 17 & 127) * .2; if (f < 12 || f > 16 || f === 15 || r <= (f === 16 ? 5.5 : f === 14 ? 5.4 : 4.6)) return;
+    const g = f === 16 ? 7 : HASH(k * 23 + 9) < .5 ? 0 : 1; A[k] = (A[k] & 0xe0ffffff | g << 24) >>> 0; LIFT[k] = liftOf(g, (B[k] >>> 17 & 127) * STEP) * 255; };
+  if (!pit) return mend; const { x0, z0, q: c, w, h, d } = pit;
   const at = (x, z) => { const i = Math.floor((x - x0) / c), j = Math.floor((z - z0) / c); return i < 0 || j < 0 || i >= w || j >= h ? 0 : d[j * w + i]; };
   return (k) => { mend(k); const x = X0 + (A[k] & 131071) * STEP, z = Z0 + (B[k] & 131071) * STEP; if (x < x0 - 9 || z < z0 - 9 || x > x0 + w * c + 9 || z > z0 + h * c + 9) return;
     const f = A[k] >>> 24 & 31, r = (A[k] >>> 17 & 127) * .12, m = f < HEDGE && FORMS[f].lobes.length > 2 ? Math.max(at(x, z), at(x - r, z), at(x + r, z), at(x, z - r), at(x, z + r)) : at(x, z);
@@ -87,7 +91,9 @@ const deep = () => (q.get('pits') === '0' ? null : bin(new URL('./trees-deep.bin
 const fixes = () => (FIX ? bin(new URL('./trees-fix.bin', import.meta.url)).then((b) => new Int32Array(b.slice(8).buffer)).catch(() => null) : null);
 // planted trees with more than a quarter of the crown over a carriageway, one bit a tree (tools: next/trees/tools/over.py): their lowest leaves hang 4.4 m up, or at half the height of a small tree. ?overroad=0: as before
 const overs = () => (q.get('overroad') === '0' ? null : bin(new URL('./trees-over.bin', import.meta.url)).catch(() => null));
-const lowest = (f) => Math.min(...FORMS[f].lobes.map((l) => l[4])), roadLift = (file, i, f, h) => (file.over && file.over[i >> 3] >> (i & 7) & 1 ? (Math.min(.5, 4.4 / (h * lowest(f))) - .08) / .92 : 0);   // (a grove: its lowest crown)
+// a cedar stays small (up to about 9 m wide) and never hangs over a road: a larger dark crown is an oak
+const kindOf = (file, i, nF) => { const f = Math.min(nF - 1, file.F[i]); return f === 16 && file.R[i] > 5.5 ? 7 : f >= 12 && f <= 14 && ((f < 14 && file.R[i] > 4.6) || (file.over && file.over[i >> 3] >> (i & 7) & 1)) ? (HASH(i * 23 + 9) < .5 ? 0 : 1) : f; };
+const lowest = (f) => Math.min(...FORMS[f].lobes.map((l) => l[4])), roadLift = (file, i, f, h) => (file.over && file.over[i >> 3] >> (i & 7) & 1 ? (Math.min(.5, 4.4 / (h * lowest(f))) - lowLeaf(FORMS[f].lobes[0][0])) / (1 - lowLeaf(FORMS[f].lobes[0][0])) : 0);   // (a grove: its lowest crown)
 export const cityFile = () => fileP || (fileP = Promise.all([bin(new URL('./trees-city.bin', import.meta.url)), fixes(), deep(), overs()]).then(([b, fix, pit, over]) => {
   const dv = new DataView(b.buffer, b.byteOffset), nSq = dv.getUint32(4, true), n = dv.getUint32(8, true); let o = 12; const sq = [];
   for (let i = 0; i < nSq; i++, o += 8) sq.push([dv.getInt16(o, true), dv.getInt16(o + 2, true), dv.getUint32(o + 4, true)]);
@@ -107,7 +113,7 @@ export async function growOld(files) {
 // a height for a crown of radius r (the aerial shows the crown, not the height)
 export function heightOf(f, r, u) {
   if (f === HEDGE) return Math.min(2.4, r * (1.05 + .5 * u) + .25);
-  const k = f <= 1 ? 1.28 : f <= 3 ? 1.12 : f === 4 ? .98 : f <= 6 ? 1.75 : f <= 8 ? 1.72 : f === 9 ? 1.16 : f <= 11 ? 1.55 : f === 12 ? 1.7 : f === 13 ? 1.35 : f === 14 ? .72 : f === 15 ? 1.0 : 2.2;
+  const k = f <= 1 ? 1.28 : f <= 3 ? 1.12 : f === 4 ? .98 : f <= 6 ? 1.75 : f <= 8 ? 1.72 : f === 9 ? 1.16 : f <= 11 ? 1.55 : f === 12 ? 1.7 : f === 13 ? 1.35 : f === 14 ? .72 : f === 15 ? 1.0 : 2.9;
   return Math.max(2.2, Math.min(24, (r * k + 1.4) * (.88 + .26 * u)));
 }
 // the old lists give a group; its form follows from the crown's spread
@@ -115,7 +121,7 @@ function formOf(group, r, h, u) {
   const w = r / h;
   if (group === 'oak') return w > .68 ? (u < .5 ? 2 : 3) : (u < .5 ? 0 : 1);
   if (group === 'small' || group === 'palm') return u < .5 ? 10 : 11;
-  if (group === 'conifer') return h >= 11 && u < .3 ? 16 : w > .5 ? 13 : 12;
+  if (group === 'conifer') return r > 4.6 && !(h >= 11 && u < .3 && w < .36) ? (u < .65 ? 0 : 1) : h >= 11 && u < .3 ? 16 : w > .5 ? 13 : 12;
   return w > .62 ? (u < .5 ? 2 : 8) : h >= 12 ? (u < .3 ? 7 : u < .6 ? 8 : u < .8 ? 5 : 6) : (u < .5 ? 5 : u < .9 ? 6 : 7);
 }
 
@@ -148,7 +154,7 @@ const DEF = `#define GRAIN ${num('cgrain', 1).toFixed(3)}\n#define BOUGH ${num('
 export function packCity({ lists, groups, file, nF }) {
   let N = file.n; for (const l of lists) N += l.length / 7;
   const A = new Uint32Array(N), B = new Uint32Array(N), LIFT = new Uint8Array(N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(file.fix, A, B, LIFT, liftOf, file.pit);
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, FORMS[f].lobes[0][0])), mend = mender(file.fix, A, B, LIFT, liftOf, file.pit);
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));
@@ -157,7 +163,7 @@ export function packCity({ lists, groups, file, nF }) {
   };
   lists.forEach((l, gi) => { for (let i = 0; i < l.length; i += 7) { const x = l[i], z = l[i + 1], r = l[i + 2], h = l[i + 3], u = HASH(Math.round(x * 10) * 7919 + Math.round(z * 10)), f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, l[i + 4], l[i + 5], l[i + 6] || liftOf(f, h)); } });
   const old = k;
-  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
+  for (let i = 0; i < file.n; i++) { const u = HASH(i * 7919 + 13), f = kindOf(file, i, nF); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .12 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   const start = new Uint32Array(nS * 128 + 1); for (let i = 0; i < N; i++) start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++;
   for (let c = 0; c < nS * 128; c++) start[c + 1] += start[c];
@@ -180,7 +186,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
   if (ready) fileP = null;   // (28 Dec: nobody reads the file again, its places are packed in `ready`: 18 MB. Whoever should ask after all gets it from the store of the browser)
   let N = file.n; for (const r of rows) N += r.length;
   const A = ready ? ready.A : new Uint32Array(N), B = ready ? ready.B : new Uint32Array(N), LIFT = new Uint8Array(ready ? 0 : N); let k = 0;
-  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, '')), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf, ready ? null : file.pit);   // leaves start about 3 m up; junipers and hedges keep their low branches
+  const liftOf = (f, h) => (f === HEDGE || (f >= 12 && f <= 14) ? 0 : crownLift(h, FORMS[f].lobes[0][0])), mend = mender(ready ? null : file.fix, A, B, LIFT, liftOf, ready ? null : file.pit);   // leaves start about 3 m up; junipers and hedges keep their low branches
   const put = (x, z, r, h, f, v, y, lift) => {
     const xq = Math.min(131071, Math.max(0, Math.round((x - X0) / STEP))), zq = Math.min(131071, Math.max(0, Math.round((z - Z0) / STEP)));
     const rq = Math.min(127, Math.max(2, Math.round(r / .2))), hq = Math.min(127, Math.max(3, Math.round(h / .25)));
@@ -194,7 +200,7 @@ export async function cityTrees({ THREE, scene, group, root, redraw, rows, group
     const f = formOf(groups[gi], r, h, u); put(x, z, r, h, f, v, y, roadside.get(Math.round(x * 2) * 180000 + Math.round(z * 2)) || liftOf(f, h));
   } }
   const old = ready ? ready.old : k;
-  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = Math.min(nF - 1, file.F[i]); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .08 + .14 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
+  if (!ready) for (let i = 0; i < file.n; i++) { if (!(i & 2047)) await step(); const u = HASH(i * 7919 + 13), f = kindOf(file, i, nF); const h = heightOf(f, file.R[i], u); put(file.X[i], file.Z[i], file.R[i], h, f, HASH(i * 31 + 5), 0, f === HEDGE || (LOW && f >= 12 && f <= 14) ? 0 : Math.max(liftOf(f, h), .12 * HASH(i * 17 + 3), roadLift(file, i, f, h))); }
   const xOf = (i) => X0 + (A[i] & 131071) * STEP, zOf = (i) => Z0 + (B[i] & 131071) * STEP, rOf = (i) => (A[i] >>> 17 & 127) * .2, hOf = (i) => (B[i] >>> 17 & 127) * .25;
   const SW = Math.ceil(33000 / SQ), nS = SW * SW, sqOf = (i) => Math.floor((B[i] & 131071) * STEP / SQ) * SW + Math.floor((A[i] & 131071) * STEP / SQ);
   await step(); const start = ready ? ready.start : new Uint32Array(nS * 128 + 1); if (!ready) for (let i = 0; i < N; i++) { if (!(i & 131071)) await step(); start[sqOf(i) * 128 + 127 - (A[i] >>> 17 & 127) + 1]++; }

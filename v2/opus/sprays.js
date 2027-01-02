@@ -63,7 +63,7 @@ export function sprays(THREE, { leaf, wood, c, r, shape, seed, field }, go = [])
 
 const f = (v) => { const s = String(+(+v).toFixed(6)); return /[.e]/.test(s) ? s : s + '.'; };
 export const U = { uSprayCover: { value: { x: .14, y: .62, z: .15, w: .45 } },   // close by: alpha where a dot begins and is full, how much the leaves are thickened (far: LEAF.COVER and 1, as ever), how much larger the sprays are from FAR on: a full, closed crown there
-  uSprayLight: { value: { x: 2.1, y: .15, z: .6, w: .82 } } };   // gain of the sun, light deep in the crown, how fast leaves take the light away, share of the light that comes through a leaf
+  uSprayLight: { value: { x: 1.8, y: .15, z: .6, w: .82 } } };   // gain of the sun, light deep in the crown, how fast leaves take the light away, share of the light that comes through a leaf
 // lift: GLSL of the tree's lifted low leaves (0-1). own: { uCrown: (size of a spray in a tree of 1 m / METRES) squared, radius of the crown; uNear: 1 near copy, 0 middle copy }
 export function sprayShader(sh, lift, own, cover) {
   Object.assign(sh.uniforms, U, own); const S = SPRAY;
