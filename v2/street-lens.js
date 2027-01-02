@@ -236,7 +236,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     }
   }
   // the last picture once more, into a picture of its own (opus/flow.js: a flight begins with it)
-  const shot={eye:new T.Matrix4(),proj:new T.Matrix4(),at:-1e9};let kept=null;
+  const shot={eye:new T.Matrix4(),proj:new T.Matrix4(),at:-1e9};let kept=null,paint=false;
   // ok(eye, proj): does it show the place that is wanted? (without it: only when it is young)
   function keep(ok=null){
     if(!full||shot.at<0||(ok===null?performance.now()-shot.at>1500:!ok(shot.eye,shot.proj)))return null;
@@ -257,7 +257,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
       return before.call(this,renderer,world,cam,target===full&&cam===camera?null:target);
     };
     if(!own){shot.eye.copy(camera.matrixWorld);shot.proj.copy(camera.projectionMatrix);shot.at=performance.now();shot.night=!!r.night2?.on}
-    const n=r.night2?.on?r.night2:null;n?.before(camera);   // the night (opus/night2.js): this picture is then only the paint of things, all light comes in post()
+    const n=r.night2?.on?r.night2:null;paint=n!==null;n?.before(camera);   // the night (opus/night2.js): this picture is then only the paint of things, all light comes in post()
     try{r.setRenderTarget(full);r.clear();r.render(scene,camera)}
     finally{scene.onBeforeRender=before;n?.after()}
     if(!own&&show)post();
@@ -268,7 +268,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     for(let i=0;i<passes.length;i++){
       quad.material=passes[i];r.setRenderTarget(screen[i]);r.render(layer,view);
     }
-    if(r.night2?.on){r.night2.draw(full,camera,to,half.texture);frames++;return}
+    if(paint&&r.night2){r.night2.draw(full,camera,to,half.texture);frames++;return}   // (a picture is finished in the light it was begun in)
     quad.material=finish;r.setRenderTarget(to);r.render(layer,view);if(to)r.setRenderTarget(null);
     frames++;
   }

@@ -2061,7 +2061,8 @@ const steady = STEADY_ON ? installSteady({ THREE, renderer, scene, camera }) : n
 const lensPass= !PHONE && !STEADY_ON && !GLIDE.ON && params.get('optics')==='1' ?
   streetLens(THREE,renderer,camera,scene,params,lens) : null;
 // smooth flight (opus/flow.js): the city is drawn in parts, and every picture of the screen shows the last complete one, moved to the camera
-const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, content: () => tiles ? tiles.stats.loaded + tiles.stats.disposed + (tiles.fading.size ? .5 : 0) : 0, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
+let lightNo = 0, lightJob = null;   // the hour of the open page changed (opus/hours-bar.js): what was drawn in the old light is old; a change waits until the picture in work is finished
+const flow = FLOW.ON && lensPass && !GLIDE.ON && speed.on ? installFlow({ THREE, renderer, scene, camera, main: lensPass, waterOf: () => water, content: () => tiles ? tiles.stats.loaded + tiles.stats.disposed + (tiles.fading.size ? .5 : 0) + lightNo * 1e6 : 0, dpr: () => DPR, lensOf: (own) => streetLens(THREE,renderer,camera,scene,params,lens,own) }) : null;
 const carsOver = flow !== null && opusCars ? installOver({ renderer, scene, camera, flow, cars: opusCars, lens: lensPass, street: movingCars, people: () => campus?.walkers?.(), slow: () => card.slow }) : null;   // (opus/cars-over.js: the driving cars in every picture of the screen)
 // During the opening flight the page still loads the city: the cars stay in the city's picture until the blocks are there, or 12 s after the flight (33 pictures a second instead of 39 in that flight, and 20 blocks late)
 // (30 Dec) 12 s was too long for a quick card (a slow one builds the programs of the cars for 5 s, and no block comes in that time): until then each step of a car drew the whole city again, 10 pictures a second for 17 s after the landing. ?carsland=12000 = as before
@@ -2183,8 +2184,9 @@ requestAnimationFrame(frame);
   if (!BAKE.on || !veilUp || veilLast) labels.update(now);   // (behind the screen nobody sees the names: only with the last pictures)
   const rests = carsOver !== null && !inFlow && !moving && !veilUp && !filmPlaying && !frameLog.on;
   if (carsOver !== null && carsOver.use((inFlow || rests) && carsMay(now))) dirty = true;
+  if (!inFlow) newLight();
   if (inFlow) {   // (opus/flow.js: what changes in the city changes between two drawn pictures, never inside one)
-    flow.frame(now, Object.assign(() => { dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); }, { pieces:
+    flow.frame(now, Object.assign(() => { newLight(); dirty = false; steadySoft = false; followShadow(true); dome.position.copy(camera.position); }, { pieces:
       [() => { if (tiles) tiles.update(now); }, () => { water?.update(now); campus?.update(); rapid?.update(); vehicles?.update(tiles); cycles?.update(); }, () => { if (!carsOver?.has('street')) movingCars?.update(now); if (!carsOver?.has('people')) campus?.step(now); }, () => { opusCars?.update(now); }, () => { rapid?.reflect?.(renderer); }] }));   // (one after the other between two drawn pictures: a slow computer gives each a picture of the screen of its own)
     pace.ms = LATE ? room(now) : Math.max(1.5, Math.min(pace.ms, (slowPage ? 6 : 9) - flow.stats.work));   // (a step of the drawn picture and the other jobs share the time)
     if (rest) { rest.reset(); restFrom = now; }
@@ -2499,6 +2501,7 @@ function playFilm() {
 }
 // The time of day in the open page (opus/hours-bar.js, opus/night2.js): the sun moves, and after it is down the night lies over the finished picture. ?night2=0 and the phone: the buttons that start the page again.
 const sunAt = (time) => { const utcMs = austinToUtc(time), p = sunPosition(utcMs, ORIGIN.lat, ORIGIN.lon); return { time, utcMs, az: p.az, el: p.el }; };
+function newLight() { if (lightJob !== null) { const job = lightJob; lightJob = null; job(inFlow); } }
 function moveSun(s) {
   if (!MOMENT || momentNow && momentNow.el === s.el && momentNow.az === s.az) return; Object.assign(MOMENT, s);
   const az = THREE.MathUtils.degToRad(s.az), el = THREE.MathUtils.degToRad(Math.max(s.el, LOOK.MOMENT.MIN_LIGHT_EL));
@@ -2506,7 +2509,7 @@ function moveSun(s) {
   const el0 = HR.hour.el, x0 = HR.hour.exposure, m0 = HR.hour.skyMean; HR.hourPrepare(LOOK, Math.max(s.el, .5), MOMENT); HR.hour.night = 0; shadowKey = ''; try { applyMoment(MOMENT); } finally { HR.hour.el = el0; HR.hour.exposure = x0; HR.hour.skyMean = m0; } dirty = true;   // (what loads later is made for the hour of the start: its programs must stay the same)
 }
 const NIGHT2 = !LITE && OPUS_LOOK && !!MOMENT && !(HR.hour.night > .02) && lensPass !== null && params.get('night2') !== '0' && renderer.capabilities.reversedDepthBuffer !== undefined;
-if (NIGHT2) import('./opus/hours-bar.js').then((m) => { window.__hourbar = m.installHours({ sunAt, moveSun, canvas, redraw: () => { dirty = true; }, start: m.read(params.get('hour')),
+if (NIGHT2) import('./opus/hours-bar.js').then((m) => { window.__hourbar = m.installHours({ sunAt, moveSun, canvas, redraw: () => { dirty = true; }, when: (job) => { if (inFlow) lightJob = job; else { lightJob = null; job(false); } }, settled: () => { lightNo++; }, start: m.read(params.get('hour')),
   night: () => import('./opus/night2.js').then((n) => n.installNight2({ renderer, scene, camera, lamps: HR.cityLamps, redraw: () => { dirty = true; }, water: () => water })).then((n) => (renderer.night2 = n)) }); }).catch((e) => console.warn('[v2 hours]', e));
 else if (params.get('hourswitch') !== '0') import('./opus/hour-switch.js').then((m) => m.installHours({ map, canvas })).catch((e) => console.warn('[v2 hours]', e));
 if (INTRO.on) {

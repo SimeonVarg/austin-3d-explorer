@@ -7,16 +7,17 @@ export const iso = (h) => { const m = Math.round(h * 60); return `2026-08-12T${t
 export const read = (s) => { const m = /^(\d{1,2}):(\d\d)$/.exec(s || ''); return m ? Math.min(TO, +m[1] + +m[2] / 60) : s === 'night' ? 22.5 : s === 'dusk' ? 20 + 40 / 60 : null; };
 const say = (h) => { const m = Math.round(h * 60), a = Math.floor(m / 60); return `${(a + 11) % 12 + 1}:${two(m % 60)} ${a < 12 ? 'AM' : 'PM'}`; };
 
-// sky: { sunAt(iso) -> {az, el, …}, moveSun(sun), night() -> promise of the night, canvas, redraw }
-export function installHours({ sunAt, moveSun, night, canvas, redraw, start = null }) {
+// sky: { sunAt(iso) -> {az, el, …}, moveSun(sun), night() -> promise of the night, canvas, redraw, when(job) -> between two pictures (a flying camera draws one in parts), settled() -> pictures made ahead are old now }
+export function installHours({ sunAt, moveSun, night, canvas, redraw, when = (job) => job(false), settled = () => {}, start = null }) {
   const q = new URLSearchParams(location.search), HORIZON = 6; let now = start ?? DAY, N = null, asked = null, shown = null, anim = 0, last = 0;
   const load = () => (asked ||= night().then((n) => (N = n)).catch((e) => { console.warn('[v2 night]', e); asked = null; return null; }));
-  // the light of an hour, now. Returns false while the night is still being fetched
-  function light(h) {
+  // the light of an hour, before the next picture. (While the camera flies the old picture stays until the new one is there; at rest the old one fades out)
+  const light = (h) => when((flies) => lightNow(h, flies));
+  function lightNow(h, flies) {
     const s = sunAt(iso(h));
-    if (s.el > HORIZON) { if (N?.on) { veil(); N.set(false); } moveSun(s); shown = h; return true; }
-    if (!N) { load().then((n) => { if (n && now === h) light(h); }); return false; }
-    if (!N.on) { veil(); moveSun(sunAt(iso(DAY))); N.hour(s.el, s.az); N.set(true); } else N.hour(s.el, s.az); shown = h; return true;
+    if (s.el > HORIZON) { if (N?.on) { if (!flies) veil(); N.set(false); settled(); } moveSun(s); shown = h; return; }
+    if (!N) { load().then((n) => { if (n && now === h) light(h); }); return; }
+    if (!N.on) { if (!flies) veil(); moveSun(sunAt(iso(DAY))); N.hour(s.el, s.az); N.set(true); settled(); } else N.hour(s.el, s.az); shown = h;
   }
   // over the one step between the city's own light and the night lies the picture of before, for half a second
   function veil() {
@@ -43,7 +44,7 @@ export function installHours({ sunAt, moveSun, night, canvas, redraw, start = nu
   // the name of the page stands in the middle: it makes room for the slider
   function clear() { const t = document.getElementById('hud'); if (!t || !set.isConnected) return; t.style.left = ''; const a = t.getBoundingClientRect(), d = (tower.hidden ? set : tower).getBoundingClientRect().right + 12 - a.left; if (a.width) { t.style.left = d > 0 ? `calc(50% + ${Math.ceil(d)}px)` : ''; t.style.visibility = d > 0 && a.right + d > innerWidth - 8 ? 'hidden' : ''; } }
   addEventListener('resize', clear);
-  let keep = 0; const note = () => { clearTimeout(keep); keep = setTimeout(() => { const p = new URLSearchParams(location.search); if (Math.abs(now - DAY) < .02) p.delete('hour'); else { const m = Math.round(now * 60); p.set('hour', `${two(Math.floor(m / 60))}:${two(m % 60)}`); } history.replaceState(history.state, '', location.pathname + '?' + p + location.hash); }, 400); };
+  let keep = 0; const note = () => { clearTimeout(keep); keep = setTimeout(() => { const p = new URLSearchParams(location.search); if (Math.abs(now - DAY) < .02) p.delete('hour'); else { const m = Math.round(now * 60); p.set('hour', `${two(Math.floor(m / 60))}:${two(m % 60)}`); } history.replaceState(history.state, '', location.pathname + '?' + p + location.hash); settled(); }, 400); };
   // the slider: the newest place wins, one change of light a picture
   let want = null; const step = () => { const h = want; want = null; if (h != null) { light(h); if (N) towers(); } last = 0; };
   slide.addEventListener('input', () => { cancelAnimationFrame(anim); anim = 0; now = slide.value / 60; if (Math.abs(now - DAY) < .05) now = DAY; paint(); note(); want = now; if (!last) last = requestAnimationFrame(step); }); slide.addEventListener('pointerenter', load, { once: true }); set.addEventListener('pointerenter', load, { once: true }); slide.addEventListener('keydown', (e) => e.stopPropagation());

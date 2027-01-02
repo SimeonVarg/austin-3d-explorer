@@ -49,8 +49,7 @@
   <!-- the old app's stylesheets, unchanged: the loading screen, the schedule importer, the finder, the Explore menu.
        v2.css comes last and holds v2's own chrome. -->
   <link rel="stylesheet" href="../style.css">
-  <link rel="preload" as="image" href="./opus/open/wide-dark.webp" media="(min-aspect-ratio: 9/10)" fetchpriority="high">
-  <link rel="preload" as="image" href="./opus/open/tall-dark.webp" media="(max-aspect-ratio: 899/1000)" fetchpriority="high">
+  <script>/* the first picture of the loading screen (loader3.js): the night before the morning, or the evening for a link with an evening hour */ (function () { var h = /[?&](?:hour=|moment=[^&]*T)(\d\d)(?::|%3A)(\d\d)/.exec(location.search), l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.fetchPriority = "high"; l.href = "./opus/open/" + (innerWidth / Math.max(1, innerHeight) < .9 ? "tall-" : "wide-") + (h && (+h[1] < 5 || +h[1] + h[2] / 60 >= 19.5) ? "e0" : "m0") + ".webp"; document.head.append(l); })();</script>
   <link rel="stylesheet" href="./loader3.css">
   <link rel="stylesheet" href="../finder.css">
   <link rel="stylesheet" href="../explore.css">
