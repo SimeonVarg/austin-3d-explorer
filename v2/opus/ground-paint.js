@@ -13,6 +13,8 @@ export const NOISE = `
 
 // (28 Dec) an edge of the ground is a ramp two texels wide at its true place, and every edge of asphalt has a pale kerb 15 cm wide. ?edges=0 = as before
 const EDGES = typeof location === 'undefined' || new URLSearchParams(location.search).get('edges') !== '0';
+// (1 Jan) after sunset the grass is dull and olive: the lamps' light is laid over the finished picture and made the full green of day a poison yellow. The lit sports turf stays green. Not on the phone. ?dullgrass=0 = as before
+const DULL = ' col = mix(col, dot(col, vec3(.25, .65, .10)) * vec3(1.06, .98, .72), .62 * clamp(w[0] + w[1] + w[10], 0., 1.));', GRASS = 'tone.b * (.55 + .35 * soft));', baseText = () => (globalThis.__hours?.hour.night ?? 0) > .5 && new URLSearchParams(location.search).get('dullgrass') !== '0' && new URLSearchParams(location.search).get('lite') !== '1' ? BASE_FS.replace(GRASS, GRASS + DULL) : BASE_FS;
 const BASE_FS = `
   precision highp float; precision highp int;
   uniform highp sampler2D tCls; uniform sampler2D tTone; uniform vec4 rect; uniform vec2 cell; uniform vec4 toneBox; uniform float have;
@@ -170,7 +172,7 @@ export function makePainter({ THREE, renderer, N, LEVELS, arrayTex, packer = () 
   const U = { tCls: { value: null }, tTone: { value: null }, toneBox: { value: new THREE.Vector4() }, rect: { value: new THREE.Vector4() }, cell: { value: new THREE.Vector2() }, have: { value: 1 }, near: { value: 0 } };
   const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const opt = { depthTest: false, depthWrite: false, toneMapped: false, fog: false };
-  const base = new THREE.Mesh(tri, new THREE.ShaderMaterial({ ...opt, uniforms: U, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BASE_FS, blending: THREE.NoBlending }));
+  const base = new THREE.Mesh(tri, new THREE.ShaderMaterial({ ...opt, uniforms: U, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: baseText(), blending: THREE.NoBlending }));
   const markMat = new THREE.ShaderMaterial({ ...opt, uniforms: { rect: U.rect, near: U.near }, vertexShader: MARK_VS, fragmentShader: MARK_FS, side: THREE.DoubleSide, forceSinglePass: true, transparent: true,   // (one pass: with two, one of its two programs was not waited for: a stop of 1 s)
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const none = new THREE.InstancedBufferGeometry(), marks = new THREE.Mesh(none, markMat);
