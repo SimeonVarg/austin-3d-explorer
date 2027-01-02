@@ -247,6 +247,8 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     post(kept);return{texture:kept.texture,depth:full.depthTexture,W:full.width,H:full.height,eye:shot.eye,proj:shot.proj};
   }
   function render(show=true){
+    // (only the hour has changed, and the camera has not: the light comes anew over the same picture)
+    if(!own&&r.night2?.on&&r.night2.same){r.night2.same=false;r.getDrawingBufferSize(size);if(full&&full.width===size.x&&full.height===size.y&&shot.at>0&&shot.night&&shot.eye.equals(camera.matrixWorld)&&shot.proj.equals(camera.projectionMatrix)){if(show)post();return}}
     resize();
     // The main camera is still the screen view. Near street and ground
     // controllers ignore targets used for environment and water probes.
@@ -254,9 +256,10 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     scene.onBeforeRender=function(renderer,world,cam,target){
       return before.call(this,renderer,world,cam,target===full&&cam===camera?null:target);
     };
-    if(!own){shot.eye.copy(camera.matrixWorld);shot.proj.copy(camera.projectionMatrix);shot.at=performance.now()}
+    if(!own){shot.eye.copy(camera.matrixWorld);shot.proj.copy(camera.projectionMatrix);shot.at=performance.now();shot.night=!!r.night2?.on}
+    const n=r.night2?.on?r.night2:null;n?.before(camera);   // the night (opus/night2.js): this picture is then only the paint of things, all light comes in post()
     try{r.setRenderTarget(full);r.clear();r.render(scene,camera)}
-    finally{scene.onBeforeRender=before}
+    finally{scene.onBeforeRender=before;n?.after()}
     if(!own&&show)post();
   }
   function post(to=own?done:null){
@@ -265,6 +268,7 @@ export function streetLens(T,r,camera,scene,query,sunlit=false,own=null){
     for(let i=0;i<passes.length;i++){
       quad.material=passes[i];r.setRenderTarget(screen[i]);r.render(layer,view);
     }
+    if(r.night2?.on){r.night2.draw(full,camera,to,half.texture);frames++;return}
     quad.material=finish;r.setRenderTarget(to);r.render(layer,view);if(to)r.setRenderTarget(null);
     frames++;
   }

@@ -334,6 +334,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
     const M = moment?.(), night = 1 - THREE.MathUtils.smoothstep(M?.el ?? 60, -3, 8), dusk = Math.round(night * 50) !== lit;
     if (!force && still && !dusk && (!live || gap < .03)) return false; if (!force && !still && !did && p.y > 110 && gap < .06) return false;      // from high up every second or third picture is enough
     lit = Math.round(night * 50);
+    if (!moving.beam && night > .5 && globalThis.__v2?.renderer.night2) { const flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2); flat.deleteAttribute('normal'); moving.beam = new Batch(drv, flat, beamMaterial(), 'Driving light', 200); moving.beam.mesh.renderOrder = 1.15; moving.beam.mesh.receiveShadow = false; }      // (the night came in the open page: night2.js)
     then = now; seen.p.copy(p); seen.q.copy(camera.quaternion); if (!slow.matches) drive.step(gap);
     const t0 = performance.now(), ox = root.position.x, oz = root.position.z; drv.position.copy(root.position); drv.updateMatrixWorld(true); for (const list of moving.all) for (const b of list) b.n = 0; moving.contact.n = moving.lamps.n = 0; if (moving.beam) moving.beam.n = 0; if (moving.bus) moving.bus.n = 0;
     camera.getWorldDirection(dir); const wide = Math.min(1.5, Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.hypot(1, camera.aspect)) + .03); cone.set(Math.cos(wide), Math.sin(wide), 0);
@@ -350,7 +351,7 @@ export function installCars({ scene, camera, redraw, sun, moment }) {
       if (night > .03) { moving.lamps.car(x - ox, y, z - oz, a, m, slows ? 0 : v); if (moving.beam && d < 420) { size.ink[0] = HALF[m][0] / 8 * 255; moving.beam.one(size, 0, ox, oz); } }
     }, flowOn(), { x: dir.x, y: dir.y, z: dir.z, cs: cone.x, sn: cone.y });
     if (moving.train) { moving.train.put(drive.now, night, ox, oz, innerHeight * Math.min(1.5, devicePixelRatio || 1), moving); drive.state.nearest = Math.min(drive.state.nearest, moving.train.state.nearest * .38); }      // (a train within 500 m keeps the resting picture alive)
-    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night; moving.beam.put(); } { const tall = innerHeight * Math.min(1.5, devicePixelRatio || 1); moving.lamps.put(night * 1.6, tall); moving.signals?.put(drive.clock, night, ox, oz, tall); } drive.state.ms = performance.now() - t0; return true;
+    for (const list of moving.all) for (const b of list) b.put(); if (quota) state.live = quota.n; moving.contact.put(); moving.bus?.put(); if (moving.beam) { moving.beam.mesh.material.uniforms.power.value = night * (NIGHT ? 1 : 1.9); moving.beam.put(); } { const tall = innerHeight * Math.min(1.5, devicePixelRatio || 1); moving.lamps.put(night * 1.6, tall); moving.signals?.put(drive.clock, night, ox, oz, tall); } drive.state.ms = performance.now() - t0; return true;
   }
   const over = { on: false, group: drv, tick: (now) => { if (state.ready && state.on && drive) road(now, false, true); } };
   const api = {

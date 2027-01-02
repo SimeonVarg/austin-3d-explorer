@@ -1403,7 +1403,7 @@ if(!PHONE && params.get('north')==='1' && ['1','test'].includes(params.get('vehi
 }
 const movingCars=vehicles && params.get('traffic')==='1' && params.get('curb')==='1' && !(OPUS_LOOK && params.get('carnet')!=='0' && params.get('opustraffic')!=='0' && params.get('opuscars')!=='0')
   ? traffic({T:THREE,camera,scene,params,moment:()=>momentNow}) : null;
-const opusCars=OPUS_LOOK&&!LITE&&!PHONE?installCars({scene,camera,sun,moment:()=>momentNow,redraw:()=>{dirty=true;}}):null;
+const opusCars=OPUS_LOOK&&!LITE&&!PHONE?installCars({scene,camera,sun,moment:()=>renderer.night2?.on?renderer.night2.moment(momentNow):momentNow,redraw:()=>{dirty=true;}}):null;
 // ?drive=1: a car to drive through the city oneself (opus/drive.js; only the button is there until somebody presses it)
 let drive=null;if(OPUS_LOOK&&!PHONE&&params.get('drive')==='1')bring(()=>import('./opus/drive.js'),'./opus/drive.js').then((m)=>{drive=m.installDrive({scene,camera,controls,field,canvas,sun,moment:()=>momentNow,cars:()=>opusCars,street:()=>movingCars,vehicles:()=>vehicles,water:()=>water,campus:()=>campus,redraw:()=>{dirty=true;}});}).catch((e)=>console.warn('[v2] drive',e.message));
 function setVehicles(value){return vehicles?.set(value);}
@@ -2497,7 +2497,18 @@ function playFilm() {
     }, 100);
   });
 }
-if (params.get('hourswitch') !== '0') import('./opus/hour-switch.js').then((m) => m.installHours({ map, canvas })).catch((e) => console.warn('[v2 hours]', e));
+// The time of day in the open page (opus/hours-bar.js, opus/night2.js): the sun moves, and after it is down the night lies over the finished picture. ?night2=0 and the phone: the buttons that start the page again.
+const sunAt = (time) => { const utcMs = austinToUtc(time), p = sunPosition(utcMs, ORIGIN.lat, ORIGIN.lon); return { time, utcMs, az: p.az, el: p.el }; };
+function moveSun(s) {
+  if (!MOMENT || momentNow && momentNow.el === s.el && momentNow.az === s.az) return; Object.assign(MOMENT, s);
+  const az = THREE.MathUtils.degToRad(s.az), el = THREE.MathUtils.degToRad(Math.max(s.el, LOOK.MOMENT.MIN_LIGHT_EL));
+  sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize(); lightF.copy(sunDir).negate(); lightR.crossVectors(lightF, new THREE.Vector3(0, 1, 0)).normalize(); lightU.crossVectors(lightR, lightF).normalize();
+  const el0 = HR.hour.el, x0 = HR.hour.exposure, m0 = HR.hour.skyMean; HR.hourPrepare(LOOK, Math.max(s.el, .5), MOMENT); HR.hour.night = 0; shadowKey = ''; try { applyMoment(MOMENT); } finally { HR.hour.el = el0; HR.hour.exposure = x0; HR.hour.skyMean = m0; } dirty = true;   // (what loads later is made for the hour of the start: its programs must stay the same)
+}
+const NIGHT2 = !LITE && OPUS_LOOK && !!MOMENT && !(HR.hour.night > .02) && lensPass !== null && params.get('night2') !== '0' && renderer.capabilities.reversedDepthBuffer !== undefined;
+if (NIGHT2) import('./opus/hours-bar.js').then((m) => { window.__hourbar = m.installHours({ sunAt, moveSun, canvas, redraw: () => { dirty = true; }, start: m.read(params.get('hour')),
+  night: () => import('./opus/night2.js').then((n) => n.installNight2({ renderer, scene, camera, lamps: HR.cityLamps, redraw: () => { dirty = true; }, water: () => water })).then((n) => (renderer.night2 = n)) }); }).catch((e) => console.warn('[v2 hours]', e));
+else if (params.get('hourswitch') !== '0') import('./opus/hour-switch.js').then((m) => m.installHours({ map, canvas })).catch((e) => console.warn('[v2 hours]', e));
 if (INTRO.on) {
   intro = primeIntro();
   tilesReady.then(() => { if (tiles) { tiles.wayEnough = () => wayClear(-(+params.get('wayspare') || 2000)); if (globalThis.__warm) Object.assign(globalThis.__warm, { go: true, free: tiles.wayEnough }); } try { askWay(); } catch (e) { console.warn('[v2 way]', e); } });

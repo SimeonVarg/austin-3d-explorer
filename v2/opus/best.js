@@ -64,7 +64,7 @@
   }
   if (q.get('look') == 'lite' || (q.get('look') != 'best' && !able())) {
     /* A link copied from a computer carries that computer's whole set of switches: on a phone they go out again. The hour stays. */
-    var at = q.get('moment'); if (q.has('opus')) out();
+    var at = q.get('moment'), hr = /^\d\d:\d\d$/.exec(q.get('hour') || ''); if (hr) { at = '2026-08-12T' + hr[0] + ':00'; q.delete('hour'); } if (q.has('opus')) out();
     /* The phone's city (Dec 30, opus/lite.js): the same models as the big look, made light, with the same light and colours.
        ?lite=0 = the city of the old blocks. */
     if (q.get('lite') === '0' || typeof DecompressionStream === 'undefined') return;
@@ -75,6 +75,8 @@
   }
   /* A link copied from a phone carries the phone's switches: on a computer they go out again. The hour stays. ?look=lite = the phone's city on a computer. */
   if (q.has('lite')) { var hour = q.get('moment'); out(); if (hour) q.set('moment', hour); }
+  /* An hour after dark is a light over the day's city (opus/hours-bar.js): an old link with ?moment=…T22:30 opens so too. */
+  var dark = /T(\d\d):(\d\d)/.exec(q.get('moment') || ''); if (dark && q.get('night2') !== '0' && (+dark[1] >= 20 || +dark[1] < 6)) { q.set('hour', +dark[1] < 6 ? '23:30' : dark[1] + ':' + dark[2]); q.delete('moment'); }
   new URLSearchParams(S).forEach(function (v, k) { if (!q.has(k)) q.set(k, v); });
   put();
 })();
